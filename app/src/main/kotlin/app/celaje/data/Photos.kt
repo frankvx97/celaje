@@ -30,7 +30,7 @@ data class ExportOptions(
 )
 
 object Photos {
-    const val ALBUM = "Celaje"
+    const val ALBUM = "Contraluz"
 
     fun gallery(context: Context): List<Photo> {
         val out = ArrayList<Photo>()
@@ -98,7 +98,7 @@ object Photos {
         val resolver = context.contentResolver
         val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss_SSS", java.util.Locale.US).format(java.util.Date())
         val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "Celaje_$stamp.${o.format.ext}")
+            put(MediaStore.Images.Media.DISPLAY_NAME, "Contraluz_$stamp.${o.format.ext}")
             put(MediaStore.Images.Media.MIME_TYPE, o.format.mime)
             put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/$ALBUM")
             put(MediaStore.Images.Media.IS_PENDING, 1)
@@ -129,7 +129,7 @@ object Photos {
             for (t in KEEP) a.getAttribute(t)?.let { b.setAttribute(t, it) }
             if (location) a.latLong?.let { b.setLatLong(it[0], it[1]) }
             b.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
-            b.setAttribute(ExifInterface.TAG_SOFTWARE, "Celaje")
+            b.setAttribute(ExifInterface.TAG_SOFTWARE, "Contraluz")
             b.saveAttributes()
         }
     }

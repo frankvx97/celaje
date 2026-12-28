@@ -53,7 +53,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.celaje.BuildConfig
-import app.celaje.CelajeApp
+import app.celaje.ContraluzApp
 import app.celaje.ai.ModelInfo
 import app.celaje.ai.OpenRouter
 import app.celaje.data.ExportFormat
@@ -138,7 +138,7 @@ fun ConfirmDialog(title: String, body: String, action: String, onClose: () -> Un
 
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
-    val settings = (LocalContext.current.applicationContext as CelajeApp).settings
+    val settings = (LocalContext.current.applicationContext as ContraluzApp).settings
     val links = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var saved by remember { mutableStateOf(settings.apiKey) }
@@ -197,7 +197,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             Text("Acerca de", style = MaterialTheme.typography.titleMedium, color = Ink.text)
             Text(
-                "Celaje ${BuildConfig.VERSION_NAME}. Software libre con licencia MIT.\n\nUsa IS-Net para detectar sujetos y MiDaS para estimar " +
+                "Contraluz ${BuildConfig.VERSION_NAME}. Software libre con licencia MIT.\n\nUsa IS-Net para detectar sujetos y MiDaS para estimar " +
                     "profundidad, ONNX Runtime para ejecutarlos y la tipografía Manrope.",
                 style = MaterialTheme.typography.bodyMedium, color = Ink.soft,
             )

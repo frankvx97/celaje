@@ -32,13 +32,13 @@ import kotlin.math.min
 
 /**
  * Prueba el recorrido completo con modelos reales. Gasta crédito, así que solo corre si se define
- * CELAJE_LIVE con la ruta de una foto (ya derecha y en sRGB):
+ * CONTRALUZ_LIVE con la ruta de una foto (ya derecha y en sRGB):
  *
- *     CELAJE_LIVE=foto.jpg CELAJE_WISH="quita el poste" CELAJE_MODELS=google/gemini-nano-banana-3 \
- *     CELAJE_OUT=/tmp/salida OPENROUTER_API_KEY=… ./gradlew testDebugUnitTest --tests '*LiveTest'
+ *     CONTRALUZ_LIVE=foto.jpg CONTRALUZ_WISH="quita el poste" CONTRALUZ_MODELS=google/gemini-nano-banana-3 \
+ *     CONTRALUZ_OUT=/tmp/salida OPENROUTER_API_KEY=… ./gradlew testDebugUnitTest --tests '*LiveTest'
  *
- * CELAJE_BOX="x0,y0,x1,y1;…" (de 0 a 1) imita lo pintado a mano; con CELAJE_EXACT=1 es un borde exacto.
- * Aquí no hay mapas de la escena: CELAJE_MAP es un PNG cuyo canal alfa hace de cielo, fondo o sujeto.
+ * CONTRALUZ_BOX="x0,y0,x1,y1;…" (de 0 a 1) imita lo pintado a mano; con CONTRALUZ_EXACT=1 es un borde exacto.
+ * Aquí no hay mapas de la escena: CONTRALUZ_MAP es un PNG cuyo canal alfa hace de cielo, fondo o sujeto.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -48,18 +48,18 @@ class LiveTest {
 
     @Test
     fun editWithRealModels() {
-        assumeTrue(env("CELAJE_LIVE") != null)
-        val out = File(env("CELAJE_OUT") ?: "build/live").apply { mkdirs() }
-        val photo = BitmapFactory.decodeFile(env("CELAJE_LIVE")!!).copy(Bitmap.Config.ARGB_8888, false)
-        val wish = env("CELAJE_WISH") ?: "quita a las personas del fondo"
+        assumeTrue(env("CONTRALUZ_LIVE") != null)
+        val out = File(env("CONTRALUZ_OUT") ?: "build/live").apply { mkdirs() }
+        val photo = BitmapFactory.decodeFile(env("CONTRALUZ_LIVE")!!).copy(Bitmap.Config.ARGB_8888, false)
+        val wish = env("CONTRALUZ_WISH") ?: "quita a las personas del fondo"
         val api = OpenRouter(env("OPENROUTER_API_KEY") ?: "red")
         val catalog: Map<String, ModelInfo> = api.imageModels().associateBy { it.id }
         val short = json.parseToJsonElement(File("src/main/assets/models.json").readText()).jsonObject["modelos"]!!
         val known = json.decodeFromJsonElement(ListSerializer(Recommended.serializer()), short)
-        val models = (env("CELAJE_MODELS") ?: known.first().id).split(',').map { id ->
+        val models = (env("CONTRALUZ_MODELS") ?: known.first().id).split(',').map { id ->
             (known.find { it.id == id } ?: Recommended(id, id)).apply { info = catalog.getValue(id) }
         }
-        val exact = env("CELAJE_EXACT") != null
+        val exact = env("CONTRALUZ_EXACT") != null
         fun zone(strokes: List<Stroke>, onto: Bitmap? = null): Bitmap {
             val k = 1024f / max(photo.width, photo.height)
             val z = Bitmap.createBitmap((photo.width * k).toInt(), (photo.height * k).toInt(), Bitmap.Config.ARGB_8888)
@@ -68,7 +68,7 @@ class LiveTest {
             Layers.paint(c, strokes, RectF(0f, 0f, 1f, 1f), z.width.toFloat(), z.height.toFloat(), photo.width / photo.height.toFloat())
             return z
         }
-        val hand = env("CELAJE_BOX")?.split(';').orEmpty().map { b ->
+        val hand = env("CONTRALUZ_BOX")?.split(';').orEmpty().map { b ->
             val v = b.split(',').map(String::toFloat)
             Stroke(listOf(Pt(v[0], v[1]), Pt(v[2], v[1]), Pt(v[2], v[3]), Pt(v[0], v[3])), 0.001f, 1f, fill = true)
         }
@@ -84,7 +84,7 @@ class LiveTest {
             strokes = t.boxes.map { it.stroke() } + hand
             detail = t.instruction
             all = t.kind == Target.Kind.All && hand.isEmpty()
-            if (t.kind != Target.Kind.Area && t.kind != Target.Kind.All) map = env("CELAJE_MAP")?.let(BitmapFactory::decodeFile)
+            if (t.kind != Target.Kind.Area && t.kind != Target.Kind.All) map = env("CONTRALUZ_MAP")?.let(BitmapFactory::decodeFile)
         }
         val zone = if (all) null else zone(strokes, map)
         val reach = if (exact) RegionEdit.Reach.Exact else RegionEdit.Reach.Guide

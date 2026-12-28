@@ -13,7 +13,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import app.celaje.CelajeApp
+import app.celaje.ContraluzApp
 import app.celaje.ai.AiException
 import app.celaje.ai.OpenRouter
 import app.celaje.ai.Target
@@ -67,8 +67,8 @@ enum class Tool(val label: String) {
 }
 
 class EditorModel(app: Application) : AndroidViewModel(app) {
-    private val celaje = app as CelajeApp
-    private val store = celaje.store
+    private val host = app as ContraluzApp
+    private val store = host.store
 
     var uri: Uri? = null
         private set
@@ -122,7 +122,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     var healSize by mutableFloatStateOf(0.025f)
     var healClone by mutableStateOf(false)
     var healIndex by mutableStateOf<Int?>(null)
-    val studio = AiStudio(this, celaje, viewModelScope)
+    val studio = AiStudio(this, host, viewModelScope)
     /** Capa que se está probando, sin aceptarla todavía. */
     private var trial: Layer? = null
     private var penAt = 0L
@@ -186,10 +186,10 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         val source = store.source(uri!!, e)
         val key = store.mapsKey(uri!!, e)
         withContext(Dispatchers.Default) {
-            val b = celaje.diary.time("Abrir foto") { Photos.decode(getApplication(), source, Device.limits.previewSide) }
-            celaje.diary.note("Vista previa de ${b.width} x ${b.height}")
+            val b = host.diary.time("Abrir foto") { Photos.decode(getApplication(), source, Device.limits.previewSide) }
+            host.diary.note("Vista previa de ${b.width} x ${b.height}")
             val healed = Layers.apply(b, e, store.layers)
-            val a = celaje.diary.time("Preparar foto") { Analysis.of(healed) }
+            val a = host.diary.time("Preparar foto") { Analysis.of(healed) }
             photo = b
             shown = healed
             composedLayers = e.layers
@@ -449,13 +449,13 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     fun auto() = analysis?.let { apply(AutoTune.apply(edit, it.stats)) }
 
     fun copyLook() {
-        celaje.clipboard = edit.look()
+        host.clipboard = edit.look()
         message = "Ajustes copiados"
     }
 
-    val canPaste get() = celaje.clipboard != null
+    val canPaste get() = host.clipboard != null
 
-    fun pasteLook() { celaje.clipboard?.let { apply(edit.withLook(it)) } }
+    fun pasteLook() { host.clipboard?.let { apply(edit.withLook(it)) } }
 
     fun reset() {
         selectMask(null)
@@ -588,12 +588,12 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         fun named(kind: MaskKind) = newMask(kind).let { if (op == null) it else it.copy(name = kind.label) }
         // Lo que el teléfono ya sabe detectar no necesita conexión.
         SIMPLE[wish.trim().lowercase().removePrefix("el ").removePrefix("al ")]?.let { return use(named(it)) }
-        val key = celaje.settings.apiKey ?: run {
+        val key = host.settings.apiKey ?: run {
             message = "Agrega tu clave de OpenRouter en Ajustes para seleccionar con palabras"
             return
         }
         val source = uri
-        val api = celaje.openRouter(key)
+        val api = host.openRouter(key)
         traceApi = api
         tracing = true
         traceJob = viewModelScope.launch {
@@ -605,8 +605,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                         shown.downscale((shown.width * k).toInt(), (shown.height * k).toInt()).let { if (it === shown) it.copy(Bitmap.Config.ARGB_8888, false) else it }
                     }
                     // La foto se lee mientras responde el modelo, para no sumar las dos esperas.
-                    val reading = async(Dispatchers.Default) { runCatching { celaje.scene.read(small) } }
-                    val found = withContext(Dispatchers.IO) { api.select(celaje.settings.textModel, wish.trim(), small) }
+                    val reading = async(Dispatchers.Default) { runCatching { host.scene.read(small) } }
+                    val found = withContext(Dispatchers.IO) { api.select(host.settings.textModel, wish.trim(), small) }
                     val kind = when (found.kind) {
                         Target.Kind.Subject -> MaskKind.Subject
                         Target.Kind.Background -> MaskKind.Background
@@ -618,7 +618,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                         named(kind)
                     } else {
                         val r = reading.await().getOrThrow()
-                        val area = withContext(Dispatchers.Default) { celaje.scene.select(r, found.hints)?.let(AreaCodec::encode) }
+                        val area = withContext(Dispatchers.Default) { host.scene.select(r, found.hints)?.let(AreaCodec::encode) }
                             ?: throw AiException("No se pudo trazar esa zona. Descríbela de otra forma o píntala.")
                         val name = found.label.ifBlank { wish.trim() }.replaceFirstChar(Char::uppercase).take(30)
                         Mask(newId(), MaskKind.Prompt, name, area = area)
@@ -628,8 +628,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                android.util.Log.e("Celaje", "Selección con palabras", t)
-                celaje.diary.note("Selección con palabras: ${t.javaClass.simpleName}")
+                android.util.Log.e("Contraluz", "Selección con palabras", t)
+                host.diary.note("Selección con palabras: ${t.javaClass.simpleName}")
                 message = if (t is OutOfMemoryError) "No hay memoria suficiente para trazar esta zona."
                 else (t as? AiException)?.message ?: "No se pudo completar la selección"
             } finally {
@@ -908,7 +908,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         val u = uri ?: return
         val key = store.mapsKey(u, edit)
         if (maps != null && mapsFor == key || detectJob?.isActive == true) return
-        if (auto && celaje.scene.risky) {
+        if (auto && host.scene.risky) {
             message = "El análisis de la escena falló la última vez. Entra a Fondo para reintentarlo."
             return
         }
@@ -917,7 +917,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         detectJob = viewModelScope.launch {
             try {
                 val m = withComposed { seen ->
-                    withContext(Dispatchers.Default) { celaje.scene.analyze(seen).also { store.saveMaps(key, it) } }
+                    withContext(Dispatchers.Default) { host.scene.analyze(seen).also { store.saveMaps(key, it) } }
                 } ?: return@launch
                 if (photo !== b) return@launch
                 maps = m
@@ -925,7 +925,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                 hasAi = true
                 view?.withRenderer { it.setAi(m) }
             } catch (t: Throwable) {
-                android.util.Log.e("Celaje", "Detección", t)
+                android.util.Log.e("Contraluz", "Detección", t)
                 message = "No se pudo analizar la escena"
             } finally {
                 detecting = false
@@ -950,10 +950,10 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     // --- IA con OpenRouter ---
 
-    val hasKey get() = celaje.settings.apiKey != null
+    val hasKey get() = host.settings.apiKey != null
 
     private fun online(label: String, work: suspend (OpenRouter) -> Unit) {
-        val key = celaje.settings.apiKey ?: run {
+        val key = host.settings.apiKey ?: run {
             message = "Agrega tu clave de OpenRouter en Ajustes para usar esta función"
             return
         }
@@ -962,12 +962,12 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         progress = -1f
         viewModelScope.launch {
             try {
-                work(celaje.openRouter(key))
+                work(host.openRouter(key))
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                android.util.Log.e("Celaje", "OpenRouter", t)
-                celaje.diary.note("IA en línea: ${t.javaClass.simpleName}")
+                android.util.Log.e("Contraluz", "OpenRouter", t)
+                host.diary.note("IA en línea: ${t.javaClass.simpleName}")
                 message = if (t is OutOfMemoryError) "No hay memoria suficiente para editar esta foto con IA."
                 else (t as? AiException)?.message ?: "No se pudo completar la edición"
             } finally {
@@ -978,7 +978,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     fun aiSuggest(wish: String) = online("Pensando los ajustes…") { api ->
         val base = render { it.preview(edit.withLook(Edit()).copy(masks = emptyList()), 1024) } ?: return@online
-        val e = withContext(Dispatchers.IO) { api.suggest(celaje.settings.textModel, wish, base, edit) }
+        val e = withContext(Dispatchers.IO) { api.suggest(host.settings.textModel, wish, base, edit) }
         apply(e)
         message = "Listo. Puedes afinar cada control."
     }
@@ -999,7 +999,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                 }
                 done(out)
             } catch (t: Throwable) {
-                android.util.Log.e("Celaje", "Exportar", t)
+                android.util.Log.e("Contraluz", "Exportar", t)
                 message = if (t is OutOfMemoryError) "No hay memoria suficiente. Prueba con un tamaño menor."
                 else "No se pudo exportar la foto"
             } finally {
@@ -1023,7 +1023,7 @@ object Export {
     private val lock = Any()
 
     fun run(app: Application, uri: Uri, e: Edit, o: ExportOptions, progress: (Float) -> Unit = {}): Uri = synchronized(lock) {
-        val c = app as CelajeApp
+        val c = app as ContraluzApp
         val source = c.store.source(uri, e)
         val full = Photos.decode(app, source, null)
         val flat = Layers.apply(full, e, c.store.layers)

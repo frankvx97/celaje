@@ -1,8 +1,8 @@
-<p align="center"><img src="docs/icon.svg" width="120" alt=""></p>
-<h1 align="center">Celaje</h1>
+<p align="center"><img src="docs/icon.png" width="120" alt=""></p>
+<h1 align="center">Contraluz</h1>
 <p align="center">Editor de fotos para Android: libre, sin anuncios, sin cuentas y sin suscripciones.</p>
 
-*Celaje*: cielo cubierto de nubes tenues y de varios matices, como al atardecer.
+*Contraluz*: la luz que llega desde atrás y dibuja la silueta de lo que tiene delante.
 
 ## Qué hace
 
@@ -38,7 +38,7 @@ python3 tools/prepare_models.py   # descarga los modelos de IA (una sola vez)
 ./gradlew assembleDebug
 ```
 
-Para firmar una versión final define `CELAJE_KEYSTORE` y `CELAJE_KEYSTORE_PASSWORD` y ejecuta `./gradlew assembleRelease`.
+Para firmar una versión final define `CONTRALUZ_KEYSTORE` y `CONTRALUZ_KEYSTORE_PASSWORD` y ejecuta `./gradlew assembleRelease`. El icono se genera con `python3 tools/make_icon.py`.
 
 ## Cómo está hecho
 

@@ -10,14 +10,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import app.celaje.CelajeApp
+import app.celaje.ContraluzApp
 
 private fun shareReport(c: Context) {
-    val text = (c.applicationContext as CelajeApp).diary.report()
+    val text = (c.applicationContext as ContraluzApp).diary.report()
     c.startActivity(
         Intent.createChooser(
             Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-                .putExtra(Intent.EXTRA_SUBJECT, "Informe de Celaje"),
+                .putExtra(Intent.EXTRA_SUBJECT, "Informe de Contraluz"),
             null,
         ),
     )
@@ -27,9 +27,9 @@ private fun shareReport(c: Context) {
 @Composable
 fun CrashNotice() {
     val context = LocalContext.current
-    var open by rememberSaveable { mutableStateOf((context.applicationContext as CelajeApp).diary.lastCrash != null) }
+    var open by rememberSaveable { mutableStateOf((context.applicationContext as ContraluzApp).diary.lastCrash != null) }
     if (open) ConfirmDialog(
-        "Celaje se cerró de forma inesperada",
+        "Contraluz se cerró de forma inesperada",
         "Tus ediciones están guardadas. Puedes compartir un informe técnico para corregir el problema. No incluye tus fotos ni tu clave.",
         "Compartir informe", { open = false },
     ) { open = false; shareReport(context) }

@@ -5,19 +5,20 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val keystorePath = providers.environmentVariable("CELAJE_KEYSTORE").orNull
-val keystorePassword = providers.environmentVariable("CELAJE_KEYSTORE_PASSWORD").orNull
+val keystorePath = providers.environmentVariable("CONTRALUZ_KEYSTORE").orNull
+val keystorePassword = providers.environmentVariable("CONTRALUZ_KEYSTORE_PASSWORD").orNull
 
 android {
     namespace = "app.celaje"
     compileSdk = 36
 
     defaultConfig {
+        // No cambiar: Android trataría la app como otra distinta y no podría actualizarse.
         applicationId = "app.celaje"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -65,7 +66,7 @@ android {
         unitTests.all {
             it.maxHeapSize = "3g"
             // La prueba con modelos reales solo corre si se pide; ver LiveTest y SceneTest.
-            it.outputs.upToDateWhen { System.getenv("CELAJE_LIVE") == null && System.getenv("CELAJE_PHOTOS") == null }
+            it.outputs.upToDateWhen { System.getenv("CONTRALUZ_LIVE") == null && System.getenv("CONTRALUZ_PHOTOS") == null }
             // Robolectric baja Android por su cuenta, sin usar los repositorios de Gradle.
             it.systemProperty("robolectric.dependency.repo.id", "maven-central-google")
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")

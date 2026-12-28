@@ -32,7 +32,7 @@ import kotlin.math.abs
 @RunWith(AndroidJUnit4::class)
 class RenderTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
-    private val app = inst.targetContext.applicationContext as CelajeApp
+    private val app = inst.targetContext.applicationContext as ContraluzApp
     private val out = File(app.getExternalFilesDir(null), "shots").apply { mkdirs() }
 
     private fun photo(n: String): Bitmap = inst.context.assets.open(n).use { BitmapFactory.decodeStream(it) }
@@ -72,7 +72,7 @@ class RenderTest {
         val p = photo("portrait.jpg")
         val t = System.currentTimeMillis()
         val ai = app.scene.analyze(p)
-        android.util.Log.i("CelajeTest", "Análisis en ${System.currentTimeMillis() - t} ms")
+        android.util.Log.i("ContraluzTest", "Análisis en ${System.currentTimeMillis() - t} ms")
         fun at(x: Float, y: Float) = ai.subject.d[(y * ai.h).toInt() * ai.w + (x * ai.w).toInt()]
         assertTrue("rostro ${at(0.44f, 0.2f)}", at(0.44f, 0.2f) > 0.8f)
         assertTrue("fondo ${at(0.62f, 0.1f)}", at(0.62f, 0.1f) < 0.2f)
@@ -160,7 +160,7 @@ class RenderTest {
         repeat(3) { app.scene.analyze(p) }
         System.gc()
         val used = android.os.Debug.getNativeHeapAllocatedSize() shr 20
-        android.util.Log.i("CelajeTest", "Memoria nativa tras tres análisis: $used MB")
+        android.util.Log.i("ContraluzTest", "Memoria nativa tras tres análisis: $used MB")
         assertTrue("$used MB", used < 700)
     }
 }

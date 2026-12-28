@@ -14,14 +14,14 @@
         android:required="true" />
 
     <application
-        android:name=".CelajeApp"
+        android:name=".ContraluzApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:largeHeap="true"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Celaje">
+        android:theme="@style/Theme.Contraluz">
 
         <activity
             android:name=".MainActivity"

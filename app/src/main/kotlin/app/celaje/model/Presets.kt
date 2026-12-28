@@ -47,9 +47,9 @@ object Presets {
         }
     }
 
-    private fun preset(group: String, name: String, block: Builder.() -> Unit): Preset {
+    private fun preset(group: String, name: String, id: String = "$group/$name", block: Builder.() -> Unit): Preset {
         val b = Builder().apply(block)
-        return Preset("$group/$name", name, group, b.v, b.c)
+        return Preset(id, name, group, b.v, b.c)
     }
 
     val builtIn: List<Preset> = with(Params) {
@@ -60,7 +60,8 @@ object Presets {
             preset("Esencial", "Suave") { contrast to -14; clarity to -16; highlights to -18; shadows to 14; glow to 14 },
             preset("Esencial", "Aire limpio") { dehaze to 32; vibrance to 14; shadows to 16; whites to 8 },
 
-            preset("Atardecer", "Celaje") {
+            // Conserva su id original para que las ediciones guardadas lo sigan reconociendo.
+            preset("Atardecer", "Arrebol", "Atardecer/Celaje") {
                 temp to 14; tint to 10; vibrance to 28; highlights to -34; shadows to 16; contrast to 10
                 sat("orange", 14); hue("yellow", -30); hue("blue", 14); lum("blue", -14)
                 grade("sh", 285, 16); grade("hi", 28, 18)

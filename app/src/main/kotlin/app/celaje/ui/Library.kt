@@ -68,7 +68,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewModelScope
-import app.celaje.CelajeApp
+import app.celaje.ContraluzApp
 import app.celaje.data.ExportOptions
 import app.celaje.data.Photo
 import app.celaje.data.Photos
@@ -79,7 +79,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class LibraryModel(app: Application) : AndroidViewModel(app) {
-    private val celaje = app as CelajeApp
+    private val host = app as ContraluzApp
     var photos by mutableStateOf<List<Photo>>(emptyList())
         private set
     var edited by mutableStateOf<List<Photo>>(emptyList())
@@ -94,7 +94,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         private set
     var version by mutableIntStateOf(0)
         private set
-    val canPaste get() = celaje.clipboard != null
+    val canPaste get() = host.clipboard != null
 
     private val cache = object : LruCache<String, Bitmap>(96 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
@@ -103,7 +103,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         viewModelScope.launch {
             val (g, e) = withContext(Dispatchers.IO) {
-                runCatching { Photos.gallery(getApplication()) }.getOrDefault(emptyList()) to celaje.store.edited()
+                runCatching { Photos.gallery(getApplication()) }.getOrDefault(emptyList()) to host.store.edited()
             }
             photos = g
             edited = e.map { Photo(Uri.parse(it.uri), it.updated, "") }
@@ -120,7 +120,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         val key = uri.toString()
         cache.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
-            (if (uri in editedUris) celaje.store.thumb(uri) else null)
+            (if (uri in editedUris) host.store.thumb(uri) else null)
                 ?: runCatching { Photos.thumbnail(getApplication(), uri, 384) }.getOrNull()
         }?.also { cache.put(key, it) }
     }
@@ -143,19 +143,19 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun paste() {
-        val look = celaje.clipboard ?: return
+        val look = host.clipboard ?: return
         batch("Pegando ajustes", { "Ajustes aplicados a $it fotos" }) { u ->
-            val e = celaje.store.load(u).withLook(look)
-            val small = Photos.decode(getApplication(), celaje.store.source(u, e), 800)
-            val maps = celaje.store.loadMaps(celaje.store.source(u, e))
-            celaje.store.save(u, e, Exporter.render(getApplication<Application>().assets, small, e, maps, 640))
+            val e = host.store.load(u).withLook(look)
+            val small = Photos.decode(getApplication(), host.store.source(u, e), 800)
+            val maps = host.store.loadMaps(host.store.source(u, e))
+            host.store.save(u, e, Exporter.render(getApplication<Application>().assets, small, e, maps, 640))
         }
     }
 
-    fun reset() = batch("Restableciendo", { "$it fotos restablecidas" }) { u -> celaje.store.save(u, Edit(), null) }
+    fun reset() = batch("Restableciendo", { "$it fotos restablecidas" }) { u -> host.store.save(u, Edit(), null) }
 
     fun export() = batch("Exportando", { "$it fotos guardadas en Imágenes/${Photos.ALBUM}" }) { u ->
-        Export.run(getApplication(), u, celaje.store.load(u), ExportOptions())
+        Export.run(getApplication(), u, host.store.load(u), ExportOptions())
     }
 }
 
@@ -201,7 +201,7 @@ fun LibraryScreen(model: LibraryModel, onOpen: (Uri) -> Unit, onSettings: () -> 
                     Text(if (model.selection.size == 1) "1 seleccionada" else "${model.selection.size} seleccionadas", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), color = Ink.text)
                     IconAction(Icons.Rounded.Close, "Cancelar selección") { model.selection = emptySet() }
                 } else {
-                    Text("Celaje", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f), color = Ink.text)
+                    Text("Contraluz", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f), color = Ink.text)
                     IconAction(Icons.Rounded.AddPhotoAlternate, "Elegir una foto") { pick() }
                     IconAction(Icons.Rounded.Settings, "Ajustes", onClick = onSettings)
                 }
@@ -216,7 +216,7 @@ fun LibraryScreen(model: LibraryModel, onOpen: (Uri) -> Unit, onSettings: () -> 
             when {
                 model.visible.isNotEmpty() -> PhotoGrid(model, selecting, onOpen)
                 !allowed -> Welcome(
-                    "Tus fotos, a tu manera", "Celaje necesita ver tu galería para mostrarte las fotos que puedes editar. Nada sale de tu teléfono.",
+                    "Tus fotos, a tu manera", "Contraluz necesita ver tu galería para mostrarte las fotos que puedes editar. Nada sale de tu teléfono.",
                     "Permitir acceso", { ask.launch(PERMISSIONS) }, "Elegir solo una foto", ::pick,
                 )
                 else -> Welcome("Aún no hay fotos aquí", "Toma una foto o elige una desde otra app.", "Elegir una foto", ::pick, null) {}

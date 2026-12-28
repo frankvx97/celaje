@@ -10,7 +10,7 @@ import app.celaje.data.Store
 import app.celaje.model.Edit
 import app.celaje.render.Device
 
-class CelajeApp : Application() {
+class ContraluzApp : Application() {
     lateinit var diary: Diary
         private set
     val store by lazy { Store(this) }
