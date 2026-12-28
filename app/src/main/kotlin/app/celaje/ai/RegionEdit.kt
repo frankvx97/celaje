@@ -10,6 +10,7 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
+import app.celaje.render.Filters
 import app.celaje.render.Plane
 import app.celaje.render.downscale
 import kotlin.math.abs
@@ -76,7 +77,9 @@ object RegionEdit {
 
     fun prompt(wish: String, frame: Frame): String {
         val same = "Keep the framing, perspective, scale and everything not mentioned exactly as they are. The result must be " +
-            "indistinguishable from a real photograph taken with the same camera, matching light, focus, texture and grain."
+            "indistinguishable from a real photograph taken with the same camera, matching light, texture and grain. Match the sharpness " +
+            "of the immediate surroundings: whatever you add to an out-of-focus part of the photo must be just as blurred, and areas " +
+            "that are blurred now must stay blurred."
         val ask = wish.ifBlank { "remove what is there and fill in the natural background" }
         return when {
             frame.marked != null -> "The first image is the photo to edit. The second image is the same photo with the target area " +
@@ -111,8 +114,11 @@ object RegionEdit {
         val mh = max((h * m).roundToInt(), 8)
         val inner = Bitmap.createBitmap(frame.photo, frame.inner.left, frame.inner.top, frame.inner.width(), frame.inner.height())
         val before = pixels(inner.downscale(mw, mh))
-        val hard = zonePlane(zone, zoneRect(zone, win, frame.fullW, frame.fullH), mw, mh)
-        val soft = app.celaje.render.Filters.gauss(hard, max(mw, mh) / 130f)
+        val feather = max(mw, mh) / 130f
+        val drawn = zonePlane(zone, zoneRect(zone, win, frame.fullW, frame.fullH), mw, mh)
+        // Una zona aproximada crece antes de suavizarse, para que el original no se trasluzca en su borde.
+        val hard = if (loose) Filters.extreme(drawn, (feather * 1.5f).roundToInt(), true) else drawn
+        val soft = Filters.gauss(hard, feather)
         val shift = Blend.align(before, pixels(cut.downscale(mw, mh)), soft)
 
         val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

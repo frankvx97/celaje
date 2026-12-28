@@ -42,8 +42,10 @@ object Layers {
         return out
     }
 
-    private fun file(dir: File, name: String): Bitmap? =
-        cache[name] ?: BitmapFactory.decodeFile(File(dir, name).path)?.also { cache.put(name, it) }
+    private fun file(dir: File, name: String): Bitmap? {
+        val path = File(dir, name).path
+        return cache[path] ?: BitmapFactory.decodeFile(path)?.also { cache.put(path, it) }
+    }
 
     private fun draw(out: Bitmap, l: Layer, dir: File) {
         val image = file(dir, l.image) ?: return

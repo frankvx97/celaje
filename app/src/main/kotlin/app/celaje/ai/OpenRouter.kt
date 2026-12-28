@@ -6,6 +6,8 @@ import android.util.Base64
 import app.celaje.data.json
 import app.celaje.model.Edit
 import app.celaje.model.Params
+import app.celaje.model.Pt
+import app.celaje.model.Stroke
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -39,7 +41,18 @@ class Generated(val image: Bitmap, val cost: Double?)
 /** Dónde hay que aplicar un pedido, según el modelo que lo interpretó. Coordenadas de 0 a 1. */
 data class Target(val kind: Kind, val boxes: List<Box>, val label: String) {
     enum class Kind { Area, Subject, Background, Sky, All }
-    data class Box(val l: Float, val t: Float, val r: Float, val b: Float)
+    data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
+        /** La caja como trazo cerrado, con un margen: el suavizado del borde debe quedar fuera del objeto. */
+        fun stroke(): Stroke {
+            val mx = (r - l) * 0.1f + 0.012f
+            val my = (b - t) * 0.1f + 0.012f
+            val x0 = (l - mx).coerceAtLeast(0f)
+            val x1 = (r + mx).coerceAtMost(1f)
+            val y0 = (t - my).coerceAtLeast(0f)
+            val y1 = (b + my).coerceAtMost(1f)
+            return Stroke(listOf(Pt(x0, y0), Pt(x1, y0), Pt(x1, y1), Pt(x0, y1)), 0.001f, 1f, fill = true)
+        }
+    }
 }
 
 /** Cliente de OpenRouter. Solo se usa cuando el usuario lo pide y con su propia clave. */
@@ -91,8 +104,10 @@ open class OpenRouter(private val key: String) {
             {"target": "area" | "subject" | "background" | "sky" | "all", "boxes": [[ymin, xmin, ymax, xmax], ...], "label": "..."}
             - "subject": the edit changes the main subject as a whole. "background": everything behind the main subject. "sky": only the sky.
             - "all": the edit truly affects the entire photo (weather, time of day, overall style).
-            - "area": anything else. Give one tight box per affected object, normalized to 0-1000, at most 8. Include the object's
-              shadow and reflection when they must change too. When something is added, give the box it will occupy.
+            - "area": anything else. Give one box per affected object, normalized to 0-1000, at most 12. Each box must contain
+              the whole object, with its shadow and reflection when they must change too.
+              When the request names a group (people, cars, cables...), look over the entire photo and list every instance,
+              including tiny, distant, blurred or partly hidden ones. Use one box for instances that touch. When something is added, give the box it will occupy.
             Prefer the smallest target that satisfies the request. "boxes" is empty unless target is "area".
             "label" names the change in Spanish, in at most four words.
         """.trimIndent()

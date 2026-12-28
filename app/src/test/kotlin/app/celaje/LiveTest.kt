@@ -67,7 +67,9 @@ class LiveTest {
         }
         val zone = if (boxes.isEmpty()) null else Bitmap.createBitmap(1024 * photo.width / max(photo.width, photo.height), 1024 * photo.height / max(photo.width, photo.height), Bitmap.Config.ARGB_8888).also { z ->
             Layers.paint(
-                Canvas(z), boxes.map { Stroke(listOf(Pt(it.l, it.t), Pt(it.r, it.t), Pt(it.r, it.b), Pt(it.l, it.b)), 0.001f, 1f, fill = true) },
+                Canvas(z), boxes.map { b ->
+                    if (hand == null) b.stroke() else Stroke(listOf(Pt(b.l, b.t), Pt(b.r, b.t), Pt(b.r, b.b), Pt(b.l, b.b)), 0.001f, 1f, fill = true)
+                },
                 RectF(0f, 0f, 1f, 1f), z.width.toFloat(), z.height.toFloat(), photo.width / photo.height.toFloat(),
             )
         }

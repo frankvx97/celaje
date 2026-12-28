@@ -7,8 +7,8 @@
       "marca": "Google",
       "descripcion": "El más fiel: cambia lo pedido y deja el resto casi igual.",
       "usd_aprox": [
-        0.034,
-        0.056
+        0.042,
+        0.068
       ],
       "marcado_por_defecto": true,
       "modelo_unico_por_defecto": true,
@@ -22,8 +22,8 @@
       "marca": "OpenAI",
       "descripcion": "El mejor para agregar, quitar o cambiar objetos.",
       "usd_aprox": [
-        0.043,
-        0.055
+        0.045,
+        0.069
       ],
       "marcado_por_defecto": true,
       "parametros": {
@@ -37,8 +37,8 @@
       "marca": "Microsoft",
       "descripcion": "El mejor para restaurar y mejorar. Puede rechazar fotos con menores.",
       "usd_aprox": [
-        0.035,
-        0.045
+        0.045,
+        0.073
       ],
       "marcado_por_defecto": true,
       "parametros": {}

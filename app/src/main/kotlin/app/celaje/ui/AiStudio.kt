@@ -225,7 +225,7 @@ class AiStudio(private val m: EditorModel, private val app: CelajeApp, private v
                         Target.Kind.All -> ZoneBase.All
                     }
                     if (kind == null) {
-                        marks = t.boxes.map(::boxStroke)
+                        marks = t.boxes.map { it.stroke() }
                         loose = true
                     }
                 }
@@ -299,17 +299,6 @@ class AiStudio(private val m: EditorModel, private val app: CelajeApp, private v
             drawBitmap(RegionEdit.masked(p.image.downscale(out.width, out.height), p.mask), null, all, paint)
         }
         return out
-    }
-
-    /** Una caja como trazo cerrado, con un margen para no cortar el contorno del objeto. */
-    private fun boxStroke(b: Target.Box): Stroke {
-        val mx = (b.r - b.l) * 0.08f + 0.008f
-        val my = (b.b - b.t) * 0.08f + 0.008f
-        val l = (b.l - mx).coerceAtLeast(0f)
-        val r = (b.r + mx).coerceAtMost(1f)
-        val t = (b.t - my).coerceAtLeast(0f)
-        val d = (b.b + my).coerceAtMost(1f)
-        return Stroke(listOf(Pt(l, t), Pt(r, t), Pt(r, d), Pt(l, d)), 0.001f, 1f, fill = true)
     }
 
     // --- Resultados ---

@@ -10,6 +10,7 @@ import android.graphics.RectF
 import app.celaje.ai.ModelInfo
 import app.celaje.ai.Recommended
 import app.celaje.ai.RegionEdit
+import app.celaje.ai.Target
 import app.celaje.model.Edit
 import app.celaje.model.Heal
 import app.celaje.model.Layer
@@ -88,6 +89,19 @@ class RegionEditTest {
         }
         // Dentro de la zona, lo que el modelo no cambió debe quedar igual pese a su cambio de brillo.
         assertTrue("borde ${off(photo, out, 495, 375)}", off(photo, out, 495, 375) < 6)
+    }
+
+    /** Un objeto claro sobre fondo oscuro, ubicado con una caja que lo toca: al quitarlo no debe quedar su borde. */
+    @Test
+    fun removingAnObjectLeavesNoOutline() {
+        val dark = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(28, 28, 34)) }
+        val post = dark.copy(Bitmap.Config.ARGB_8888, true)
+        Canvas(post).drawRect(Rect(540, 360, 660, 600), Paint().apply { color = Color.rgb(215, 215, 220) })
+        val z = zone(Target.Box(540f / w, 360f / h, 660f / w, 600f / h).stroke())
+        val f = RegionEdit.frame(post, z, Recommended("a", "A"))
+        val clean = Bitmap.createBitmap(f.photo.width, f.photo.height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(28, 28, 34)) }
+        val out = Layers.apply(post, Edit(layers = listOf(layer(RegionEdit.patch(z, true, f, clean)))), tmp.root)
+        for (y in 340..620) for (x in 520..680) assertTrue("en $x, $y: ${off(out, dark, x, y)}", off(out, dark, x, y) <= 4)
     }
 
     @Test
