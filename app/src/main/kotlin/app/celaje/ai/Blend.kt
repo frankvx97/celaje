@@ -1,0 +1,187 @@
+package app.celaje.ai
+
+import app.celaje.render.Filters
+import app.celaje.render.Plane
+import kotlin.math.abs
+import kotlin.math.max
+
+/**
+ * Hace que lo que devolvió el modelo encaje en la foto. Los modelos suelen mover la imagen unos
+ * píxeles y alterar un poco el color incluso donde no se les pidió nada; lo que queda fuera de la
+ * zona sirve de referencia para corregir ambas cosas.
+ *
+ * Las imágenes son píxeles ARGB y las máscaras van de 0 a 1.
+ */
+object Blend {
+    class Pixels(val w: Int, val h: Int, val px: IntArray) {
+        fun plane(shift: Int) = Plane(w, h, FloatArray(px.size) { (px[it] shr shift and 255).toFloat() })
+        fun luma() = Plane(
+            w, h,
+            FloatArray(px.size) { val c = px[it]; 0.3f * (c shr 16 and 255) + 0.59f * (c shr 8 and 255) + 0.11f * (c and 255) },
+        )
+    }
+
+    /** El punto (x, y) de la foto está en (0.5 + (x - 0.5) * scale + dx, …) del resultado. Unidades de 0 a 1. */
+    data class Shift(val dx: Float = 0f, val dy: Float = 0f, val scale: Float = 1f)
+
+    /** Busca el desplazamiento y la escala que mejor alinean el resultado fuera de la zona. */
+    fun align(photo: Pixels, result: Pixels, zone: Plane): Shift {
+        val a = photo.luma()
+        val b = result.luma()
+        // Un cambio grande de color que sobrevive al desenfoque es parte del pedido (un cielo nuevo), no un movimiento.
+        val side = max(a.w, a.h)
+        val changed = Plane(a.w, a.h)
+        for (c in 0..2) {
+            val p = Filters.box(photo.plane(16 - 8 * c), side / 40)
+            val r = Filters.box(result.plane(16 - 8 * c), side / 40)
+            for (i in changed.d.indices) if (abs(p.d[i] - r.d[i]) > 34f) changed.d[i] = 1f
+        }
+        val apart = Filters.extreme(changed, side / 40, true)
+        val usable = BooleanArray(zone.d.size) { zone.d[it] < 0.02f && apart.d[it] < 0.5f }
+        if (usable.count { it } < zone.d.size / 10) return Shift()
+
+        fun cost(s: Shift, skip: Int): Float {
+            var sum = 0f
+            var n = 0
+            var mean = 0f
+            val diffs = FloatArray((a.w / skip + 1) * (a.h / skip + 1))
+            for (y in 0 until a.h step skip) for (x in 0 until a.w step skip) {
+                val i = y * a.w + x
+                if (!usable[i]) continue
+                val u = (0.5f + ((x + 0.5f) / a.w - 0.5f) * s.scale + s.dx) * b.w - 0.5f
+                val v = (0.5f + ((y + 0.5f) / a.h - 0.5f) * s.scale + s.dy) * b.h - 0.5f
+                if (u < 0 || v < 0 || u > b.w - 1.001f || v > b.h - 1.001f) continue
+                val x0 = u.toInt()
+                val y0 = v.toInt()
+                val fx = u - x0
+                val fy = v - y0
+                val j = y0 * b.w + x0
+                val x1 = if (x0 < b.w - 1) 1 else 0
+                val y1 = if (y0 < b.h - 1) b.w else 0
+                val p = (b.d[j] * (1 - fx) + b.d[j + x1] * fx) * (1 - fy) + (b.d[j + y1] * (1 - fx) + b.d[j + y1 + x1] * fx) * fy
+                val d = p - a.d[i]
+                diffs[n++] = d
+                mean += d
+            }
+            if (n < 64) return Float.MAX_VALUE
+            mean /= n
+            // Se limita cada diferencia para que un cambio real no domine la búsqueda.
+            for (k in 0 until n) sum += minOf(abs(diffs[k] - mean), 40f)
+            return sum / n
+        }
+
+        val still = cost(Shift(), 2)
+        var best = Shift()
+        var low = Float.MAX_VALUE
+        for (k in intArrayOf(0, -2, 2, -4, 4)) for (iy in -4..4) for (ix in -4..4) {
+            val s = Shift(ix * 0.009f, iy * 0.009f, 1f + k * 0.008f)
+            val c = cost(s, 4)
+            if (c < low) { low = c; best = s }
+        }
+        low = cost(best, 2)
+        var step = 0.0045f
+        while (step > 0.0004f) {
+            var moved = false
+            for (t in listOf(
+                best.copy(dx = best.dx - step), best.copy(dx = best.dx + step), best.copy(dy = best.dy - step),
+                best.copy(dy = best.dy + step), best.copy(scale = best.scale - 2 * step), best.copy(scale = best.scale + 2 * step),
+            )) {
+                val c = cost(t, 2)
+                if (c < low) { low = c; best = t; moved = true }
+            }
+            if (!moved) step /= 2
+        }
+        // Sin una mejora clara es preferible no tocar nada.
+        return if (low < still * 0.94f) best else Shift()
+    }
+
+    /**
+     * Corrección de color, suave en el espacio, que iguala el resultado con la foto en el contorno de
+     * la zona. Devuelve lo que hay que sumar a cada canal (R, G, B).
+     */
+    fun colorField(photo: Pixels, result: Pixels, zone: Plane): Array<Plane> {
+        val w = photo.w
+        val h = photo.h
+        val diff = Array(3) { c -> photo.plane(16 - 8 * c).zip(result.plane(16 - 8 * c)) { p, r -> p - r } }
+        val weight = Plane(w, h)
+        for (i in weight.d.indices) {
+            if (zone.d[i] >= 0.02f) continue
+            val m = max(abs(diff[0].d[i]), max(abs(diff[1].d[i]), abs(diff[2].d[i])))
+            weight.d[i] = 1f - Filters.smoothstep(24f, 60f, m)
+        }
+        val total = weight.d.sum()
+        if (total < w * h * 0.02f) return Array(3) { Plane(w, h) }
+        val near = Filters.gauss(weight, max(w, h) * 0.05f)
+        return Array(3) { c ->
+            val base = diff[c].zip(weight) { d, k -> d * k }
+            val global = base.d.sum() / total
+            val blurred = Filters.gauss(base, max(w, h) * 0.05f)
+            // Lejos del contorno se usa la corrección media.
+            Plane(w, h, FloatArray(w * h) { ((blurred.d[it] + global * 0.02f) / (near.d[it] + 0.02f)).coerceIn(-28f, 28f) })
+        }
+    }
+
+    /**
+     * Máscara de lo que el modelo cambió a partir de una guía aproximada. Toma los cambios que tocan
+     * la guía y los sigue hasta donde lleguen, para que el borde caiga donde la foto y el resultado
+     * ya coinciden. [reach] dice hasta dónde se permite (1) o no (0) salirse. Si no se distingue
+     * ningún cambio, devuelve la guía tal cual.
+     */
+    fun follow(photo: Pixels, result: Pixels, field: Array<Plane>, guide: Plane, reach: Plane): Plane {
+        val w = photo.w
+        val h = photo.h
+        val side = max(w, h)
+        var d = Plane(w, h)
+        // Diferencia de tono sin textura: un cielo apenas distinto se nota en el borde aunque cambie poco.
+        val tone = Plane(w, h)
+        for (c in 0..2) {
+            val p = photo.plane(16 - 8 * c)
+            val r = result.plane(16 - 8 * c)
+            val e = Plane(w, h, FloatArray(w * h) { r.d[it] + field[c].d[it] - p.d[it] })
+            val flat = Filters.box(e, max(side / 64, 1))
+            for (i in d.d.indices) {
+                d.d[i] = max(d.d[i], abs(e.d[i]))
+                tone.d[i] = max(tone.d[i], abs(flat.d[i]))
+            }
+        }
+        d = Filters.box(d, max(side / 256, 1))
+        // Cerca de la guía basta un cambio leve; lejos tiene que ser claro, porque los modelos retocan todo un poco.
+        val near = Filters.gauss(Filters.extreme(guide, side / 20, true), side / 40f)
+        val changed = Plane(w, h, FloatArray(w * h) {
+            val far = 1f - near.d[it].coerceIn(0f, 1f)
+            max(
+                Filters.smoothstep(9f + 11f * far, 26f + 14f * far, d.d[it]),
+                Filters.smoothstep(8f + 2f * far, 18f + 4f * far, tone.d[it]),
+            ) * reach.d[it]
+        })
+        val linked = Filters.extreme(changed, max(side / 128, 1), true)
+        val kept = BooleanArray(w * h)
+        val queue = IntArray(w * h)
+        var tail = 0
+        for (i in kept.indices) if (guide.d[i] > 0.5f && linked.d[i] > 0.5f) {
+            kept[i] = true
+            queue[tail++] = i
+        }
+        var head = 0
+        while (head < tail) {
+            val i = queue[head++]
+            val x = i % w
+            fun visit(j: Int) {
+                if (!kept[j] && linked.d[j] > 0.4f) {
+                    kept[j] = true
+                    queue[tail++] = j
+                }
+            }
+            if (x > 0) visit(i - 1)
+            if (x < w - 1) visit(i + 1)
+            if (i >= w) visit(i - w)
+            if (i < w * (h - 1)) visit(i + w)
+        }
+        val part = Plane(w, h, FloatArray(w * h) { if (kept[it]) changed.d[it] else 0f })
+        if (part.d.count { it > 0.5f } < max(w * h / 1500, 12)) return guide.zip(reach) { g, r -> g * r }
+        // Cierra huecos y deja un margen para incluir sombras y contornos.
+        val grown = Filters.extreme(Filters.extreme(part, side / 28, true), side / 64, false)
+        val soft = Filters.gauss(grown, side / 110f)
+        return soft.zip(reach) { s, r -> (s * r).coerceIn(0f, 1f) }
+    }
+}

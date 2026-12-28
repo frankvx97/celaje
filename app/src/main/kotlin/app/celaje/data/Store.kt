@@ -28,7 +28,7 @@ data class EditRecord(val uri: String, val updated: Long, val edit: Edit)
 class Store(private val context: Context) {
     private val edits = File(context.filesDir, "edits").apply { mkdirs() }
     private val thumbs = File(context.filesDir, "thumbs").apply { mkdirs() }
-    private val bases = File(context.filesDir, "bases").apply { mkdirs() }
+    val layers = File(context.filesDir, "layers").apply { mkdirs() }
     private val maps = File(context.cacheDir, "maps").apply { mkdirs() }
     private val presets = File(context.filesDir, "presets.json")
 
@@ -60,14 +60,37 @@ class Store(private val context: Context) {
 
     fun thumb(uri: Uri): Bitmap? = File(thumbs, id(uri) + ".jpg").takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
 
-    /** Guarda el resultado de una edición con IA como nueva base de la foto. */
-    fun saveBase(b: Bitmap): String {
-        val f = File(bases, "${System.currentTimeMillis()}.jpg")
-        f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 97, it) }
-        return f.path
+    /** Guarda la imagen y la máscara de una capa. Devuelve los nombres de los dos archivos. */
+    fun saveLayer(id: Long, image: Bitmap, mask: Bitmap): Pair<String, String> {
+        File(layers, "$id.jpg").outputStream().use { image.compress(Bitmap.CompressFormat.JPEG, 96, it) }
+        File(layers, "$id.png").outputStream().use { mask.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return "$id.jpg" to "$id.png"
+    }
+
+    /** Otra máscara para una capa ya guardada. Es un archivo nuevo, para poder deshacer el cambio. */
+    fun saveMask(image: String, kind: String, mask: Bitmap): String {
+        val name = "${image.removeSuffix(".jpg")}-$kind-${System.nanoTime()}.png"
+        File(layers, name).outputStream().use { mask.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return name
+    }
+
+    /** La máscara con la que se creó una capa. */
+    fun firstMask(image: String) = image.removeSuffix(".jpg") + ".png"
+
+    /** Borra las capas que ninguna edición usa. Solo es seguro sin una foto abierta, porque deshacer las necesita. */
+    fun pruneLayers() {
+        val used = edited().flatMap { it.edit.layers }.flatMap { listOf(it.image, it.mask, firstMask(it.image)) }.toSet()
+        layers.listFiles().orEmpty().filter { it.name !in used }.forEach { it.delete() }
     }
 
     fun source(uri: Uri, edit: Edit): Uri = edit.baseFile?.let(::File)?.takeIf { it.exists() }?.let { Uri.fromFile(it) } ?: uri
+
+    /** Los mapas de la escena dependen de lo que se ve, así que las capas visibles forman parte de su clave. */
+    fun mapsKey(uri: Uri, edit: Edit): Uri {
+        val ids = edit.layers.filter { it.visible }.joinToString("-") { it.id.toString() }
+        val s = source(uri, edit)
+        return if (ids.isEmpty()) s else s.buildUpon().fragment("capas-$ids").build()
+    }
 
     fun loadMaps(source: Uri): AiMaps? = runCatching {
         DataInputStream(File(maps, id(source)).inputStream().buffered()).use { s ->

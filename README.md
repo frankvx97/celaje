@@ -13,7 +13,11 @@
 - **Fondo**: desenfoque con profundidad real y luz independiente para el primer plano y el fondo.
 - **Encuadre**: proporciones, enderezado y perspectiva.
 - **Corregir**: parches que igualan el color y la textura de alrededor.
-- **IA opcional**: con tu propia clave de [OpenRouter](https://openrouter.ai) puedes pedir estilos o cambios con palabras.
+- **IA opcional**, con tu propia clave de [OpenRouter](https://openrouter.ai):
+  - Pide un cambio con palabras y se aplica solo en la zona que corresponde. También puedes pintarla o rodearla con el dedo o un lápiz.
+  - Cada cambio es una capa: se oculta, se atenúa, se retoca su borde o se elimina.
+  - Compara hasta cuatro modelos a la vez y quédate con el mejor resultado.
+  - Describe un estilo y se ajustan los controles por ti.
 
 Las ediciones nunca tocan la foto original y se pueden deshacer. La detección de sujeto, profundidad y cielo corre en el teléfono, sin conexión. Solo se envía una copia reducida de la foto a internet cuando usas las funciones de OpenRouter.
 
@@ -39,7 +43,7 @@ Para firmar una versión final define `CELAJE_KEYSTORE` y `CELAJE_KEYSTORE_PASSW
 | --- | --- |
 | `model/` | Ajustes, presets y curvas. `Edit` es inmutable y describe todo lo que se le hizo a una foto. |
 | `render/` | Motor en OpenGL ES 3. Un solo shader revela la foto en pantalla y al exportar. |
-| `ai/` | Análisis de escena con ONNX Runtime y cliente de OpenRouter. |
+| `ai/` | Análisis de escena con ONNX Runtime, cliente de OpenRouter y ajuste de lo generado a la foto. La lista de modelos recomendados está en `assets/models.json`. |
 | `ui/` | Interfaz en Jetpack Compose. |
 
 ## Licencia

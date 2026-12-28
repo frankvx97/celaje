@@ -14,9 +14,10 @@ import javax.crypto.spec.GCMParameterSpec
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    var imageModel: String
-        get() = prefs.getString("image_model", null) ?: DEFAULT_IMAGE_MODEL
-        set(v) = prefs.edit().putString("image_model", v).apply()
+    /** Modelos de imagen elegidos la última vez; vacío si aún no se eligió ninguno. */
+    var imageModels: List<String>
+        get() = prefs.getString("image_models", null)?.split('\n')?.filter(String::isNotBlank).orEmpty()
+        set(v) = prefs.edit().putString("image_models", v.joinToString("\n")).apply()
 
     var textModel: String
         get() = prefs.getString("text_model", null) ?: DEFAULT_TEXT_MODEL
@@ -55,7 +56,6 @@ class Settings(context: Context) {
     }
 
     companion object {
-        const val DEFAULT_IMAGE_MODEL = "google/gemini-3.1-flash-image"
         const val DEFAULT_TEXT_MODEL = "~google/gemini-flash-latest"
         private const val ALIAS = "celaje_api_key"
         private const val ALGO = "AES/GCM/NoPadding"

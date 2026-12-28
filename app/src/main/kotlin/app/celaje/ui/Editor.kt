@@ -98,6 +98,7 @@ fun EditorScreen(m: EditorModel, onClose: () -> Unit, onSettings: () -> Unit) {
     BackHandler {
         when {
             m.busy != null -> Unit
+            m.tool == Tool.Ai && m.studio.back() -> Unit
             m.brushing || m.picking -> { m.brushing = false; m.picking = false }
             m.maskId != null -> m.selectMask(null)
             else -> onClose()
@@ -116,6 +117,7 @@ fun EditorScreen(m: EditorModel, onClose: () -> Unit, onSettings: () -> Unit) {
                 }
                 if (!m.ready) CircularProgressIndicator(Modifier.align(Alignment.Center).size(34.dp), color = Ink.accent, trackColor = Ink.line)
                 if (m.comparing) Hint("Original", Modifier.align(Alignment.TopCenter))
+                else if (m.tool == Tool.Ai && m.studio.status != null) Hint(m.studio.status!!, Modifier.align(Alignment.TopCenter), true)
                 else if (m.detecting) Hint("Detectando sujeto y profundidad…", Modifier.align(Alignment.TopCenter), true)
                 else if (m.picking) Hint(
                     if (m.tool == Tool.Blur) "Toca lo que quieres enfocar" else "Toca un color de la foto", Modifier.align(Alignment.TopCenter),
@@ -126,7 +128,7 @@ fun EditorScreen(m: EditorModel, onClose: () -> Unit, onSettings: () -> Unit) {
             Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(Ink.panel)
                 .imePadding().navigationBarsPadding(),
         ) {
-            Box(Modifier.fillMaxWidth().height(if (m.tool == Tool.Presets) 212.dp else 248.dp)) {
+            Box(Modifier.fillMaxWidth().height(when (m.tool) { Tool.Presets -> 212.dp; Tool.Ai -> 268.dp; else -> 248.dp })) {
                 if (m.ready) ToolPanel(m, ratio, { ratio = it }, onSettings)
             }
             ToolBar(m)
@@ -188,9 +190,9 @@ private fun TopBar(m: EditorModel, onClose: () -> Unit, onExport: () -> Unit, on
         Modifier.size(46.dp).pointerInput(Unit) {
             awaitEachGesture {
                 awaitFirstDown()
-                m.comparing = true
+                m.compare(true)
                 waitForUpOrCancellation()
-                m.comparing = false
+                m.compare(false)
             }
         },
         contentAlignment = Alignment.Center,
@@ -234,7 +236,7 @@ private fun Tool.touched(e: Edit): Boolean {
         Tool.Heal -> e.heals.isNotEmpty()
         Tool.Detail -> any(p.detail)
         Tool.Optics -> any(p.optics)
-        Tool.Ai -> e.baseFile != null
+        Tool.Ai -> e.layers.isNotEmpty() || e.baseFile != null
     }
 }
 

@@ -1,0 +1,91 @@
+{
+  "revisado": "2026-12-28",
+  "modelos": [
+    {
+      "id": "google/gemini-nano-banana-3",
+      "nombre": "Nano Banana 3",
+      "marca": "Google",
+      "descripcion": "El más fiel: cambia lo pedido y deja el resto casi igual.",
+      "usd_aprox": [
+        0.042,
+        0.068
+      ],
+      "marcado_por_defecto": true,
+      "modelo_unico_por_defecto": true,
+      "parametros": {
+        "resolution": "1K"
+      }
+    },
+    {
+      "id": "openai/gpt-image-2.6-sunburst",
+      "nombre": "GPT Image 2.6",
+      "marca": "OpenAI",
+      "descripcion": "El mejor para agregar, quitar o cambiar objetos.",
+      "usd_aprox": [
+        0.045,
+        0.069
+      ],
+      "marcado_por_defecto": true,
+      "parametros": {
+        "quality": "medium",
+        "background": "opaque"
+      }
+    },
+    {
+      "id": "microsoft/mai-image-2.7",
+      "nombre": "MAI Image 2.7",
+      "marca": "Microsoft",
+      "descripcion": "El mejor para restaurar y mejorar. Puede rechazar fotos con menores.",
+      "usd_aprox": [
+        0.045,
+        0.073
+      ],
+      "marcado_por_defecto": true,
+      "parametros": {}
+    },
+    {
+      "id": "black-forest-labs/flux-3-1-image",
+      "nombre": "FLUX 3.1",
+      "marca": "Black Forest Labs",
+      "descripcion": "Respeta la zona pintada con máscara exacta.",
+      "usd_aprox": [
+        0.0225,
+        0.0315
+      ],
+      "marcado_por_defecto": true,
+      "parametros": {
+        "quality": "high",
+        "resolution": "1.5K"
+      },
+      "mascara": "black-forest-labs"
+    },
+    {
+      "id": "bytedance-seed/seedream-5-5",
+      "nombre": "Seedream 5.5",
+      "marca": "ByteDance",
+      "descripcion": "Buena alternativa para quitar personas u objetos.",
+      "usd_aprox": [
+        0.028,
+        0.043
+      ],
+      "marcado_por_defecto": false,
+      "parametros": {
+        "resolution": "1K"
+      }
+    },
+    {
+      "id": "meta/muse-image-2",
+      "nombre": "Muse Image 2",
+      "marca": "Meta",
+      "descripcion": "El económico, para probar ideas. Bloquea a personas famosas.",
+      "usd_aprox": [
+        0.01,
+        0.01
+      ],
+      "marcado_por_defecto": false,
+      "parametros": {
+        "resolution": "1.5K"
+      }
+    }
+  ]
+}

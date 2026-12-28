@@ -24,11 +24,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Cloud
@@ -60,7 +57,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -98,7 +94,7 @@ fun ToolPanel(m: EditorModel, ratio: Float?, onRatio: (Float?) -> Unit, onSettin
 }
 
 @Composable
-private fun Scroll(content: @Composable () -> Unit) =
+internal fun Scroll(content: @Composable () -> Unit) =
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) { content() }
 
 @Composable
@@ -111,7 +107,7 @@ private fun Slide(m: EditorModel, p: Param, label: String = p.label, brush: Brus
 
 /** Control que no es parte de los ajustes de la foto (tamaño del pincel, por ejemplo). */
 @Composable
-private fun Knob(label: String, value: Float, min: Float, max: Float, onChange: (Float) -> Unit) {
+internal fun Knob(label: String, value: Float, min: Float, max: Float, onChange: (Float) -> Unit) {
     val p = remember(label) { Param("knob.$label", label, min, max, default = value) }
     ParamSlider(p, value, {}, onChange, {}, neutral = p.default)
 }
@@ -421,63 +417,5 @@ private fun HealPanel(m: EditorModel) = Scroll {
         if (sel == null) "Toca una mancha, un cable o cualquier detalle que quieras quitar. Acércate con dos dedos para mayor precisión."
         else "Arrastra el círculo punteado para elegir de dónde se copia.",
         style = MaterialTheme.typography.bodySmall, color = Ink.soft, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-    )
-}
-
-// --- IA ---
-
-private val WISHES = listOf("Cálida y suave", "Cinematográfica", "Colores vivos y naturales", "Oscura y dramática", "Aire de película antigua", "Limpia, para redes")
-private val EDITS = listOf(
-    "Quitar personas del fondo" to "Remove the people in the background and fill in naturally",
-    "Cielo al atardecer" to "Replace the sky with a beautiful natural sunset sky and match the light on the scene",
-    "Fondo de estudio" to "Replace the background with a clean soft gray studio backdrop, keeping the subject untouched",
-    "Mejorar iluminación" to "Improve the lighting so the main subject is softly and evenly lit",
-    "Quitar reflejos" to "Remove glare and unwanted reflections",
-)
-
-@Composable
-private fun AiPanel(m: EditorModel, onSettings: () -> Unit) = Scroll {
-    if (!m.hasKey) {
-        Section("Edita describiendo lo que quieres")
-        Text(
-            "Conecta tu cuenta de OpenRouter para pedir estilos y cambios con tus palabras. Pagas solo lo que uses, directo a OpenRouter.",
-            style = MaterialTheme.typography.bodyMedium, color = Ink.soft, modifier = Modifier.padding(horizontal = 20.dp),
-        )
-        PrimaryButton("Agregar mi clave", Modifier.padding(20.dp), onClick = onSettings)
-        return@Scroll
-    }
-    var generate by rememberSaveable { mutableStateOf(false) }
-    var text by rememberSaveable { mutableStateOf("") }
-    ChipRow {
-        Chip("Ajustar estilo", !generate) { generate = false; m.brushing = false; m.aiStrokes = emptyList() }
-        Chip("Cambiar la foto", generate) { generate = true }
-    }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        BasicTextField(
-            text, { text = it }, Modifier.weight(1f).background(Ink.raised, RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 13.dp),
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink.text), cursorBrush = SolidColor(Ink.accent), maxLines = 3,
-            decorationBox = { inner ->
-                if (text.isEmpty()) Text(
-                    if (generate) "Quita el poste de la derecha…" else "Cálida, con sombras suaves…",
-                    style = MaterialTheme.typography.bodyMedium, color = Ink.faint, maxLines = 1,
-                )
-                inner()
-            },
-        )
-        PrimaryButton("Crear", enabled = !generate || text.isNotBlank() || m.aiStrokes.isNotEmpty(), icon = Icons.Rounded.AutoAwesome) {
-            m.brushing = false
-            if (generate) m.aiEdit(text) else m.aiSuggest(text)
-        }
-    }
-    if (generate) ChipRow {
-        Chip("Marcar zona", m.brushing, icon = Icons.Rounded.Brush) { m.brushing = !m.brushing }
-        if (m.aiStrokes.isNotEmpty()) Chip("Limpiar", false, icon = Icons.Rounded.Block) { m.aiStrokes = emptyList() }
-        EDITS.forEach { (name, prompt) -> Chip(name, false) { text = name; m.brushing = false; m.aiEdit(prompt) } }
-    } else ChipRow { WISHES.forEach { w -> Chip(w, false) { text = w; m.aiSuggest(w) } } }
-    if (m.brushing) Knob("Tamaño del pincel", m.brushSize * 400f, 2f, 100f) { m.brushSize = it / 400f }
-    Text(
-        if (generate) "Se envía una copia reducida de la foto al modelo que elegiste. El resultado se guarda como una versión que puedes deshacer."
-        else "Solo mueve los controles de Luz, Color y Efectos: la foto conserva toda su calidad.",
-        style = MaterialTheme.typography.bodySmall, color = Ink.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
     )
 }

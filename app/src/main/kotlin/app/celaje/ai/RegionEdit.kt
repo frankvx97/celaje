@@ -2,95 +2,326 @@ package app.celaje.ai
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
-import app.celaje.model.Mask
-import app.celaje.model.MaskKind
-import app.celaje.model.Stroke
-import app.celaje.render.MaskRaster
+import android.graphics.RectF
+import app.celaje.render.Filters
+import app.celaje.render.Plane
 import app.celaje.render.downscale
+import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Prepara la foto para el modelo de imagen e integra el resultado en la original. */
+/** Recorta la parte de la foto que hace falta enviar y convierte la respuesta en una capa que encaja en ella. */
 object RegionEdit {
-    private const val SEND = 1536
+    const val SEND = 1536
+    private const val MEASURE = 384
+    private val COMMON = listOf("1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16")
 
-    /** Edita la foto completa. El resultado conserva la proporción exacta de la original. */
-    fun whole(photo: Bitmap, call: (Bitmap) -> Bitmap): Bitmap {
-        val k = min(1f, SEND.toFloat() / max(photo.width, photo.height))
-        val small = photo.downscale((photo.width * k).toInt().coerceAtLeast(1), (photo.height * k).toInt().coerceAtLeast(1))
-        val (padded, inner) = pad(small)
-        val result = call(padded)
-        val cut = unpad(result, inner, padded.width, padded.height)
-        val scale = max(cut.width, cut.height).toFloat() / max(photo.width, photo.height)
-        return Bitmap.createScaledBitmap(
-            cut, max((photo.width * scale).roundToInt(), 1), max((photo.height * scale).roundToInt(), 1), true,
+    /**
+     * Lo que se envía a un modelo. [window] es la ventana en píxeles de la foto e [inner] la parte de
+     * [photo] que ocupa; difieren cuando hubo que rellenar para llegar a una proporción admitida.
+     */
+    class Frame(
+        val photo: Bitmap, val marked: Bitmap?, val mask: Bitmap?, val ratio: String, val window: Rect, val inner: Rect,
+        /** Tamaño de la foto completa. */
+        val fullW: Int, val fullH: Int,
+    )
+
+    /** Cuánto puede salirse el cambio de la zona. */
+    enum class Reach {
+        /** Nada: la zona es el borde. */
+        Exact,
+        /** Un poco: la zona es una parte reconocida, como el fondo, con un contorno imperfecto. */
+        Near,
+        /** Hasta donde llegue el cambio: la zona solo señala el lugar. */
+        Guide,
+    }
+
+    /** Resultado listo para usarse como capa: imagen y máscara de la misma ventana. */
+    class Patch(val image: Bitmap, val mask: Bitmap, val window: RectF)
+
+    /** [zone] es una máscara de toda la foto (canal alfa) a cualquier tamaño; null para la foto completa. */
+    fun frame(photo: Bitmap, zone: Bitmap?, model: Recommended, reach: Reach = Reach.Exact): Frame {
+        val need = if (zone == null) Rect(0, 0, photo.width, photo.height) else context(zone, photo.width, photo.height, reach)
+        val ratios = model.info.ratios.ifEmpty { COMMON }
+        val (ratio, window) = fit(need, photo.width, photo.height, ratios)
+        val k = min(1f, SEND.toFloat() / max(window.width(), window.height()))
+        val w = max((window.width() * k).roundToInt(), 1)
+        val h = max((window.height() * k).roundToInt(), 1)
+        val cut = Bitmap.createBitmap(photo, window.left, window.top, window.width(), window.height())
+        // Nunca se comparte la imagen recibida: quien la prestó puede liberarla.
+        val crop = cut.downscale(w, h).let { if (it === photo) it.copy(Bitmap.Config.ARGB_8888, false) else it }
+        if (crop !== cut && cut !== photo) cut.recycle()
+        val (padded, inner) = pad(crop, OpenRouter.ratio(ratio)!!)
+        if (zone == null) return Frame(padded, null, null, ratio, window, inner, photo.width, photo.height)
+        val src = zoneRect(zone, window, photo.width, photo.height)
+        fun over(base: Bitmap, zone: Bitmap, color: Int): Bitmap {
+            val tint = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN) }
+            Canvas(base).apply {
+                save()
+                translate(inner.left.toFloat(), inner.top.toFloat())
+                scale(inner.width() / src.width(), inner.height() / src.height())
+                translate(-src.left, -src.top)
+                clipRect(src)
+                drawBitmap(zone, 0f, 0f, tint)
+                restore()
+            }
+            return base
+        }
+        val strict = model.maskProvider != null
+        return Frame(
+            padded,
+            if (!strict && model.info.references >= 2) over(padded.copy(Bitmap.Config.ARGB_8888, true), zone, 0xFFFF2020.toInt()) else null,
+            if (strict) over(Bitmap.createBitmap(padded.width, padded.height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }, if (reach == Reach.Exact) zone else grow(zone), Color.WHITE) else null,
+            ratio, window, inner, photo.width, photo.height,
         )
     }
 
-    /** Cambia solo la zona pintada; el resto de los píxeles queda intacto. */
-    fun region(photo: Bitmap, strokes: List<Stroke>, call: (Bitmap, Bitmap) -> Bitmap): Bitmap {
-        val raster = MaskRaster(photo.width.toFloat() / photo.height)
-        raster.update(Mask(0, MaskKind.Brush, "", strokes = strokes), null)
-        val n = MaskRaster.SIZE
-        var l = n
-        var t = n
+    /** Con máscara estricta el modelo no puede completar lo que quedó a medio pintar: se le da holgura. */
+    private fun grow(zone: Bitmap): Bitmap {
+        val p = pixels(zone)
+        val a = Plane(p.w, p.h, FloatArray(p.px.size) { (p.px[it] ushr 24) / 255f })
+        return alpha(Filters.extreme(a, max(p.w, p.h) / 60, true))
+    }
+
+    /** La foto con la zona teñida de rojo, para que el modelo que interpreta vea dónde se pintó. */
+    fun tint(photo: Bitmap, zone: Bitmap): Bitmap = photo.copy(Bitmap.Config.ARGB_8888, true).also {
+        val p = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = PorterDuffColorFilter(0x80FF2020.toInt(), PorterDuff.Mode.SRC_IN) }
+        Canvas(it).drawBitmap(zone, null, Rect(0, 0, it.width, it.height), p)
+    }
+
+    /**
+     * Máscara para una capa que ocupa [window] (de 0 a 1), tomada de un mapa de toda la foto o de la
+     * máscara [own] de la misma capa. Sin nada, muestra la ventana completa.
+     */
+    fun layerMask(window: RectF, own: Bitmap?, map: Plane?, inverse: Boolean): Bitmap {
+        val w = own?.width ?: MEASURE
+        val h = own?.height ?: MEASURE
+        val base = own?.let(::pixels)
+        val part = map?.let { sample(it, window, w, h) }
+        val out = edges(w, h, window.left > 0.001f, window.top > 0.001f, window.right < 0.999f, window.bottom < 0.999f)
+        for (i in out.d.indices) {
+            if (base != null) out.d[i] = min(out.d[i], (base.px[i] ushr 24) / 255f)
+            if (part != null) out.d[i] *= if (inverse) 1f - part.d[i] else part.d[i]
+        }
+        return alpha(out)
+    }
+
+    /** La parte de un mapa de toda la foto que cae en [window] (de 0 a 1). */
+    private fun sample(map: Plane, window: RectF, w: Int, h: Int) = Plane(w, h, FloatArray(w * h) { i ->
+        val x = ((window.left + (i % w + 0.5f) / w * window.width()) * map.w - 0.5f).coerceIn(0f, map.w - 1f)
+        val y = ((window.top + (i / w + 0.5f) / h * window.height()) * map.h - 0.5f).coerceIn(0f, map.h - 1f)
+        val x1 = min(x.toInt() + 1, map.w - 1)
+        val y1 = min(y.toInt() + 1, map.h - 1)
+        fun row(r: Int) = map.d[r * map.w + x.toInt()] * (1 - x % 1f) + map.d[r * map.w + x1] * (x % 1f)
+        row(y.toInt()) * (1 - y % 1f) + row(y1) * (y % 1f)
+    })
+
+    /** [detail] es el pedido ya interpretado; con [reach] distinto de exacto, el área es una pista. */
+    fun prompt(wish: String, frame: Frame, reach: Reach = Reach.Exact, detail: String = ""): String {
+        val same = "Keep the framing, perspective, scale and everything not mentioned exactly as they are. The result must be " +
+            "indistinguishable from a real photograph taken with the same camera, matching light, texture and grain. Match the sharpness " +
+            "of the immediate surroundings: whatever you add to an out-of-focus part of the photo must be just as blurred, and areas " +
+            "that are blurred now must stay blurred."
+        val ask = wish.ifBlank { "remove what is there and fill in the natural background" } +
+            if (detail.isBlank()) "" else "\nIn detail: $detail"
+        val rough = reach != Reach.Exact
+        return when {
+            frame.marked != null -> "The first image is the photo to edit. The second image is the same photo with the target area " +
+                "tinted red, only to show where to work. " +
+                (if (rough) "The tint is a rough hint, not a border: change the whole object or area it points at, up to its natural " +
+                    "edges, and leave alone anything else it happens to cover. Return the first image with this change applied, "
+                else "Return the first image with this change applied only inside that area, ") +
+                "with no trace of red. $same Requested change: $ask"
+            frame.mask != null -> "Edit only the masked area of this photo. $same Requested change: $ask"
+            else -> "Edit this photo. $same Requested change: $ask"
+        }
+    }
+
+    /**
+     * Integra la respuesta: la alinea, iguala su color en el contorno y prepara la máscara. Si la
+     * zona no es exacta, la máscara sigue lo que de verdad cambió. [keep] es un mapa de toda la foto con
+     * lo que no debe cambiar, como la persona cuando se pide otro cielo.
+     */
+    fun patch(zone: Bitmap?, reach: Reach, frame: Frame, result: Bitmap, keep: Plane? = null): Patch {
+        val cut = unpad(result, frame.inner, frame.photo.width, frame.photo.height)
+        val win = frame.window
+        val size = RectF(
+            win.left / frame.fullW.toFloat(), win.top / frame.fullH.toFloat(), win.right / frame.fullW.toFloat(), win.bottom / frame.fullH.toFloat(),
+        )
+        // Nunca más grande que la parte de la foto que cubre.
+        val k = min(max(cut.width, cut.height).toFloat() / max(win.width(), win.height()), 1f)
+        val w = max((win.width() * k).roundToInt(), 1)
+        val h = max((win.height() * k).roundToInt(), 1)
+        if (zone == null) {
+            val full = Bitmap.createBitmap(MEASURE, max(MEASURE * h / w, 1), Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+            return Patch(cut.downscale(w, h), full, size)
+        }
+
+        val m = MEASURE.toFloat() / max(w, h)
+        val mw = max((w * m).roundToInt(), 8)
+        val mh = max((h * m).roundToInt(), 8)
+        val inner = Bitmap.createBitmap(frame.photo, frame.inner.left, frame.inner.top, frame.inner.width(), frame.inner.height())
+        val before = pixels(inner.downscale(mw, mh))
+        val feather = max(mw, mh) / 130f
+        val drawn = zonePlane(zone, zoneRect(zone, win, frame.fullW, frame.fullH), mw, mh)
+        // Una zona aproximada crece antes de suavizarse, para que el original no se trasluzca en su borde.
+        val hard = if (reach != Reach.Exact) Filters.extreme(drawn, (feather * 1.5f).roundToInt(), true) else drawn
+        val soft = Filters.gauss(hard, feather)
+        val shift = Blend.align(before, pixels(cut.downscale(mw, mh)), soft)
+
+        val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
+        val base = cut.downscale(w, h)
+        Canvas(image).apply {
+            // Debajo queda la foto, por si el resultado movido no llega a algún borde.
+            drawBitmap(inner, null, Rect(0, 0, w, h), smooth)
+            drawBitmap(
+                base,
+                Matrix().apply {
+                    postTranslate(-w * (0.5f + shift.dx), -h * (0.5f + shift.dy))
+                    postScale(1f / shift.scale, 1f / shift.scale)
+                    postTranslate(w * 0.5f, h * 0.5f)
+                },
+                smooth,
+            )
+        }
+        val after = pixels(image.downscale(mw, mh))
+        val field = Blend.colorField(before, after, soft)
+        correct(image, field)
+        val limit = when (reach) {
+            Reach.Exact -> null
+            Reach.Near -> Filters.gauss(Filters.extreme(hard, max(mw, mh) / 26, true), feather * 2)
+            Reach.Guide -> inside(frame, mw, mh)
+        }
+        if (limit != null && keep != null) {
+            // Se protege el interior; el contorno queda libre para que el pelo se integre con lo nuevo.
+            val core = Filters.gauss(Filters.extreme(sample(keep, size, mw, mh), max(mw, mh) / 48, false), feather * 1.5f)
+            for (i in limit.d.indices) limit.d[i] *= 1f - core.d[i].coerceIn(0f, 1f)
+        }
+        val mask = if (limit == null) soft else Blend.follow(before, after, field, soft, limit)
+        return Patch(image, alpha(mask), size)
+    }
+
+    /** 1 en toda la ventana, con un desvanecido en los lados que no son el borde de la foto: ahí no puede haber corte. */
+    private fun inside(f: Frame, w: Int, h: Int) =
+        edges(w, h, f.window.left > 0, f.window.top > 0, f.window.right < f.fullW, f.window.bottom < f.fullH)
+
+    private fun edges(w: Int, h: Int, left: Boolean, top: Boolean, right: Boolean, bottom: Boolean): Plane {
+        val fade = max(w, h) * 0.05f
+        fun ramp(near: Boolean, d: Float) = if (near) Filters.smoothstep(0f, fade, d) else 1f
+        return Plane(w, h, FloatArray(w * h) {
+            val x = it % w + 0.5f
+            val y = it / w + 0.5f
+            ramp(left, x) * ramp(right, w - x) * ramp(top, y) * ramp(bottom, h - y)
+        })
+    }
+
+    /** Suma a la imagen una corrección de color de baja resolución. */
+    private fun correct(b: Bitmap, field: Array<Plane>) {
+        val row = IntArray(b.width)
+        val f = field[0]
+        val xs = FloatArray(b.width) { ((it + 0.5f) * f.w / b.width - 0.5f).coerceIn(0f, f.w - 1f) }
+        for (y in 0 until b.height) {
+            b.getPixels(row, 0, b.width, 0, y, b.width, 1)
+            val v = ((y + 0.5f) * f.h / b.height - 0.5f).coerceIn(0f, f.h - 1f)
+            val y0 = v.toInt()
+            val y1 = min(y0 + 1, f.h - 1)
+            val fy = v - y0
+            for (x in row.indices) {
+                val x0 = xs[x].toInt()
+                val x1 = min(x0 + 1, f.w - 1)
+                val fx = xs[x] - x0
+                val c = row[x]
+                var out = 255 shl 24
+                for (n in 0..2) {
+                    val d = field[n].d
+                    val add = (d[y0 * f.w + x0] * (1 - fx) + d[y0 * f.w + x1] * fx) * (1 - fy) + (d[y1 * f.w + x0] * (1 - fx) + d[y1 * f.w + x1] * fx) * fy
+                    val s = 16 - 8 * n
+                    out = out or (((c shr s and 255) + add + 0.5f).toInt().coerceIn(0, 255) shl s)
+                }
+                row[x] = out
+            }
+            b.setPixels(row, 0, b.width, 0, y, b.width, 1)
+        }
+    }
+
+    /** Zona marcada más un margen, para que el modelo entienda la escena. */
+    fun context(zone: Bitmap, w: Int, h: Int, reach: Reach = Reach.Exact): Rect {
+        val px = IntArray(zone.width * zone.height)
+        zone.getPixels(px, 0, zone.width, 0, 0, zone.width, zone.height)
+        var l = zone.width
+        var t = zone.height
         var r = 0
         var b = 0
-        val alpha = IntArray(n * n)
-        for (y in 0 until n) for (x in 0 until n) {
-            val v = raster.buf.get((y * n + x) * 2).toInt() and 255
-            alpha[y * n + x] = v shl 24 or 0xFFFFFF
-            if (v > 8) {
-                l = min(l, x); r = max(r, x + 1); t = min(t, y); b = max(b, y + 1)
-            }
+        for (i in px.indices) if (px[i] ushr 24 > 20) {
+            val x = i % zone.width
+            val y = i / zone.width
+            l = min(l, x); r = max(r, x + 1); t = min(t, y); b = max(b, y + 1)
         }
-        if (r <= l || b <= t) throw AiException("Pinta primero la zona que quieres cambiar.")
-        val mask = Bitmap.createBitmap(alpha, n, n, Bitmap.Config.ARGB_8888)
-
-        // Ventana con contexto alrededor de la zona, para que el modelo entienda la escena.
-        val short = min(photo.width, photo.height)
-        val w = photo.width / n.toFloat()
-        val h = photo.height / n.toFloat()
-        val grow = max(max((r - l) * w, (b - t) * h) * 0.6f, short * 0.18f)
-        val win = Rect(
-            (l * w - grow).toInt().coerceAtLeast(0), (t * h - grow).toInt().coerceAtLeast(0),
-            (r * w + grow).toInt().coerceAtMost(photo.width), (b * h + grow).toInt().coerceAtMost(photo.height),
-        )
-        val k = min(1f, SEND.toFloat() / max(win.width(), win.height()))
-        val sw = max((win.width() * k).toInt(), 1)
-        val sh = max((win.height() * k).toInt(), 1)
-        val crop = Bitmap.createBitmap(photo, win.left, win.top, win.width(), win.height()).downscale(sw, sh)
-        val maskWin = Rect((win.left / w).toInt(), (win.top / h).toInt(), (win.right / w).toInt(), (win.bottom / h).toInt())
-        val marked = crop.copy(Bitmap.Config.ARGB_8888, true)
-        val tint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
-            colorFilter = android.graphics.PorterDuffColorFilter(0xFFFF2020.toInt(), android.graphics.PorterDuff.Mode.SRC_IN)
-        }
-        Canvas(marked).drawBitmap(mask, maskWin, Rect(0, 0, sw, sh), tint)
-
-        val (padded, inner) = pad(crop)
-        val (paddedMark, _) = pad(marked)
-        val cut = unpad(call(padded, paddedMark), inner, padded.width, padded.height)
-
-        // Compone el resultado con el borde difuminado de la zona pintada.
-        val out = photo.copy(Bitmap.Config.ARGB_8888, true)
-        val canvas = Canvas(out)
-        val dst = Rect(win)
-        val layer = canvas.saveLayer(android.graphics.RectF(dst), null)
-        val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
-        canvas.drawBitmap(cut, null, dst, smooth)
-        smooth.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
-        canvas.drawBitmap(mask, null, Rect(0, 0, photo.width, photo.height), smooth)
-        canvas.restoreToCount(layer)
-        return out
+        if (r <= l) throw AiException("La zona está vacía. Píntala o rodéala primero.")
+        val kx = w / zone.width.toFloat()
+        val ky = h / zone.height.toFloat()
+        val grow = max(max((r - l) * kx, (b - t) * ky) * (if (reach == Reach.Guide) 0.5f else 0.4f), min(w, h) * (if (reach == Reach.Guide) 0.18f else 0.14f))
+        // Si casi llega al borde de la foto, llega: no debe quedar una franja sin cambiar.
+        val snap = if (reach == Reach.Guide) min(w, h) * 0.12f else 0f
+        fun low(v: Float) = if (v < snap) 0 else v.toInt().coerceAtLeast(0)
+        fun high(v: Float, end: Int) = if (v > end - snap) end else v.toInt().coerceAtMost(end)
+        return Rect(low(l * kx - grow), low(t * ky - grow), high(r * kx + grow, w), high(b * ky + grow, h))
     }
 
-    /** Extiende los bordes hasta la proporción admitida más cercana. Devuelve también la zona útil. */
-    private fun pad(b: Bitmap): Pair<Bitmap, Rect> {
-        val (rw, rh) = OpenRouter.nearestRatio(b.width.toFloat() / b.height).split(':').map(String::toFloat)
-        val ratio = rw / rh
+    /** Amplía la ventana dentro de la foto hasta una proporción admitida; si no cabe, elige la más parecida. */
+    fun fit(need: Rect, w: Int, h: Int, ratios: List<String>): Pair<String, Rect> {
+        val nw = need.right - need.left
+        val nh = need.bottom - need.top
+        val best = ratios.mapNotNull { name ->
+            val r = OpenRouter.ratio(name)!!
+            val ww = max(nw, (nh * r).roundToInt())
+            val wh = max(nh, (nw / r).roundToInt())
+            if (ww > w || wh > h) null else Triple(name, ww, wh)
+        }.minByOrNull { it.second.toLong() * it.third }
+        if (best == null) {
+            val r = nw / nh.toFloat()
+            return ratios.minBy { abs(ln(OpenRouter.ratio(it)!! / r)) } to need
+        }
+        val l = ((need.left + need.right - best.second) / 2).coerceIn(0, w - best.second)
+        val t = ((need.top + need.bottom - best.third) / 2).coerceIn(0, h - best.third)
+        return best.first to Rect(l, t, l + best.second, t + best.third)
+    }
+
+    private fun zoneRect(zone: Bitmap, window: Rect, w: Int, h: Int): RectF {
+        val kx = zone.width / w.toFloat()
+        val ky = zone.height / h.toFloat()
+        return RectF(window.left * kx, window.top * ky, window.right * kx, window.bottom * ky)
+    }
+
+    private fun zonePlane(zone: Bitmap, src: RectF, w: Int, h: Int): Plane {
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        Canvas(b).apply {
+            scale(w / src.width(), h / src.height())
+            translate(-src.left, -src.top)
+            drawBitmap(zone, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+        val p = pixels(b)
+        return Plane(w, h, FloatArray(w * h) { (p.px[it] ushr 24) / 255f })
+    }
+
+    private fun alpha(p: Plane) = Bitmap.createBitmap(
+        IntArray(p.d.size) { ((p.d[it].coerceIn(0f, 1f) * 255f + 0.5f).toInt() shl 24) or 0xFFFFFF }, p.w, p.h, Bitmap.Config.ARGB_8888,
+    )
+
+    private fun pixels(b: Bitmap) = Blend.Pixels(b.width, b.height, IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) })
+
+    /** Extiende los bordes hasta la proporción pedida. Devuelve también la zona útil. */
+    private fun pad(b: Bitmap, ratio: Float): Pair<Bitmap, Rect> {
         val w = max(b.width, (b.height * ratio).roundToInt())
         val h = max(b.height, (b.width / ratio).roundToInt())
         if (w - b.width <= 2 && h - b.height <= 2) return b to Rect(0, 0, b.width, b.height)
@@ -115,5 +346,10 @@ object RegionEdit {
         val cw = (inner.width() * kx).roundToInt().coerceAtMost(b.width - l)
         val ch = (inner.height() * ky).roundToInt().coerceAtMost(b.height - t)
         return Bitmap.createBitmap(b, l, t, max(cw, 1), max(ch, 1))
+    }
+
+    /** Recorta [b] con la máscara [m]. */
+    fun masked(b: Bitmap, m: Bitmap): Bitmap = b.copy(Bitmap.Config.ARGB_8888, true).also {
+        Canvas(it).drawBitmap(m, null, Rect(0, 0, it.width, it.height), Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
     }
 }
