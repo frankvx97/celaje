@@ -410,7 +410,7 @@ class AiStudio(private val m: EditorModel, private val app: CelajeApp, private v
             val mask = if (from == MaskStart.Change) first else withContext(Dispatchers.Default) {
                 val own = if (from == MaskStart.NoSubject) android.graphics.BitmapFactory.decodeFile(java.io.File(app.store.layers, first).path) else null
                 val map = when (from) { MaskStart.NoSubject -> maps!!.subject; MaskStart.Sky -> maps!!.sky; else -> null }
-                app.store.saveMask(l.image, RegionEdit.layerMask(RectF(l.l, l.t, l.r, l.b), own, map, from == MaskStart.NoSubject))
+                app.store.saveMask(l.image, from.name, RegionEdit.layerMask(RectF(l.l, l.t, l.r, l.b), own, map, from == MaskStart.NoSubject))
             }
             m.begin()
             m.updateLayer(id) { it.copy(mask = mask, strokes = emptyList()) }
@@ -418,6 +418,9 @@ class AiStudio(private val m: EditorModel, private val app: CelajeApp, private v
         }
     }
     private var maskJob: Job? = null
+
+    /** De dónde partió la máscara de una capa. */
+    fun startOf(l: Layer): MaskStart = MaskStart.entries.find { "-${it.name}-" in l.mask } ?: MaskStart.Change
 
     /** Pone al día la máscara visible mientras se retoca una capa. */
     suspend fun refreshMask() {

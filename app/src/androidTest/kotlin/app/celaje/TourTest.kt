@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -145,8 +146,12 @@ class TourTest {
         // El análisis de la capa nueva ocupa todos los núcleos del emulador.
         ui.waitUntilDoesNotExist(hasText("Detectando sujeto y profundidad…"), 120_000)
         ui.onNodeWithText("Todo").performScrollTo().performClick()
-        shot("17e3_mascara_todo", 2500)
+        ui.waitUntilAtLeastOneExists(hasText("Todo") and isSelected(), 60_000)
+        // El análisis pudo empezar después del toque.
+        ui.waitUntilDoesNotExist(hasText("Detectando sujeto y profundidad…"), 120_000)
+        shot("17e3_mascara_todo", 6000)
         ui.onNodeWithText("Lo que cambió").performScrollTo().performClick()
+        ui.waitUntilAtLeastOneExists(hasText("Lo que cambió") and isSelected(), 60_000)
         ui.onNodeWithText("Listo").performScrollTo().performClick()
         ui.waitUntilAtLeastOneExists(hasText("Agregar un globo"), 10_000)
         shot("17f_capa", 2500)
