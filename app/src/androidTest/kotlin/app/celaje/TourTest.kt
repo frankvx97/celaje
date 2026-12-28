@@ -282,7 +282,7 @@ class TourTest {
         ui.waitUntilAtLeastOneExists(hasText("Contraluz 99.0.0 está lista"), 10_000)
         shot("23_aviso")
         tap("Contraluz 99.0.0 está lista")
-        ui.waitUntilAtLeastOneExists(hasText("Descargar (181 MB)"), 10_000)
+        ui.waitUntilAtLeastOneExists(hasText("Descarga de 181 MB", substring = true), 10_000)
         shot("23b_novedades", 1500)
     }
 }

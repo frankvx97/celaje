@@ -92,7 +92,8 @@ fun UpdateSheet() {
         ) {
             Column {
                 Text("Contraluz ${r.version}", style = MaterialTheme.typography.titleLarge, color = Ink.text)
-                Text("Tienes la ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = Ink.soft)
+                val size = if (r.bytes > 0) " · Descarga de ${(r.bytes / 1e6).roundToInt()} MB" else ""
+                Text("Tienes la ${BuildConfig.VERSION_NAME}$size", style = MaterialTheme.typography.bodySmall, color = Ink.soft)
             }
             r.notes.forEach { Text("•  $it", style = MaterialTheme.typography.bodyMedium, color = Ink.text) }
             Text(
@@ -103,8 +104,7 @@ fun UpdateSheet() {
             NoticeSwitch()
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 QuietButton("Ver en GitHub", Modifier.weight(1f)) { open(r.page) }
-                val size = if (r.bytes > 0) " (${(r.bytes / 1e6).roundToInt()} MB)" else ""
-                PrimaryButton("Descargar$size", Modifier.weight(1.3f), icon = Icons.Rounded.Download) { open(r.download) }
+                PrimaryButton("Descargar", Modifier.weight(1f), icon = Icons.Rounded.Download) { open(r.download) }
             }
         }
     }
