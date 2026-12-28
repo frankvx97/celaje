@@ -22,6 +22,7 @@ import app.celaje.model.Pt
 import app.celaje.model.Stroke
 import app.celaje.render.Device
 import app.celaje.render.Layers
+import app.celaje.render.Plane
 import app.celaje.render.downscale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -249,10 +250,12 @@ class AiStudio(private val m: EditorModel, private val app: CelajeApp, private v
                 }
                 val area = if (kind == ZoneBase.All) null else zone(kind, marks)
                 overlay = area
+                // Con otro cielo o fondo, la persona se queda como está.
+                val keep = if (!exact && (kind == ZoneBase.Sky || kind == ZoneBase.Background)) m.sceneMaps()?.subject else null
                 val frames = m.withComposed { frames(it, area, chosen, reach) } ?: return@launch
                 candidates.addAll(chosen.map(::Candidate))
                 status = if (chosen.size == 1) "Creando con ${chosen[0].name}…" else "Creando con ${chosen.size} modelos…"
-                val runs = candidates.toList().zip(frames).map { (c, f) -> launch { run(client, c, f, area, reach, prompt, detail) } }
+                val runs = candidates.toList().zip(frames).map { (c, f) -> launch { run(client, c, f, area, reach, prompt, detail, keep) } }
                 runs.forEach { it.join() }
                 if (candidates.none { it.layer != null } && candidates.size == 1) {
                     m.message = candidates[0].error
@@ -302,13 +305,13 @@ class AiStudio(private val m: EditorModel, private val app: CelajeApp, private v
         chosen.map { RegionEdit.frame(photo, area, it, reach) }
     }
 
-    private suspend fun run(client: OpenRouter, c: Candidate, f: RegionEdit.Frame, area: Bitmap?, reach: RegionEdit.Reach, prompt: String, detail: String) {
+    private suspend fun run(client: OpenRouter, c: Candidate, f: RegionEdit.Frame, area: Bitmap?, reach: RegionEdit.Reach, prompt: String, detail: String, keep: Plane?) {
         try {
             val id = System.nanoTime()
             val layer = withContext(Dispatchers.IO) {
                 val g = client.editImage(c.model, RegionEdit.prompt(prompt, f, reach, detail), f)
                 c.cost = g.cost
-                val p = RegionEdit.patch(area, reach, f, g.image)
+                val p = RegionEdit.patch(area, reach, f, g.image, keep)
                 val (image, mask) = app.store.saveLayer(id, p.image, p.mask)
                 c.preview = preview(f, p)
                 Layer(id, name.trim().replaceFirstChar(Char::uppercase).take(40), c.model.name, image, mask, p.window.left, p.window.top, p.window.right, p.window.bottom)

@@ -132,17 +132,27 @@ object Blend {
         val h = photo.h
         val side = max(w, h)
         var d = Plane(w, h)
+        // Diferencia de tono sin textura: un cielo apenas distinto se nota en el borde aunque cambie poco.
+        val tone = Plane(w, h)
         for (c in 0..2) {
             val p = photo.plane(16 - 8 * c)
             val r = result.plane(16 - 8 * c)
-            for (i in d.d.indices) d.d[i] = max(d.d[i], abs(r.d[i] + field[c].d[i] - p.d[i]))
+            val e = Plane(w, h, FloatArray(w * h) { r.d[it] + field[c].d[it] - p.d[it] })
+            val flat = Filters.box(e, max(side / 64, 1))
+            for (i in d.d.indices) {
+                d.d[i] = max(d.d[i], abs(e.d[i]))
+                tone.d[i] = max(tone.d[i], abs(flat.d[i]))
+            }
         }
         d = Filters.box(d, max(side / 256, 1))
         // Cerca de la guía basta un cambio leve; lejos tiene que ser claro, porque los modelos retocan todo un poco.
         val near = Filters.gauss(Filters.extreme(guide, side / 20, true), side / 40f)
         val changed = Plane(w, h, FloatArray(w * h) {
             val far = 1f - near.d[it].coerceIn(0f, 1f)
-            Filters.smoothstep(9f + 11f * far, 26f + 14f * far, d.d[it]) * reach.d[it]
+            max(
+                Filters.smoothstep(9f + 11f * far, 26f + 14f * far, d.d[it]),
+                Filters.smoothstep(8f + 2f * far, 18f + 4f * far, tone.d[it]),
+            ) * reach.d[it]
         })
         val linked = Filters.extreme(changed, max(side / 128, 1), true)
         val kept = BooleanArray(w * h)

@@ -106,21 +106,24 @@ object RegionEdit {
         val w = own?.width ?: MEASURE
         val h = own?.height ?: MEASURE
         val base = own?.let(::pixels)
+        val part = map?.let { sample(it, window, w, h) }
         val out = edges(w, h, window.left > 0.001f, window.top > 0.001f, window.right < 0.999f, window.bottom < 0.999f)
         for (i in out.d.indices) {
             if (base != null) out.d[i] = min(out.d[i], (base.px[i] ushr 24) / 255f)
-            if (map != null) {
-                val x = ((window.left + (i % w + 0.5f) / w * window.width()) * map.w - 0.5f).coerceIn(0f, map.w - 1f)
-                val y = ((window.top + (i / w + 0.5f) / h * window.height()) * map.h - 0.5f).coerceIn(0f, map.h - 1f)
-                val x1 = min(x.toInt() + 1, map.w - 1)
-                val y1 = min(y.toInt() + 1, map.h - 1)
-                fun row(r: Int) = map.d[r * map.w + x.toInt()] * (1 - x % 1f) + map.d[r * map.w + x1] * (x % 1f)
-                val v = row(y.toInt()) * (1 - y % 1f) + row(y1) * (y % 1f)
-                out.d[i] *= if (inverse) 1f - v else v
-            }
+            if (part != null) out.d[i] *= if (inverse) 1f - part.d[i] else part.d[i]
         }
         return alpha(out)
     }
+
+    /** La parte de un mapa de toda la foto que cae en [window] (de 0 a 1). */
+    private fun sample(map: Plane, window: RectF, w: Int, h: Int) = Plane(w, h, FloatArray(w * h) { i ->
+        val x = ((window.left + (i % w + 0.5f) / w * window.width()) * map.w - 0.5f).coerceIn(0f, map.w - 1f)
+        val y = ((window.top + (i / w + 0.5f) / h * window.height()) * map.h - 0.5f).coerceIn(0f, map.h - 1f)
+        val x1 = min(x.toInt() + 1, map.w - 1)
+        val y1 = min(y.toInt() + 1, map.h - 1)
+        fun row(r: Int) = map.d[r * map.w + x.toInt()] * (1 - x % 1f) + map.d[r * map.w + x1] * (x % 1f)
+        row(y.toInt()) * (1 - y % 1f) + row(y1) * (y % 1f)
+    })
 
     /** [detail] es el pedido ya interpretado; con [reach] distinto de exacto, el área es una pista. */
     fun prompt(wish: String, frame: Frame, reach: Reach = Reach.Exact, detail: String = ""): String {
@@ -145,9 +148,10 @@ object RegionEdit {
 
     /**
      * Integra la respuesta: la alinea, iguala su color en el contorno y prepara la máscara. Si la
-     * zona no es exacta, la máscara sigue lo que de verdad cambió.
+     * zona no es exacta, la máscara sigue lo que de verdad cambió. [keep] es un mapa de toda la foto con
+     * lo que no debe cambiar, como la persona cuando se pide otro cielo.
      */
-    fun patch(zone: Bitmap?, reach: Reach, frame: Frame, result: Bitmap): Patch {
+    fun patch(zone: Bitmap?, reach: Reach, frame: Frame, result: Bitmap, keep: Plane? = null): Patch {
         val cut = unpad(result, frame.inner, frame.photo.width, frame.photo.height)
         val win = frame.window
         val size = RectF(
@@ -193,11 +197,17 @@ object RegionEdit {
         val after = pixels(image.downscale(mw, mh))
         val field = Blend.colorField(before, after, soft)
         correct(image, field)
-        val mask = when (reach) {
-            Reach.Exact -> soft
-            Reach.Near -> Blend.follow(before, after, field, soft, Filters.gauss(Filters.extreme(hard, max(mw, mh) / 26, true), feather * 2))
-            Reach.Guide -> Blend.follow(before, after, field, soft, inside(frame, mw, mh))
+        val limit = when (reach) {
+            Reach.Exact -> null
+            Reach.Near -> Filters.gauss(Filters.extreme(hard, max(mw, mh) / 26, true), feather * 2)
+            Reach.Guide -> inside(frame, mw, mh)
         }
+        if (limit != null && keep != null) {
+            // Se protege el interior; el contorno queda libre para que el pelo se integre con lo nuevo.
+            val core = Filters.gauss(Filters.extreme(sample(keep, size, mw, mh), max(mw, mh) / 48, false), feather * 1.5f)
+            for (i in limit.d.indices) limit.d[i] *= 1f - core.d[i].coerceIn(0f, 1f)
+        }
+        val mask = if (limit == null) soft else Blend.follow(before, after, field, soft, limit)
         return Patch(image, alpha(mask), size)
     }
 

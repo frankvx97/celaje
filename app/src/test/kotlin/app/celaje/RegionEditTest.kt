@@ -17,6 +17,7 @@ import app.celaje.model.Layer
 import app.celaje.model.Pt
 import app.celaje.model.Stroke
 import app.celaje.render.Layers
+import app.celaje.render.Plane
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -120,6 +121,18 @@ class RegionEditTest {
             if (y >= f.window.bottom - margin || abs(y - edge(x)) < 4) continue
             assertTrue("en $x, $y: ${off(out, blue, x, y)}", off(out, blue, x, y) <= 8)
         }
+    }
+
+    /** Aunque el modelo retoque a la persona, solo cambia lo demás. */
+    @Test
+    fun theSubjectIsKept() {
+        val z = zone(Stroke(listOf(Pt(0f, 0f), Pt(1f, 0f), Pt(1f, 1f), Pt(0f, 1f)), 0.001f, 1f, fill = true))
+        val f = RegionEdit.frame(photo, z, Recommended("a", "A"), RegionEdit.Reach.Guide)
+        val red = Bitmap.createBitmap(f.photo.width, f.photo.height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        val keep = Plane(100, 75, FloatArray(7500) { if (it % 100 in 35..65 && it / 100 in 20..60) 1f else 0f })
+        val out = Layers.apply(photo, Edit(layers = listOf(layer(RegionEdit.patch(z, RegionEdit.Reach.Guide, f, red, keep)))), tmp.root)
+        assertTrue(off(out, photo, w / 2, h / 2) <= 2)
+        assertTrue(Color.red(out.getPixel(100, 100)) - Color.green(out.getPixel(100, 100)) > 150)
     }
 
     @Test
