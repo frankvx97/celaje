@@ -161,6 +161,8 @@ class TourTest {
         ui.waitUntilAtLeastOneExists(hasText("Empezar desde"), 10_000)
         ui.onNodeWithText("Ver máscara").performScrollTo().performClick()
         shot("17e2_mascara", 2500)
+        // El análisis de la capa nueva ocupa todos los núcleos del emulador.
+        ui.waitUntilDoesNotExist(hasText("Detectando sujeto y profundidad…"), 120_000)
         ui.onNodeWithText("Todo").performScrollTo().performClick()
         shot("17e3_mascara_todo", 2500)
         ui.onNodeWithText("Lo que cambió").performScrollTo().performClick()
