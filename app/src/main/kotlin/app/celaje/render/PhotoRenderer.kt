@@ -37,7 +37,7 @@ class PhotoRenderer(assets: AssetManager) {
     private val aiTex = Tex()
     private val curveTex = Tex()
     private val maskTex = Tex(GLES30.GL_TEXTURE_2D_ARRAY)
-    private val pre = Target(GLES30.GL_RGBA16F, GLES30.GL_HALF_FLOAT)
+    private var pre = Target(GLES30.GL_RGBA16F, GLES30.GL_HALF_FLOAT)
     private val blur = Target(GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE)
     private val small = Target(GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE)
 
@@ -248,10 +248,15 @@ class PhotoRenderer(assets: AssetManager) {
         )
         if (key == blurKey) return true
         blurKey = key
-        val s = minOf(1f, BLUR_SIDE.toFloat() / max(srcW, srcH))
+        val s = minOf(1f, Device.limits.blurSide.toFloat() / max(srcW, srcH))
         val w = max((srcW * s).toInt(), 1)
         val h = max((srcH * s).toInt(), 1)
         pre.bind(w, h)
+        if (!pre.complete()) {
+            // Dibujar en coma flotante es opcional en OpenGL ES 3.0: sin eso se usa color normal.
+            pre.delete()
+            pre = Target(GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE).also { it.bind(w, h) }
+        }
         blurPrepare.use()
         common(blurPrepare, masks)
         blurPrepare.f4("uView", 0f, 0f, 1f, 1f)
@@ -309,7 +314,6 @@ class PhotoRenderer(assets: AssetManager) {
 
     companion object {
         const val MAX_MASKS = 8
-        private const val BLUR_SIDE = 1280
         val BLACK = floatArrayOf(0f, 0f, 0f)
         val FULL = View(0f, 0f, 1f, 1f)
         private val SLOTTED: List<Param> = Params.all.filter { it.slot >= 0 }

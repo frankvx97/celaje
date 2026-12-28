@@ -23,7 +23,7 @@ Las ediciones nunca tocan la foto original y se pueden deshacer. La detección d
 
 ## Instalar
 
-Descarga el APK desde [Releases](../../releases) y ábrelo en tu teléfono. Requiere Android 10 o posterior y un procesador ARM de 64 bits.
+Descarga el APK desde [Releases](../../releases) y ábrelo en tu teléfono. Requiere Android 10 o posterior y un procesador ARM de 64 bits. Funciona en cualquier marca; se recomienda gama media o alta con 6 GB de memoria o más. La resolución de trabajo se ajusta sola a cada teléfono.
 
 ## Compilar
 

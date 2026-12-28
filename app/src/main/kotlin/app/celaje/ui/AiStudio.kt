@@ -20,7 +20,7 @@ import app.celaje.ai.Target
 import app.celaje.model.Layer
 import app.celaje.model.Pt
 import app.celaje.model.Stroke
-import app.celaje.render.Exporter
+import app.celaje.render.Device
 import app.celaje.render.Layers
 import app.celaje.render.downscale
 import kotlinx.coroutines.CancellationException
@@ -261,7 +261,7 @@ class AiStudio(private val m: EditorModel, private val app: CelajeApp, private v
         val need = area?.let { RegionEdit.context(it, shown.width, shown.height) }
         val side = need?.let { max(it.width(), it.height()) } ?: max(shown.width, shown.height)
         // La vista previa basta salvo que la zona sea pequeña y la foto tenga más detalle que ella.
-        val reduced = max(shown.width, shown.height) >= Exporter.PREVIEW_SIDE
+        val reduced = max(shown.width, shown.height) >= Device.limits.previewSide
         val photo = (if (reduced && side < RegionEdit.SEND) m.composedFull() else null) ?: shown
         chosen.map { RegionEdit.frame(photo, area, it) }
     }

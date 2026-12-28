@@ -9,11 +9,11 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import app.celaje.render.Device
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.IOException
 import kotlin.math.max
-import kotlin.math.sqrt
 
 data class Photo(val uri: Uri, val date: Long, val album: String, val width: Int = 0, val height: Int = 0)
 
@@ -31,9 +31,6 @@ data class ExportOptions(
 
 object Photos {
     const val ALBUM = "Celaje"
-
-    /** Más allá de esto la memoria del teléfono no alcanza con holgura. */
-    private const val MAX_PIXELS = 64_000_000.0
 
     fun gallery(context: Context): List<Photo> {
         val out = ArrayList<Photo>()
@@ -75,8 +72,7 @@ object Photos {
             d.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
             val w = info.size.width
             val h = info.size.height
-            var k = sqrt(MAX_PIXELS / (w.toDouble() * h)).coerceAtMost(1.0)
-            if (side != null) k = minOf(k, side.toDouble() / max(w, h))
+            val k = Device.limits.scale(w, h, side, Device.maxTexture)
             if (k < 1.0) d.setTargetSize(max((w * k).toInt(), 1), max((h * k).toInt(), 1))
         }
         if (b.config == Bitmap.Config.ARGB_8888) return b

@@ -32,6 +32,7 @@ import app.celaje.model.Stroke
 import app.celaje.render.AiMaps
 import app.celaje.render.Analysis
 import app.celaje.render.AutoTune
+import app.celaje.render.Device
 import app.celaje.render.Exporter
 import app.celaje.render.Frame
 import app.celaje.render.Geometry
@@ -168,7 +169,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         val source = store.source(uri!!, e)
         val key = store.mapsKey(uri!!, e)
         withContext(Dispatchers.Default) {
-            val b = celaje.diary.time("Abrir foto") { Photos.decode(getApplication(), source, Exporter.PREVIEW_SIDE) }
+            val b = celaje.diary.time("Abrir foto") { Photos.decode(getApplication(), source, Device.limits.previewSide) }
             celaje.diary.note("Vista previa de ${b.width} x ${b.height}")
             val healed = Layers.apply(b, e, store.layers)
             val a = celaje.diary.time("Preparar foto") { Analysis.of(healed) }

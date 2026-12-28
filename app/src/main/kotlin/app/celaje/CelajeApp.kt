@@ -8,6 +8,7 @@ import app.celaje.data.Diary
 import app.celaje.data.Settings
 import app.celaje.data.Store
 import app.celaje.model.Edit
+import app.celaje.render.Device
 
 class CelajeApp : Application() {
     lateinit var diary: Diary
@@ -25,6 +26,7 @@ class CelajeApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        Device.init(this)
         diary = Diary(this).also { it.install() }
     }
 }

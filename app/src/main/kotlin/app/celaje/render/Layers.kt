@@ -21,7 +21,8 @@ import kotlin.math.max
 /** Compone parches y capas generadas sobre la foto, en el orden en que se hicieron. */
 object Layers {
     private const val TILE = 1024
-    private val cache = object : LruCache<String, Bitmap>(96 shl 20) {
+    /** Entre 40 y 64 MB, según la memoria del teléfono. */
+    private val cache = object : LruCache<String, Bitmap>(Device.limits.previewSide shl 14) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
