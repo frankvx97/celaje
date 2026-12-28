@@ -66,6 +66,9 @@ android {
             it.maxHeapSize = "3g"
             // La prueba con modelos reales solo corre si se pide; ver LiveTest y SceneTest.
             it.outputs.upToDateWhen { System.getenv("CELAJE_LIVE") == null && System.getenv("CELAJE_PHOTOS") == null }
+            // Robolectric baja Android por su cuenta, sin usar los repositorios de Gradle.
+            it.systemProperty("robolectric.dependency.repo.id", "maven-central-google")
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
         }
     }
 }
