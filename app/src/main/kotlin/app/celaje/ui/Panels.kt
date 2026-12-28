@@ -26,21 +26,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.CenterFocusStrong
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.Colorize
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Flip
-import androidx.compose.material.icons.rounded.Gradient
-import androidx.compose.material.icons.rounded.InvertColors
-import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -64,13 +55,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.celaje.model.Mask
-import app.celaje.model.MaskKind
 import app.celaje.model.Param
 import app.celaje.model.Params
 import app.celaje.model.Preset
 import app.celaje.model.Presets
-import kotlin.math.max
 
 @Composable
 fun ToolPanel(m: EditorModel, ratio: Float?, onRatio: (Float?) -> Unit, onSettings: () -> Unit) = when (m.tool) {
@@ -86,7 +74,7 @@ fun ToolPanel(m: EditorModel, ratio: Float?, onRatio: (Float?) -> Unit, onSettin
         Sliders(m, if (m.edit[Params.grain] != 0f) Params.grainGroup else listOf(Params.grain))
     }
     Tool.Blur -> BlurPanel(m)
-    Tool.Masks -> MaskPanel(m)
+    Tool.Masks -> MaskPanel(m, onSettings)
     Tool.Heal -> HealPanel(m)
     Tool.Detail -> Scroll { Sliders(m, Params.detail) }
     Tool.Optics -> Scroll { Sliders(m, Params.optics) }
@@ -104,13 +92,6 @@ private fun Sliders(m: EditorModel, list: List<Param>) = list.forEach { Slide(m,
 private fun Slide(m: EditorModel, p: Param, label: String = p.label, brush: Brush? = null, text: String? = null) = ParamSlider(
     p, m.edit[p], { m.begin() }, { m.change(m.edit.set(p, it)) }, { m.commit() }, label = label, trackBrush = brush, text = text,
 )
-
-/** Control que no es parte de los ajustes de la foto (tamaño del pincel, por ejemplo). */
-@Composable
-internal fun Knob(label: String, value: Float, min: Float, max: Float, onChange: (Float) -> Unit) {
-    val p = remember(label) { Param("knob.$label", label, min, max, default = value) }
-    ParamSlider(p, value, {}, onChange, {}, neutral = p.default)
-}
 
 // --- Presets ---
 
@@ -298,99 +279,6 @@ private fun BlurPanel(m: EditorModel) = Scroll {
     }
     Section("Iluminar por profundidad")
     Sliders(m, Params.relight)
-}
-
-// --- Máscaras ---
-
-val MaskKind.icon: ImageVector
-    get() = when (this) {
-        MaskKind.Subject -> Icons.Rounded.Person
-        MaskKind.Background -> Icons.Rounded.Landscape
-        MaskKind.Sky -> Icons.Rounded.Cloud
-        MaskKind.Brush -> Icons.Rounded.Brush
-        MaskKind.Linear -> Icons.Rounded.Gradient
-        MaskKind.Radial -> Icons.Rounded.RadioButtonUnchecked
-        MaskKind.Luminance -> Icons.Rounded.Contrast
-        MaskKind.Color -> Icons.Rounded.Colorize
-    }
-
-@Composable
-private fun MaskPanel(m: EditorModel) {
-    val mask = m.mask
-    if (mask == null) Scroll {
-        if (m.edit.masks.isNotEmpty()) {
-            Section("Tus máscaras")
-            m.edit.masks.forEach { k -> MaskRow(m, k) }
-            Section("Agregar otra")
-        } else Section("Edita solo una parte de la foto")
-        for (row in MaskKind.entries.chunked(4)) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            row.forEach { k -> ToolButton(k.icon, k.label.removePrefix("Degradado ").removePrefix("Rango de ").replaceFirstChar(Char::uppercase), Modifier.weight(1f)) { m.addMask(k) } }
-        }
-    } else Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                ChipRow {
-                    Chip("Listo", false) { m.selectMask(null) }
-                    if (m.brushing) {
-                        Chip("Pintar", !m.erasing, icon = Icons.Rounded.Brush) { m.erasing = false }
-                        Chip("Borrar", m.erasing) { m.erasing = true }
-                        Chip("Ajustes", false) { m.brushing = false }
-                    } else {
-                        Chip("Pincel", false, icon = Icons.Rounded.Brush) { m.brushing = true }
-                        if (mask.kind == MaskKind.Color) Chip("Elegir color", m.picking, icon = Icons.Rounded.Colorize) { m.picking = !m.picking }
-                        Chip("Invertir", mask.invert, icon = Icons.Rounded.InvertColors) { m.begin(); m.updateMask { it.copy(invert = !it.invert) }; m.commit() }
-                    }
-                }
-            }
-            IconAction(if (m.overlay) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, "Mostrar la máscara", tint = if (m.overlay) Ink.accent else Ink.soft) { m.overlay = !m.overlay }
-        }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
-            if (m.brushing) {
-                Knob("Tamaño", m.brushSize * 400f, 2f, 100f) { m.brushSize = it / 400f }
-                Knob("Dureza", m.brushHard * 100f, 0f, 100f) { m.brushHard = it / 100f }
-                return@Column
-            }
-            fun shape(p: Param, get: (Mask) -> Float, set: (Mask, Float) -> Mask): @Composable () -> Unit = {
-                ParamSlider(p, get(mask), { m.begin() }, { v -> m.updateMask { set(it, v) } }, { m.commit() })
-            }
-            fun List<Float>.with(i: Int, v: Float) = toMutableList().apply { this[i] = v }
-            when (mask.kind) {
-                MaskKind.Radial -> shape(FEATHER, { it.b[1] * 100f }, { k, v -> k.copy(b = k.b.with(1, v / 100f)) })()
-                MaskKind.Luminance -> {
-                    shape(LUM_MIN, { it.a[0] * 100f }, { k, v -> k.copy(a = k.a.with(0, minOf(v / 100f, k.a[1] - 0.02f))) })()
-                    shape(LUM_MAX, { it.a[1] * 100f }, { k, v -> k.copy(a = k.a.with(1, max(v / 100f, k.a[0] + 0.02f))) })()
-                    shape(LUM_SOFT, { it.a[2] * 200f }, { k, v -> k.copy(a = k.a.with(2, v / 200f)) })()
-                }
-                MaskKind.Color -> if (mask.a[3] > 0f) shape(TOLERANCE, { it.a[3] * 250f }, { k, v -> k.copy(a = k.a.with(3, max(v, 2f) / 250f)) })()
-                else -> Unit
-            }
-            Section("Ajustes de esta zona")
-            for (p in Params.local) ParamSlider(
-                p, mask.values[p.key] ?: 0f, { m.begin() },
-                { v -> m.updateMask { it.copy(values = if (v == 0f) it.values - p.key else it.values + (p.key to v)) } }, { m.commit() },
-                neutral = 0f,
-            )
-        }
-    }
-}
-
-private val FEATHER = Param("mask.feather", "Difuminado", 1f, 100f, default = 50f)
-private val LUM_MIN = Param("mask.lum.min", "Desde", 0f, 100f, default = 60f)
-private val LUM_MAX = Param("mask.lum.max", "Hasta", 0f, 100f, default = 100f)
-private val LUM_SOFT = Param("mask.lum.soft", "Suavidad", 0f, 100f, default = 30f)
-private val TOLERANCE = Param("mask.tolerance", "Tolerancia", 0f, 100f, default = 40f)
-
-@Composable
-private fun MaskRow(m: EditorModel, k: Mask) = Row(
-    Modifier.fillMaxWidth().clickable { m.selectMask(k.id) }.padding(start = 20.dp, end = 8.dp),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    Icon(k.kind.icon, null, Modifier.size(20.dp), tint = if (k.visible) Ink.accent else Ink.faint)
-    Text(k.name, Modifier.padding(start = 12.dp).weight(1f), style = MaterialTheme.typography.bodyMedium, color = if (k.visible) Ink.text else Ink.faint)
-    IconAction(if (k.visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, "Activar o desactivar", tint = Ink.soft) {
-        m.apply(m.edit.copy(masks = m.edit.masks.map { if (it.id == k.id) it.copy(visible = !it.visible) else it }))
-    }
-    IconAction(Icons.Rounded.Delete, "Eliminar máscara", tint = Ink.soft) { m.deleteMask(k.id) }
 }
 
 // --- Correcciones ---

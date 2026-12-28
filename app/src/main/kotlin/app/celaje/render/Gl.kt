@@ -45,6 +45,7 @@ class Program(vertex: String, fragment: String) {
     fun f3(n: String, a: Float, b: Float, c: Float) = GLES30.glUniform3f(loc(n), a, b, c)
     fun f4(n: String, a: Float, b: Float, c: Float, d: Float) = GLES30.glUniform4f(loc(n), a, b, c, d)
     fun fv(n: String, v: FloatArray) = GLES30.glUniform1fv(loc(n), v.size, v, 0)
+    fun iv(n: String, v: IntArray) = GLES30.glUniform1iv(loc(n), v.size, v, 0)
     fun v4(n: String, v: FloatArray) = GLES30.glUniform4fv(loc(n), v.size / 4, v, 0)
     fun m3(n: String, v: FloatArray) = GLES30.glUniformMatrix3fv(loc(n), 1, false, v, 0)
 }

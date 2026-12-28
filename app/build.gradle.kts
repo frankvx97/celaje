@@ -64,8 +64,8 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.maxHeapSize = "3g"
-            // La prueba con modelos reales solo corre si se pide; ver LiveTest.
-            it.outputs.upToDateWhen { System.getenv("CELAJE_LIVE") == null }
+            // La prueba con modelos reales solo corre si se pide; ver LiveTest y SceneTest.
+            it.outputs.upToDateWhen { System.getenv("CELAJE_LIVE") == null && System.getenv("CELAJE_PHOTOS") == null }
         }
     }
 }

@@ -16,6 +16,7 @@ import androidx.lifecycle.viewModelScope
 import app.celaje.CelajeApp
 import app.celaje.ai.AiException
 import app.celaje.ai.OpenRouter
+import app.celaje.ai.Target
 import app.celaje.data.ExportOptions
 import app.celaje.data.Photos
 import app.celaje.model.Crop
@@ -24,6 +25,7 @@ import app.celaje.model.Heal
 import app.celaje.model.Layer
 import app.celaje.model.Mask
 import app.celaje.model.MaskKind
+import app.celaje.model.MaskOp
 import app.celaje.model.Params
 import app.celaje.model.Preset
 import app.celaje.model.Presets
@@ -31,6 +33,7 @@ import app.celaje.model.Pt
 import app.celaje.model.Stroke
 import app.celaje.render.AiMaps
 import app.celaje.render.Analysis
+import app.celaje.render.AreaCodec
 import app.celaje.render.AutoTune
 import app.celaje.render.Device
 import app.celaje.render.Exporter
@@ -39,12 +42,15 @@ import app.celaje.render.Geometry
 import app.celaje.render.Healer
 import app.celaje.render.Histogram
 import app.celaje.render.Layers
+import app.celaje.render.MaskProgram
 import app.celaje.render.PhotoRenderer
 import app.celaje.render.PhotoView
+import app.celaje.render.downscale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -52,6 +58,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
+import kotlin.math.min
 
 /** Herramientas del editor, en el orden de la barra. */
 enum class Tool(val label: String) {
@@ -101,6 +108,16 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     var brushSize by mutableFloatStateOf(0.05f)
     var brushHard by mutableFloatStateOf(0.3f)
     var overlay by mutableStateOf(false)
+    /** Se está eligiendo con qué combinar la máscara abierta. */
+    var combining by mutableStateOf<MaskOp?>(null)
+    /** Se está buscando en la foto lo que se pidió con palabras. */
+    var tracing by mutableStateOf(false)
+        private set
+    private var traceJob: Job? = null
+    private var traceApi: OpenRouter? = null
+    private var flashJob: Job? = null
+    /** Los controles del pincel están en uso y hay que mostrar cómo queda. */
+    var brushShown by mutableStateOf(false)
     var picking by mutableStateOf(false)
     var healSize by mutableFloatStateOf(0.025f)
     var healClone by mutableStateOf(false)
@@ -284,6 +301,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         commit()
         saveJob?.cancel()
         studio.discard()
+        stopTracing()
         viewModelScope.launch {
             healJob?.join()
             if (ready) saveNow()
@@ -328,7 +346,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     fun frame(): Frame {
         val r = imageRect()
         val e = if (cropping) edit.copy(crop = shownCrop(), values = edit.values - Params.vignette.key) else edit
-        val brushOn = overlay || brushing
+        val brushOn = overlay || brushing || combining != null
         return Frame(
             e, r.left, r.top, r.width, r.height,
             showMask = if (tool == Tool.Masks && brushOn) maskId else null, original = comparing,
@@ -380,6 +398,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     fun selectTool(t: Tool) {
         commit()
         tool = t
+        brushShown = false
         brushing = false
         picking = false
         healIndex = null
@@ -490,14 +509,33 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         brushing = mask?.kind == MaskKind.Brush && mask?.strokes.isNullOrEmpty()
         erasing = false
         overlay = false
+        combining = null
         picking = mask?.kind == MaskKind.Color && mask?.a?.getOrNull(3) == 0f
     }
 
-    fun addMask(kind: MaskKind) {
+    fun addMask(kind: MaskKind) = addMask(newMask(kind))
+
+    private fun addMask(m: Mask) {
         if (edit.masks.size >= PhotoRenderer.MAX_MASKS) {
             message = "Puedes usar hasta ${PhotoRenderer.MAX_MASKS} máscaras por foto"
             return
         }
+        if (!MaskProgram.fits(edit.masks + m)) {
+            message = CROWDED
+            return
+        }
+        apply(edit.copy(masks = edit.masks + m))
+        selectMask(m.id)
+        if (m.kind != MaskKind.Brush && m.kind != MaskKind.Color) flashOverlay()
+    }
+
+    private var lastId = 0L
+    private fun newId(): Long {
+        lastId = max(System.currentTimeMillis(), lastId + 1)
+        return lastId
+    }
+
+    private fun newMask(kind: MaskKind): Mask {
         val c = toSource(Offset(canvas.width / 2, canvas.height / 2))
         val aspect = srcSize.first.toFloat() / srcSize.second
         val top = toSource(Offset(canvas.width / 2, imageRect().top.coerceAtLeast(0f)))
@@ -508,18 +546,115 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
             else -> ZERO to ZERO
         }
         val n = edit.masks.count { it.kind == kind }
-        val m = Mask(System.currentTimeMillis(), kind, if (n == 0) kind.label else "${kind.label} ${n + 1}", a = a, b = b)
-        apply(edit.copy(masks = edit.masks + m))
-        selectMask(m.id)
-        if (kind != MaskKind.Brush && kind != MaskKind.Color) flashOverlay()
+        return Mask(newId(), kind, if (n == 0) kind.label else "${kind.label} ${n + 1}", a = a, b = b)
+    }
+
+    // --- Combinar máscaras ---
+
+    /** Combina la máscara abierta con una copia de [other]. */
+    fun combine(op: MaskOp, other: Mask) {
+        val k = mask ?: return
+        val next = k.combine(op, other, ::newId)
+        if (!MaskProgram.fits(edit.masks.map { if (it.id == k.id) next else it })) {
+            message = CROWDED
+            return
+        }
+        begin()
+        updateMask { next }
+        commit()
+        combining = null
+        flashOverlay()
+    }
+
+    fun combine(op: MaskOp, kind: MaskKind) = combine(op, newMask(kind).copy(name = kind.label))
+
+    fun removePart(i: Int) {
+        begin()
+        updateMask { it.without(i) }
+        commit()
+        flashOverlay()
+    }
+
+    /**
+     * Selecciona lo que se describe con palabras. Un modelo de OpenRouter ubica el objeto y el contorno
+     * se traza en el teléfono. Con [op], el resultado se combina con la máscara abierta.
+     */
+    fun describeMask(wish: String, op: MaskOp? = null) {
+        if (tracing || wish.isBlank()) return
+        val target = maskId
+        fun use(m: Mask) {
+            if (op == null) addMask(m) else if (maskId == target) combine(op, m)
+        }
+        fun named(kind: MaskKind) = newMask(kind).let { if (op == null) it else it.copy(name = kind.label) }
+        // Lo que el teléfono ya sabe detectar no necesita conexión.
+        SIMPLE[wish.trim().lowercase().removePrefix("el ").removePrefix("al ")]?.let { return use(named(it)) }
+        val key = celaje.settings.apiKey ?: run {
+            message = "Agrega tu clave de OpenRouter en Ajustes para seleccionar con palabras"
+            return
+        }
+        val source = uri
+        val api = celaje.openRouter(key)
+        traceApi = api
+        tracing = true
+        traceJob = viewModelScope.launch {
+            try {
+                val made = withComposed { shown ->
+                    // La copia reducida es propia: la foto en pantalla puede liberarse mientras tanto.
+                    val small = withContext(Dispatchers.Default) {
+                        val k = min(1f, 1280f / max(shown.width, shown.height))
+                        shown.downscale((shown.width * k).toInt(), (shown.height * k).toInt()).let { if (it === shown) it.copy(Bitmap.Config.ARGB_8888, false) else it }
+                    }
+                    // La foto se lee mientras responde el modelo, para no sumar las dos esperas.
+                    val reading = async(Dispatchers.Default) { runCatching { celaje.scene.read(small) } }
+                    val found = withContext(Dispatchers.IO) { api.select(celaje.settings.textModel, wish.trim(), small) }
+                    val kind = when (found.kind) {
+                        Target.Kind.Subject -> MaskKind.Subject
+                        Target.Kind.Background -> MaskKind.Background
+                        Target.Kind.Sky -> MaskKind.Sky
+                        else -> null
+                    }
+                    if (kind != null) {
+                        reading.cancel()
+                        named(kind)
+                    } else {
+                        val r = reading.await().getOrThrow()
+                        val area = withContext(Dispatchers.Default) { celaje.scene.select(r, found.hints)?.let(AreaCodec::encode) }
+                            ?: throw AiException("No se pudo trazar esa zona. Descríbela de otra forma o píntala.")
+                        val name = found.label.ifBlank { wish.trim() }.replaceFirstChar(Char::uppercase).take(30)
+                        Mask(newId(), MaskKind.Prompt, name, area = area)
+                    }
+                }
+                if (made != null && uri == source && tool == Tool.Masks) use(made)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                android.util.Log.e("Celaje", "Selección con palabras", t)
+                celaje.diary.note("Selección con palabras: ${t.javaClass.simpleName}")
+                message = if (t is OutOfMemoryError) "No hay memoria suficiente para trazar esta zona."
+                else (t as? AiException)?.message ?: "No se pudo completar la selección"
+            } finally {
+                if (traceApi === api) {
+                    tracing = false
+                    traceApi = null
+                }
+            }
+        }
+    }
+
+    fun stopTracing() {
+        traceApi?.abort()
+        traceApi = null
+        traceJob?.cancel()
+        tracing = false
     }
 
     /** Muestra la máscara en rojo un momento para que se vea qué abarca. */
     private fun flashOverlay() {
         overlay = true
-        viewModelScope.launch {
+        flashJob?.cancel()
+        flashJob = viewModelScope.launch {
             detectJob?.join()
-            delay(1200)
+            delay(1600)
             overlay = false
         }
     }
@@ -558,8 +693,13 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     // --- Pincel ---
 
+    /** Lo que ocupa el pincel en pantalla, en píxeles. */
+    fun brushOnScreen() = screenRadius(brushRadius())
+
     fun strokeStart(at: Offset) {
-        val s = Stroke(listOf(toSource(at)), brushRadius(), brushHard, erasing)
+        // En una máscara invertida, pintar debe seguir agregando a lo que se ve seleccionado.
+        val flip = tool == Tool.Masks && mask?.invert == true
+        val s = Stroke(listOf(toSource(at)), brushRadius(), brushHard, erasing != flip)
         if (tool == Tool.Ai) {
             studio.live = s.copy(fill = studio.lasso, erase = studio.erasing)
             return
@@ -872,6 +1012,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     companion object {
         const val ORIGINAL = "original"
         const val MINE = "Míos"
+        private const val CROWDED = "Esta foto ya tiene demasiadas máscaras combinadas. Elimina alguna para seguir."
+        private val SIMPLE = mapOf("cielo" to MaskKind.Sky, "sujeto" to MaskKind.Subject, "fondo" to MaskKind.Background)
         private val ZERO = listOf(0f, 0f, 0f, 0f)
     }
 }

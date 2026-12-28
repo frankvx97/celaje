@@ -7,8 +7,6 @@ import app.celaje.model.Crop
 import app.celaje.model.CurveMath
 import app.celaje.model.Curves
 import app.celaje.model.Edit
-import app.celaje.model.Mask
-import app.celaje.model.MaskKind
 import app.celaje.model.Param
 import app.celaje.model.Params
 import java.nio.ByteBuffer
@@ -36,7 +34,8 @@ class PhotoRenderer(assets: AssetManager) {
     private val softTex = Tex()
     private val aiTex = Tex()
     private val curveTex = Tex()
-    private val maskTex = Tex(GLES30.GL_TEXTURE_2D_ARRAY)
+    private var maskTex = Tex(GLES30.GL_TEXTURE_2D_ARRAY)
+    private var maskLayers = 0
     private var pre = Target(GLES30.GL_RGBA16F, GLES30.GL_HALF_FLOAT)
     private val blur = Target(GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE)
     private val small = Target(GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE)
@@ -45,8 +44,9 @@ class PhotoRenderer(assets: AssetManager) {
     private var srcH = 0
     private var air = floatArrayOf(1f, 1f, 1f)
     private var ai: AiMaps? = null
-    private var rasters = HashMap<Long, MaskRaster>()
-    private var layerOwner = LongArray(MAX_MASKS) { -1 }
+    private val rasters = HashMap<MaskSource, MaskRaster>()
+    private val layerOwner = arrayOfNulls<MaskSource>(MaskProgram.MAX_LAYERS)
+    private val layerData = ByteBuffer.allocateDirect(MaskRaster.SIZE * MaskRaster.SIZE * 2).order(ByteOrder.nativeOrder())
     private var curves: Curves? = null
     private var blurKey: Any? = null
 
@@ -62,15 +62,15 @@ class PhotoRenderer(assets: AssetManager) {
         develop = Program(quad, common + read("develop.frag"))
         blurPrepare = Program(quad, common + read("blur_prepare.frag"))
         blurGather = Program(quad, common + read("blur_gather.frag"))
-        maskTex.bind()
-        GLES30.glTexStorage3D(
-            GLES30.GL_TEXTURE_2D_ARRAY, 1, GLES30.GL_RG8, MaskRaster.SIZE, MaskRaster.SIZE, MAX_MASKS,
-        )
+        reserveMasks(MaskProgram.MAX_LAYERS / 2)
         aiTex.image(1, 1, GLES30.GL_RG8, GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE, ByteBuffer.allocateDirect(2))
     }
 
     fun setPhoto(photo: Bitmap, a: Analysis?) {
-        if (srcW != photo.width || srcH != photo.height) rasters.clear()
+        if (srcW != photo.width || srcH != photo.height) {
+            rasters.clear()
+            layerOwner.fill(null)
+        }
         srcW = photo.width
         srcH = photo.height
         src.bitmap(photo, mips = true)
@@ -85,6 +85,7 @@ class PhotoRenderer(assets: AssetManager) {
     fun setAi(maps: AiMaps?) {
         ai = maps
         blurKey = null
+        for (i in layerOwner.indices) if (layerOwner[i] == MaskSource.Subject || layerOwner[i] == MaskSource.Sky) layerOwner[i] = null
         val m = maps ?: return
         val buf = ByteBuffer.allocateDirect(m.w * m.h * 2).order(ByteOrder.nativeOrder())
         for (i in 0 until m.w * m.h) {
@@ -107,15 +108,16 @@ class PhotoRenderer(assets: AssetManager) {
         GLES30.glBindVertexArray(vao)
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
-        val masks = edit.masks.filter { it.visible || it.id == showMask }.take(MAX_MASKS)
-        uploadMasks(masks)
+        val program = MaskProgram(edit.masks.filter { it.visible || it.id == showMask })
+        val masks = program.masks
+        uploadMasks(program)
         uploadCurves(edit.curves)
-        val blurred = !original && updateBlur(edit, masks)
+        val blurred = !original && updateBlur(edit, program)
 
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
         GLES30.glViewport(0, 0, viewportW, viewportH)
         develop.use()
-        common(develop, masks)
+        common(develop, program)
         analysisTex.bind(3); develop.i("uAnalysis", 3)
         softTex.bind(4); develop.i("uSoft", 4)
         blur.tex.bind(5); develop.i("uBlur", 5)
@@ -181,53 +183,86 @@ class PhotoRenderer(assets: AssetManager) {
         return snapshot(edit, FULL, iw, ih, iw.toFloat(), ih.toFloat())
     }
 
-    private fun common(p: Program, masks: List<Mask>) {
+    private fun common(p: Program, program: MaskProgram) {
         src.bind(0); p.i("uSrc", 0)
         aiTex.bind(1); p.i("uAi", 1)
         maskTex.bind(2); p.i("uMaskTex", 2)
         p.f("uAspect", srcW.toFloat() / srcH)
-        p.i("uMaskCount", masks.size)
-        if (masks.isEmpty()) return
-        val hd = FloatArray(MAX_MASKS * 4)
-        val a = FloatArray(MAX_MASKS * 4)
-        val b = FloatArray(MAX_MASKS * 4)
+        p.i("uMaskCount", program.masks.size)
+        if (program.masks.isEmpty()) return
+        val head = FloatArray(MaskProgram.MAX_STEPS * 4)
+        val a = FloatArray(MaskProgram.MAX_STEPS * 4)
+        program.steps.forEachIndexed { i, s ->
+            head[i * 4] = s.code.toFloat()
+            head[i * 4 + 1] = s.layer.toFloat()
+            head[i * 4 + 2] = s.b[0]
+            head[i * 4 + 3] = s.b[1]
+            s.a.forEachIndexed { k, v -> a[i * 4 + k] = v }
+        }
+        val ends = IntArray(MAX_MASKS)
         val local = FloatArray(MAX_MASKS * Params.LOCAL_SLOTS)
-        masks.forEachIndexed { i, m ->
-            hd[i * 4] = when (m.kind) {
-                MaskKind.Linear -> 1f
-                MaskKind.Radial -> 2f
-                MaskKind.Luminance -> 3f
-                MaskKind.Color -> 4f
-                else -> 0f
-            }
-            hd[i * 4 + 1] = if (m.invert) 1f else 0f
-            hd[i * 4 + 2] = 1f
-            m.a.forEachIndexed { k, v -> a[i * 4 + k] = v }
-            m.b.forEachIndexed { k, v -> b[i * 4 + k] = v }
+        program.masks.forEachIndexed { i, m ->
+            ends[i] = program.ends[i]
             if (m.visible) for (q in Params.local) local[i * Params.LOCAL_SLOTS + q.slot] = (m.values[q.key] ?: 0f) / q.scale
         }
-        p.v4("uMaskHead", hd)
-        p.v4("uMaskA", a)
-        p.v4("uMaskB", b)
-        p.fv("uLocal", local)
+        p.iv("uMaskEnd", ends)
+        p.v4("uStep", head)
+        p.v4("uStepA", a)
+        p.v4("uLocal", local)
     }
 
-    private fun uploadMasks(masks: List<Mask>) {
-        rasters.keys.retainAll(masks.map { it.id }.toSet())
-        masks.forEachIndexed { i, m ->
-            val r = rasters.getOrPut(m.id) { MaskRaster(srcW.toFloat() / srcH) }
-            val changed = r.update(m, ai)
-            if (!changed && layerOwner[i] == m.id) return@forEachIndexed
-            layerOwner[i] = m.id
-            if (changed) blurKey = null
+    private fun reserveMasks(n: Int) {
+        if (maskLayers > 0) {
+            maskTex.delete()
+            maskTex = Tex(GLES30.GL_TEXTURE_2D_ARRAY)
+        }
+        maskTex.bind()
+        GLES30.glTexStorage3D(GLES30.GL_TEXTURE_2D_ARRAY, 1, GLES30.GL_RG8, MaskRaster.SIZE, MaskRaster.SIZE, n)
+        layerOwner.fill(null)
+        maskLayers = n
+    }
+
+    private fun uploadMasks(program: MaskProgram) {
+        val used = program.sources
+        if (used.size > maskLayers) reserveMasks(MaskProgram.MAX_LAYERS)
+        rasters.keys.retainAll(used.toSet())
+        used.forEachIndexed { i, s ->
+            when (s) {
+                is MaskSource.Painted -> {
+                    val r = rasters.getOrPut(s) { MaskRaster(srcW.toFloat() / srcH) }
+                    if (!r.update(s.strokes) && layerOwner[i] == s) return@forEachIndexed
+                    layerData.clear()
+                    layerData.put(r.px)
+                }
+                else -> {
+                    if (layerOwner[i] == s) return@forEachIndexed
+                    fill(
+                        when (s) {
+                            MaskSource.Subject -> ai?.subject
+                            MaskSource.Sky -> ai?.sky
+                            is MaskSource.Area -> AreaCodec.decode(s.data)
+                            else -> null
+                        },
+                    )
+                }
+            }
+            layerOwner[i] = s
+            blurKey = null
+            layerData.position(0)
             maskTex.bind(2)
             GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
-            r.buf.position(0)
             GLES30.glTexSubImage3D(
                 GLES30.GL_TEXTURE_2D_ARRAY, 0, 0, 0, i, MaskRaster.SIZE, MaskRaster.SIZE, 1,
-                GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE, r.buf,
+                GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE, layerData,
             )
         }
+    }
+
+    private fun fill(p: Plane?) {
+        val out = ByteArray(layerData.capacity())
+        p?.resize(MaskRaster.SIZE, MaskRaster.SIZE)?.d?.forEachIndexed { i, v -> out[i * 2] = (v.coerceIn(0f, 1f) * 255f + 0.5f).toInt().toByte() }
+        layerData.clear()
+        layerData.put(out)
     }
 
     private fun uploadCurves(c: Curves) {
@@ -237,14 +272,15 @@ class PhotoRenderer(assets: AssetManager) {
     }
 
     /** Recalcula el desenfoque solo cuando cambia algo que lo afecta. */
-    private fun updateBlur(edit: Edit, masks: List<Mask>): Boolean {
+    private fun updateBlur(edit: Edit, program: MaskProgram): Boolean {
+        val masks = program.masks
         val amount = if (ai != null) edit[Params.lensBlur] / 100f else 0f
         val local = masks.filter { it.visible && (it.values[Params.localBlur.key] ?: 0f) > 0f }
         if (amount <= 0f && local.isEmpty()) return false
         val focus = edit[Params.focus].let { if (it < 0f) ai?.focus ?: 1f else it / 100f }
         val key = listOf(
             amount, focus, edit[Params.focusRange], edit[Params.protectSubject],
-            local.map { listOf(it.id, it.a, it.b, it.invert, it.values[Params.localBlur.key]) },
+            local.map { it.copy(values = it.values.filterKeys { k -> k == Params.localBlur.key }) },
         )
         if (key == blurKey) return true
         blurKey = key
@@ -258,7 +294,7 @@ class PhotoRenderer(assets: AssetManager) {
             pre = Target(GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE).also { it.bind(w, h) }
         }
         blurPrepare.use()
-        common(blurPrepare, masks)
+        common(blurPrepare, program)
         blurPrepare.f4("uView", 0f, 0f, 1f, 1f)
         // La cantidad controla el radio; el peso llega a 1 enseguida para que la transición sea limpia.
         val strongest = max(amount, local.maxOfOrNull { (it.values[Params.localBlur.key] ?: 0f) / 100f } ?: 0f)
@@ -268,7 +304,7 @@ class PhotoRenderer(assets: AssetManager) {
             if (m.visible) scaled[i * Params.LOCAL_SLOTS + Params.localBlur.slot] =
                 (m.values[Params.localBlur.key] ?: 0f) / 100f / strongest
         }
-        blurPrepare.fv("uLocal", scaled)
+        blurPrepare.v4("uLocal", scaled)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
         pre.tex.mipmaps()
 
@@ -313,7 +349,7 @@ class PhotoRenderer(assets: AssetManager) {
     }
 
     companion object {
-        const val MAX_MASKS = 8
+        const val MAX_MASKS = MaskProgram.MAX_MASKS
         val BLACK = floatArrayOf(0f, 0f, 0f)
         val FULL = View(0f, 0f, 1f, 1f)
         private val SLOTTED: List<Param> = Params.all.filter { it.slot >= 0 }

@@ -29,7 +29,11 @@ class Store(private val context: Context) {
     private val edits = File(context.filesDir, "edits").apply { mkdirs() }
     private val thumbs = File(context.filesDir, "thumbs").apply { mkdirs() }
     val layers = File(context.filesDir, "layers").apply { mkdirs() }
-    private val maps = File(context.cacheDir, "maps").apply { mkdirs() }
+    private val maps = File(context.cacheDir, "maps-v2").apply {
+        // Los mapas de versiones anteriores se detectaron peor: se recalculan.
+        File(context.cacheDir, "maps").deleteRecursively()
+        mkdirs()
+    }
     private val presets = File(context.filesDir, "presets.json")
 
     private fun id(uri: Uri) = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray())

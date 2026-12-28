@@ -126,7 +126,7 @@ void main() {
     for (int i = 0; i < uMaskCount; i++) {
         float m = maskValue(i, uv, src);
         if (i == uShowMask) shown = m;
-        if (m > 0.0) for (int k = 0; k < LOCALS; k++) p[k] += m * uLocal[i * LOCALS + k];
+        if (m > 0.0) for (int k = 0; k < LOCALS; k++) p[k] += m * localValue(i, k);
     }
 
     // --- Detalle ---

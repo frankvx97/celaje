@@ -51,7 +51,9 @@ data class Crop(
 enum class MaskKind(val label: String) {
     Subject("Sujeto"), Background("Fondo"), Sky("Cielo"),
     Brush("Pincel"), Linear("Degradado lineal"), Radial("Degradado radial"),
-    Luminance("Rango de luz"), Color("Rango de color");
+    Luminance("Rango de luz"), Color("Rango de color"),
+    /** Zona que se pidió con palabras; su contorno va en [Mask.area]. */
+    Prompt("Con palabras");
 
     val usesAi get() = this == Subject || this == Background || this == Sky
 }
@@ -65,6 +67,21 @@ data class Stroke(
 )
 
 @Serializable
+enum class MaskOp(val label: String, val word: String) { Subtract("Restar", "menos"), Add("Sumar", "más"), Intersect("Cruzar", "en común con") }
+
+/** Una máscara completa que se combina con otra. Es una copia: cambiar la original después no la afecta. */
+@Serializable
+data class MaskPart(
+    val op: MaskOp,
+    val shape: Mask,
+    /** Cuántos trazos había al combinarla: esos van antes y los siguientes, después. */
+    val after: Int = 0,
+    /** La máscara estaba invertida al combinarla. */
+    val flip: Boolean = false,
+)
+
+/** Se evalúa en orden: la forma de [kind], las partes con sus trazos intercalados y, al final, [invert]. */
+@Serializable
 data class Mask(
     val id: Long,
     val kind: MaskKind,
@@ -76,7 +93,32 @@ data class Mask(
     val b: List<Float> = listOf(0f, 0f, 0f, 0f),
     val strokes: List<Stroke> = emptyList(),
     val values: Map<String, Float> = emptyMap(),
-)
+    val parts: List<MaskPart> = emptyList(),
+    /** Contorno ya trazado, comprimido con [app.celaje.render.AreaCodec]. */
+    val area: String? = null,
+) {
+    /** Necesita los mapas de la escena para poder dibujarse. */
+    val usesScene: Boolean get() = kind.usesAi || parts.any { it.shape.usesScene }
+
+    /** Resultados intermedios que hay que recordar a la vez para calcularla. */
+    val depth: Int get() = maxOf(1, parts.maxOfOrNull { 1 + it.shape.depth } ?: 1)
+
+    fun combine(op: MaskOp, other: Mask, newId: () -> Long) =
+        copy(invert = false, parts = parts + MaskPart(op, other.shape(newId), strokes.size, invert))
+
+    /** Quita una parte y conserva lo demás en su orden. */
+    fun without(part: Int): Mask {
+        val gone = parts.getOrNull(part) ?: return this
+        val rest = parts.filterIndexed { i, _ -> i != part }
+        // Si estaba invertida antes de esa parte, la inversión pasa a la siguiente o al final.
+        return if (part < rest.size) copy(parts = rest.mapIndexed { i, p -> if (i == part) p.copy(flip = p.flip != gone.flip) else p })
+        else copy(parts = rest, invert = invert != gone.flip)
+    }
+
+    /** Solo la forma, sin ajustes y con identidad propia. */
+    private fun shape(newId: () -> Long): Mask =
+        copy(id = newId(), visible = true, values = emptyMap(), parts = parts.map { it.copy(shape = it.shape.shape(newId)) })
+}
 
 /** Parche circular: copia desde (sx, sy) hacia (x, y). Radio como fracción del lado largo. */
 @Serializable
@@ -126,7 +168,7 @@ data class Edit(
 
     val needsAi
         get() = this[Params.lensBlur] > 0f || this[Params.near] != 0f || this[Params.far] != 0f ||
-            masks.any { it.kind.usesAi }
+            masks.any { it.usesScene }
 
     /** Copia solo los ajustes de estilo (sin encuadre, parches ni máscaras). */
     fun look() = Edit(values = values.filterKeys { it !in PHOTO_ONLY }, curves = curves)

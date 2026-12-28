@@ -12,12 +12,15 @@ import app.celaje.model.Edit
 import app.celaje.model.Heal
 import app.celaje.model.Mask
 import app.celaje.model.MaskKind
+import app.celaje.model.MaskOp
 import app.celaje.model.Params
 import app.celaje.model.Presets
 import app.celaje.model.Pt
 import app.celaje.model.Stroke
+import app.celaje.render.AreaCodec
 import app.celaje.render.Device
 import app.celaje.render.Exporter
+import app.celaje.render.Plane
 import app.celaje.ui.Export
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -95,6 +98,25 @@ class RenderTest {
         keep("render_masks", r)
         val c = r.getPixel(r.width / 2, r.height / 10)
         assertTrue(abs((c shr 16 and 255) - (c and 255)) < 6)
+    }
+
+    /** El mismo círculo combinado con la mitad izquierda, que llega como contorno ya trazado. */
+    @Test
+    fun combinedMasksRender() {
+        val p = photo("cat.jpg")
+        var id = 10L
+        val circle = Mask(1, MaskKind.Radial, "círculo", a = listOf(0.5f, 0.5f, 0.3f, 0.3f), b = listOf(0f, 0.05f, 0f, 0f), values = mapOf("exposure" to -4f))
+        val left = Mask(2, MaskKind.Prompt, "mitad", area = AreaCodec.encode(Plane(64, 64, FloatArray(64 * 64) { if (it % 64 < 32) 1f else 0f })))
+        fun light(b: Bitmap, x: Float) = Bitmap.createScaledBitmap(Bitmap.createBitmap(b, (b.width * x).toInt() - 20, b.height / 2 - 20, 40, 40), 1, 1, true)
+            .getPixel(0, 0).let { (it shr 16 and 255) + (it shr 8 and 255) + (it and 255) }
+        // Dentro del círculo a cada lado, y fuera de él a la izquierda.
+        val spots = listOf(0.35f, 0.65f, 0.08f)
+        fun darkened(m: Mask) = Exporter.render(app.assets, p, Edit(masks = listOf(m)), null, null).let { r -> spots.map { light(r, it) < light(p, it) * 0.7f } }
+        assertEquals(listOf(true, true, false), darkened(circle))
+        assertEquals(listOf(false, true, false), darkened(circle.combine(MaskOp.Subtract, left) { id++ }))
+        assertEquals(listOf(true, true, true), darkened(circle.combine(MaskOp.Add, left) { id++ }))
+        assertEquals(listOf(true, false, false), darkened(circle.combine(MaskOp.Intersect, left) { id++ }))
+        assertEquals(listOf(true, false, true), darkened(circle.combine(MaskOp.Subtract, left) { id++ }.copy(invert = true)))
     }
 
     @Test

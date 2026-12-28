@@ -160,7 +160,7 @@ private fun ZonePanel(m: EditorModel) {
         Chip("Borde exacto", s.exact) { s.exact = !s.exact }
         if (s.strokes.isNotEmpty()) Chip("Deshacer trazo", false, icon = Icons.AutoMirrored.Rounded.Undo) { s.undoStroke() }
     }
-    if (s.pen == Pen.Paint) BrushSize(m)
+    if (s.pen == Pen.Paint) BrushControls(m)
     if (m.edit.layers.isNotEmpty()) {
         Section("Capas")
         m.edit.layers.asReversed().forEach { LayerRow(m, it) }
@@ -199,9 +199,6 @@ private fun CreateRow(m: EditorModel) {
     if (choosing) ModelPicker(s.models, { choosing = false }) { s.choose(it); choosing = false }
 }
 
-@Composable
-private fun BrushSize(m: EditorModel) = Knob("Tamaño del pincel", m.brushSize * 400f, 2f, 100f) { m.brushSize = it / 400f }
-
 private val OPACITY = Param("layer.opacity", "Opacidad", 0f, 100f, default = 100f)
 
 @Composable
@@ -234,7 +231,7 @@ private fun RetouchPanel(m: EditorModel) = Scroll {
         Chip("Volver a la original", s.erasing) { s.erasing = true }
         Chip("Ver máscara", s.showMask, icon = Icons.Rounded.Visibility) { s.showMask = !s.showMask }
     }
-    BrushSize(m)
+    BrushControls(m)
     val layer = m.edit.layers.find { it.id == s.retouching }
     LaunchedEffect(layer, s.showMask) { s.refreshMask() }
     Section("Empezar desde")

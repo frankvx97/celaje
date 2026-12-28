@@ -10,7 +10,7 @@ float coc(vec2 uv, vec3 enc) {
     c *= 1.0 - ai.g * uLens.w;
     c *= uLens.x;
     for (int i = 0; i < uMaskCount; i++)
-        c += maskValue(i, uv, enc) * max(uLocal[i * LOCALS + L_BLUR], 0.0);
+        c += maskValue(i, uv, enc) * max(localValue(i, L_BLUR), 0.0);
     return clamp(c, 0.0, 1.0);
 }
 

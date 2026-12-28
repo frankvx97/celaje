@@ -10,6 +10,8 @@
 - **Efectos y detalle**: textura, claridad, neblina, resplandor, viñeta, grano, enfoque y reducción de ruido.
 - **Presets**: 30 incluidos, con intensidad regulable, y los que tú guardes.
 - **Máscaras**: sujeto, fondo, cielo, pincel, degradados y rangos de luz o de color, cada una con sus propios ajustes.
+  - Combínalas: a una máscara se le resta, se le suma o se le cruza otra, por ejemplo el cielo menos el sujeto.
+  - El pincel se ve sobre la foto, con su tamaño y su difuminado, mientras lo ajustas.
 - **Fondo**: desenfoque con profundidad real y luz independiente para el primer plano y el fondo.
 - **Encuadre**: proporciones, enderezado y perspectiva.
 - **Corregir**: parches que igualan el color y la textura de alrededor.
@@ -17,9 +19,10 @@
   - Pide un cambio con palabras y se aplica solo en la zona que corresponde. También puedes pintarla o rodearla con el dedo o un lápiz.
   - Cada cambio es una capa: se oculta, se atenúa, se retoca su borde o se elimina.
   - Compara hasta cuatro modelos a la vez y quédate con el mejor resultado.
+  - Escribe qué quieres seleccionar, como «la blusa» o «las plantas», y se crea la máscara.
   - Describe un estilo y se ajustan los controles por ti.
 
-Las ediciones nunca tocan la foto original y se pueden deshacer. La detección de sujeto, profundidad y cielo corre en el teléfono, sin conexión. Solo se envía una copia reducida de la foto a internet cuando usas las funciones de OpenRouter.
+Las ediciones nunca tocan la foto original y se pueden deshacer. La detección de sujeto, profundidad y cielo corre en el teléfono, sin conexión, igual que el trazado del contorno de lo que seleccionas con palabras. Solo se envía una copia reducida de la foto a internet cuando usas las funciones de OpenRouter.
 
 ## Instalar
 
