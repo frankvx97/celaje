@@ -1,0 +1,191 @@
+package app.celaje.ai
+
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import android.content.Context
+import android.graphics.Bitmap
+import app.celaje.render.AiMaps
+import app.celaje.render.Filters
+import app.celaje.render.Plane
+import app.celaje.render.downscale
+import java.io.File
+import java.nio.FloatBuffer
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/** Detecta sujeto, profundidad y cielo en el propio teléfono, sin conexión. */
+class SceneAnalyzer(private val context: Context) {
+    private val env = OrtEnvironment.getEnvironment()
+
+    @Synchronized
+    fun analyze(photo: Bitmap): AiMaps {
+        val s = min(1f, SIDE.toFloat() / max(photo.width, photo.height))
+        val w = max((photo.width * s).toInt(), 16)
+        val h = max((photo.height * s).toInt(), 16)
+        val small = photo.downscale(w, h)
+        val subject = subject(photo).resize(w, h).map { it.coerceIn(0f, 1f) }
+        val rawDepth = depth(photo).resize(w, h)
+
+        val px = IntArray(w * h)
+        small.getPixels(px, 0, w, 0, 0, w, h)
+        val guide = Plane(w, h, FloatArray(w * h) {
+            val c = px[it]
+            ((c shr 16 and 255) * 0.2126f + (c shr 8 and 255) * 0.7152f + (c and 255) * 0.0722f) / 255f
+        })
+        var total = 0f
+        var focus = 0f
+        for (i in subject.d.indices) {
+            total += subject.d[i]
+            focus += subject.d[i] * rawDepth.d[i]
+        }
+        val hasSubject = total / subject.d.size > 0.004f
+        val depth = separate(rawDepth, subject, guide)
+        val sky = sky(small, px, rawDepth, subject)
+        return AiMaps(w, h, depth, subject, sky, if (hasSubject) focus / total else 1f)
+    }
+
+    private fun session(name: String): OrtSession {
+        // Se abre desde un archivo para no cargar el modelo entero en la memoria de Java.
+        val file = File(context.noBackupFilesDir, "models-v1/$name")
+        if (!file.exists()) {
+            file.parentFile?.mkdirs()
+            val tmp = File(file.path + ".tmp")
+            context.assets.open("models/$name").use { i -> tmp.outputStream().use { i.copyTo(it) } }
+            tmp.renameTo(file)
+        }
+        val options = OrtSession.SessionOptions().apply {
+            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 6))
+            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+        }
+        return env.createSession(file.path, options)
+    }
+
+    private fun infer(name: String, photo: Bitmap, side: Int, norm: (Int, Float) -> Float): Plane {
+        val input = Bitmap.createScaledBitmap(
+            photo.downscale(min(photo.width, max(side, 1)), min(photo.height, max(side, 1))), side, side, true,
+        )
+        val px = IntArray(side * side)
+        input.getPixels(px, 0, side, 0, 0, side, side)
+        val n = side * side
+        val data = FloatBuffer.allocate(n * 3)
+        for (i in 0 until n) for (k in 0..2) data.put(k * n + i, norm(k, (px[i] shr (16 - 8 * k) and 255) / 255f))
+        return session(name).use { s ->
+            OnnxTensor.createTensor(env, data, longArrayOf(1, 3, side.toLong(), side.toLong())).use { t ->
+                s.run(mapOf(s.inputNames.first() to t), setOf(s.outputNames.first())).use { r ->
+                    val b = (r[0] as OnnxTensor).floatBuffer
+                    val out = FloatArray(n)
+                    b.get(out)
+                    Plane(side, side, out)
+                }
+            }
+        }
+    }
+
+    private fun subject(photo: Bitmap) = infer("subject.onnx", photo, 1024) { _, v -> v - 0.5f }
+
+    /** Cercanía relativa de 0 (lejos) a 1 (cerca). */
+    private fun depth(photo: Bitmap): Plane {
+        val mean = floatArrayOf(0.485f, 0.456f, 0.406f)
+        val std = floatArrayOf(0.229f, 0.224f, 0.225f)
+        val d = infer("depth.onnx", photo, 256) { k, v -> (v - mean[k]) / std[k] }
+        val lo = Filters.percentile(d.d, 0.01f)
+        val hi = Filters.percentile(d.d, 0.99f)
+        return d.map { ((it - lo) / (hi - lo + 1e-6f)).coerceIn(0f, 1f) }
+    }
+
+    /**
+     * El mapa de profundidad es borroso y "derrama" al sujeto sobre el fondo. Aquí se reconstruye
+     * el fondo que rodea al sujeto con la profundidad de sus alrededores.
+     */
+    private fun separate(d: Plane, subject: Plane, guide: Plane): Plane {
+        val side = max(d.w, d.h)
+        val k = side / 40
+        val near = Filters.extreme(subject.map { if (it > 0.3f) 1f else 0f }, k, true)
+        val weight = near.map { 1f - it }
+        val num = d.zip(weight) { a, b -> a * b }
+        val bg = Plane(d.w, d.h)
+        val acc = Plane(d.w, d.h)
+        for (r in intArrayOf(k / 2, k * 2, k * 6)) {
+            val n = Filters.box(num, r)
+            val q = Filters.box(weight, r)
+            for (i in bg.d.indices) {
+                val t = (1f - acc.d[i]) * (q.d[i] * 20f).coerceIn(0f, 1f)
+                bg.d[i] += t * n.d[i] / max(q.d[i], 1e-5f)
+                acc.d[i] += t
+            }
+        }
+        val keep = Filters.box(weight, k / 2)
+        val out = Plane(d.w, d.h, FloatArray(d.d.size) { i ->
+            val back = if (acc.d[i] > 0.01f) bg.d[i] / max(acc.d[i], 0.01f) else d.d[i]
+            val b = back * (1f - keep.d[i]) + d.d[i] * keep.d[i]
+            b * (1f - subject.d[i]) + d.d[i] * subject.d[i]
+        })
+        // Alinea los bordes de profundidad con los de la imagen.
+        val (a, b) = Filters.guided(guide, out, max(side / 90, 2), 0.002f)
+        return Plane(d.w, d.h, FloatArray(out.d.size) { (a.d[it] * guide.d[it] + b.d[it]).coerceIn(0f, 1f) })
+    }
+
+    /** Cielo: región lejana, lisa y luminosa o azul, conectada con el borde superior. */
+    private fun sky(small: Bitmap, px: IntArray, depth: Plane, subject: Plane): Plane {
+        val s = 256f / max(small.width, small.height)
+        val w = max((small.width * s).toInt(), 4)
+        val h = max((small.height * s).toInt(), 4)
+        val q = IntArray(w * h)
+        small.downscale(w, h).getPixels(q, 0, w, 0, 0, w, h)
+        fun c(i: Int, k: Int) = (q[i] shr (16 - 8 * k) and 255) / 255f
+        val lum = Plane(w, h, FloatArray(w * h) { 0.2126f * c(it, 0) + 0.7152f * c(it, 1) + 0.0722f * c(it, 2) })
+        val m = Filters.box(lum, 2)
+        val m2 = Filters.box(lum.map { it * it }, 2)
+        val d = depth.resize(w, h)
+        val sub = subject.resize(w, h)
+        val ok = BooleanArray(w * h) {
+            val r = c(it, 0)
+            val g = c(it, 1)
+            val b = c(it, 2)
+            val rough = sqrt(abs(m2.d[it] - m.d[it] * m.d[it]))
+            val blue = b - max(r * 0.92f, g * 0.95f)
+            val green = g - max(r, b)
+            d.d[it] < 0.42f && rough < 0.11f && sub.d[it] < 0.5f && green < 0.03f && (lum.d[it] > 0.45f || blue > 0.04f)
+        }
+        val on = BooleanArray(w * h)
+        val stack = IntArray(w * h)
+        var top = 0
+        for (i in 0 until min(2 * w, w * h)) if (ok[i]) {
+            on[i] = true
+            stack[top++] = i
+        }
+        while (top > 0) {
+            val i = stack[--top]
+            val x = i % w
+            val y = i / w
+            for (n in 0 until 4) {
+                val xx = x + intArrayOf(1, -1, 0, 0)[n]
+                val yy = y + intArrayOf(0, 0, 1, -1)[n]
+                if (xx !in 0 until w || yy !in 0 until h) continue
+                val j = yy * w + xx
+                if (on[j] || !ok[j]) continue
+                if (max(abs(c(i, 0) - c(j, 0)), max(abs(c(i, 1) - c(j, 1)), abs(c(i, 2) - c(j, 2)))) > 0.07f) continue
+                on[j] = true
+                stack[top++] = j
+            }
+        }
+        val mask = Plane(w, h, FloatArray(w * h) { if (on[it]) 1f else 0f })
+        if (mask.mean() < 0.01f) return Plane(small.width, small.height)
+        val closed = Filters.extreme(Filters.extreme(mask, 2, true), 2, false).resize(small.width, small.height)
+        val guide = Plane(small.width, small.height, FloatArray(px.size) {
+            ((px[it] shr 16 and 255) * 0.1f + (px[it] shr 8 and 255) * 0.3f + (px[it] and 255) * 0.6f) / 255f
+        })
+        val (a, b) = Filters.guided(guide, closed, max(small.width, small.height) / 60, 0.0008f)
+        return Plane(small.width, small.height, FloatArray(px.size) {
+            Filters.smoothstep(0.25f, 0.8f, a.d[it] * guide.d[it] + b.d[it]) *
+                (1f - Filters.smoothstep(0.3f, 0.7f, subject.d[it]))
+        })
+    }
+
+    private companion object {
+        const val SIDE = 1024
+    }
+}

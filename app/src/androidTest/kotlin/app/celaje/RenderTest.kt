@@ -1,0 +1,108 @@
+package app.celaje
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.celaje.data.ExportOptions
+import app.celaje.data.Photos
+import app.celaje.model.Crop
+import app.celaje.model.Edit
+import app.celaje.model.Heal
+import app.celaje.model.Mask
+import app.celaje.model.MaskKind
+import app.celaje.model.Params
+import app.celaje.model.Presets
+import app.celaje.model.Pt
+import app.celaje.model.Stroke
+import app.celaje.render.Exporter
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import kotlin.math.abs
+
+@RunWith(AndroidJUnit4::class)
+class RenderTest {
+    private val inst = InstrumentationRegistry.getInstrumentation()
+    private val app = inst.targetContext.applicationContext as CelajeApp
+    private val out = File(app.getExternalFilesDir(null), "shots").apply { mkdirs() }
+
+    private fun photo(n: String): Bitmap = inst.context.assets.open(n).use { BitmapFactory.decodeStream(it) }
+    private fun keep(n: String, b: Bitmap) = File(out, "$n.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+
+    private fun difference(a: Bitmap, b: Bitmap): Float {
+        var s = 0L
+        var n = 0
+        for (y in 0 until minOf(a.height, b.height) step 7) for (x in 0 until minOf(a.width, b.width) step 7) {
+            val p = a.getPixel(x, y)
+            val q = b.getPixel(x, y)
+            for (k in intArrayOf(0, 8, 16)) s += abs((p shr k and 255) - (q shr k and 255))
+            n += 3
+        }
+        return s / n.toFloat()
+    }
+
+    @Test
+    fun withoutEditsThePhotoIsUntouched() {
+        val p = photo("portrait.jpg")
+        val r = Exporter.render(app.assets, p, Edit(), null, null)
+        assertEquals(p.width, r.width)
+        assertEquals(p.height, r.height)
+        assertTrue("diferencia ${difference(p, r)}", difference(p, r) < 0.8f)
+    }
+
+    @Test
+    fun cropAndSizeAreRespected() {
+        val p = photo("landscape.jpg")
+        val r = Exporter.render(app.assets, p, Edit(crop = Crop(0.25f, 0f, 0.75f, 1f, quarter = 1)), null, 500)
+        assertEquals(500, maxOf(r.width, r.height))
+        assertEquals(p.height * 0.5f / p.width, r.width / r.height.toFloat(), 0.01f)
+    }
+
+    @Test
+    fun sceneIsDetectedAndBackgroundBlurs() {
+        val p = photo("portrait.jpg")
+        val t = System.currentTimeMillis()
+        val ai = app.scene.analyze(p)
+        android.util.Log.i("CelajeTest", "Análisis en ${System.currentTimeMillis() - t} ms")
+        fun at(x: Float, y: Float) = ai.subject.d[(y * ai.h).toInt() * ai.w + (x * ai.w).toInt()]
+        assertTrue("rostro ${at(0.44f, 0.2f)}", at(0.44f, 0.2f) > 0.8f)
+        assertTrue("fondo ${at(0.62f, 0.1f)}", at(0.62f, 0.1f) < 0.2f)
+        val r = Exporter.render(app.assets, p, Edit().set(Params.lensBlur, 80f), ai, null)
+        keep("render_blur", r)
+        assertTrue(difference(p, r) > 1f)
+        val face = Bitmap.createBitmap(p, (p.width * 0.38f).toInt(), (p.height * 0.14f).toInt(), 200, 200)
+        val same = Bitmap.createBitmap(r, (p.width * 0.38f).toInt(), (p.height * 0.14f).toInt(), 200, 200)
+        assertTrue("el rostro cambió ${difference(face, same)}", difference(face, same) < 2.5f)
+    }
+
+    @Test
+    fun masksAndHealsRender() {
+        val p = photo("cat.jpg")
+        val e = Edit(
+            masks = listOf(
+                Mask(1, MaskKind.Radial, "a", a = listOf(0.5f, 0.5f, 0.3f, 0.3f), b = listOf(0f, 0.5f, 0f, 0f), values = mapOf("exposure" to 1.5f)),
+                Mask(2, MaskKind.Brush, "b", strokes = listOf(Stroke(listOf(Pt(0.1f, 0.1f), Pt(0.9f, 0.1f)), 0.05f, 0.5f)), values = mapOf("saturation" to -100f)),
+            ),
+            heals = listOf(Heal(0.2f, 0.8f, 0.4f, 0.8f, 0.04f)),
+        )
+        val r = Exporter.render(app.assets, p, e, null, null)
+        keep("render_masks", r)
+        val c = r.getPixel(r.width / 2, r.height / 10)
+        assertTrue(abs((c shr 16 and 255) - (c and 255)) < 6)
+    }
+
+    @Test
+    fun presetsRenderAndExportWorks() {
+        val p = photo("landscape.jpg")
+        for (q in Presets.builtIn) keep("preset_" + q.name.replace(' ', '_'), Exporter.render(app.assets, p, q.applyTo(Edit(), 1f), null, 420))
+        val f = File(app.filesDir, "t.jpg").apply { outputStream().use { p.compress(Bitmap.CompressFormat.JPEG, 95, it) } }
+        val u = app.celaje.ui.Export.run(app, Uri.fromFile(f), Presets.builtIn[5].applyTo(Edit(), 1f), ExportOptions())
+        val back = Photos.decode(app, u, null)
+        assertEquals(p.width, back.width)
+        app.contentResolver.delete(u, null, null)
+    }
+}

@@ -1,0 +1,291 @@
+package app.celaje.ui
+
+import android.Manifest
+import android.app.Application
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.util.LruCache
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewModelScope
+import app.celaje.CelajeApp
+import app.celaje.data.ExportOptions
+import app.celaje.data.Photo
+import app.celaje.data.Photos
+import app.celaje.model.Edit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class LibraryModel(app: Application) : AndroidViewModel(app) {
+    private val celaje = app as CelajeApp
+    var photos by mutableStateOf<List<Photo>>(emptyList())
+        private set
+    var edited by mutableStateOf<List<Photo>>(emptyList())
+        private set
+    var editedUris by mutableStateOf<Set<Uri>>(emptySet())
+        private set
+    var album by mutableStateOf<String?>(null)
+    var onlyEdited by mutableStateOf(false)
+    var selection by mutableStateOf<Set<Uri>>(emptySet())
+    var message by mutableStateOf<String?>(null)
+    var busy by mutableStateOf<String?>(null)
+        private set
+    var version by mutableIntStateOf(0)
+        private set
+    val canPaste get() = celaje.clipboard != null
+
+    private val cache = object : LruCache<String, Bitmap>(96 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
+
+    fun refresh() {
+        viewModelScope.launch {
+            val (g, e) = withContext(Dispatchers.IO) {
+                runCatching { Photos.gallery(getApplication()) }.getOrDefault(emptyList()) to celaje.store.edited()
+            }
+            photos = g
+            edited = e.map { Photo(Uri.parse(it.uri), it.updated, "") }
+            editedUris = edited.map { it.uri }.toSet()
+            cache.evictAll()
+            version++
+        }
+    }
+
+    val albums get() = photos.groupingBy { it.album }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+    val visible get() = if (onlyEdited) edited else album?.let { a -> photos.filter { it.album == a } } ?: photos
+
+    suspend fun thumb(uri: Uri): Bitmap? {
+        val key = uri.toString()
+        cache.get(key)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            (if (uri in editedUris) celaje.store.thumb(uri) else null)
+                ?: runCatching { Photos.thumbnail(getApplication(), uri, 384) }.getOrNull()
+        }?.also { cache.put(key, it) }
+    }
+
+    fun toggle(u: Uri) { selection = if (u in selection) selection - u else selection + u }
+
+    private fun batch(label: String, done: (Int) -> String, work: (Uri) -> Unit) {
+        val list = selection.toList()
+        selection = emptySet()
+        viewModelScope.launch {
+            var ok = 0
+            list.forEachIndexed { i, u ->
+                busy = "$label ${i + 1} de ${list.size}"
+                withContext(Dispatchers.Default) { runCatching { work(u) } }.onSuccess { ok++ }
+            }
+            busy = null
+            message = if (ok == list.size) done(ok) else "${done(ok)} (${list.size - ok} con error)"
+            refresh()
+        }
+    }
+
+    fun paste() {
+        val look = celaje.clipboard ?: return
+        batch("Pegando ajustes", { "Ajustes aplicados a $it fotos" }) { u ->
+            celaje.store.dropThumb(u)
+            celaje.store.save(u, celaje.store.load(u).withLook(look), null)
+        }
+    }
+
+    fun reset() = batch("Restableciendo", { "$it fotos restablecidas" }) { u -> celaje.store.save(u, Edit(), null) }
+
+    fun export() = batch("Exportando", { "$it fotos guardadas en Imágenes/${Photos.ALBUM}" }) { u ->
+        Export.run(getApplication(), u, celaje.store.load(u), ExportOptions())
+    }
+}
+
+private val PERMISSIONS = when {
+    Build.VERSION.SDK_INT >= 34 -> arrayOf(
+        Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+        Manifest.permission.ACCESS_MEDIA_LOCATION,
+    )
+    Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.ACCESS_MEDIA_LOCATION)
+    else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.ACCESS_MEDIA_LOCATION)
+}
+
+@Composable
+fun LibraryScreen(model: LibraryModel, onOpen: (Uri) -> Unit, onSettings: () -> Unit) {
+    val context = LocalContext.current
+    fun granted() = PERMISSIONS.any {
+        it != Manifest.permission.ACCESS_MEDIA_LOCATION &&
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+    }
+    var allowed by remember { mutableStateOf(granted()) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        allowed = granted()
+        model.refresh()
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
+        if (u != null) runCatching { Photos.import(context, u) }.onSuccess(onOpen)
+            .onFailure { model.message = "No se pudo abrir esa foto" }
+    }
+    fun pick() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+
+    LifecycleResumeEffect(Unit) {
+        allowed = granted()
+        model.refresh()
+        onPauseOrDispose { }
+    }
+    val selecting = model.selection.isNotEmpty()
+    BackHandler(selecting) { model.selection = emptySet() }
+
+    Box(Modifier.fillMaxSize().background(Ink.back)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (selecting) {
+                    Text("${model.selection.size} seleccionadas", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), color = Ink.text)
+                    IconAction(Icons.Rounded.Close, "Cancelar selección") { model.selection = emptySet() }
+                } else {
+                    Text("Celaje", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f), color = Ink.text)
+                    IconAction(Icons.Rounded.AddPhotoAlternate, "Elegir una foto") { pick() }
+                    IconAction(Icons.Rounded.Settings, "Ajustes", onClick = onSettings)
+                }
+            }
+            if (allowed || model.edited.isNotEmpty()) {
+                ChipRow {
+                    Chip("Todas", !model.onlyEdited && model.album == null) { model.onlyEdited = false; model.album = null }
+                    if (model.edited.isNotEmpty()) Chip("Editadas", model.onlyEdited) { model.onlyEdited = true; model.album = null }
+                    model.albums.forEach { a -> Chip(a, !model.onlyEdited && model.album == a) { model.onlyEdited = false; model.album = a } }
+                }
+            }
+            when {
+                model.visible.isNotEmpty() -> PhotoGrid(model, selecting, onOpen)
+                !allowed -> Welcome(
+                    "Tus fotos, a tu manera", "Celaje necesita ver tu galería para mostrarte las fotos que puedes editar. Nada sale de tu teléfono.",
+                    "Permitir acceso", { ask.launch(PERMISSIONS) }, "Elegir solo una foto", ::pick,
+                )
+                else -> Welcome("Aún no hay fotos aquí", "Toma una foto o elige una desde otra app.", "Elegir una foto", ::pick, null) {}
+            }
+        }
+        if (selecting) Row(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Ink.panel).navigationBarsPadding().padding(8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            ToolButton(Icons.Rounded.ContentPaste, "Pegar", enabled = model.canPaste) { model.paste() }
+            ToolButton(Icons.Rounded.IosShare, "Exportar") { model.export() }
+            ToolButton(Icons.Rounded.RestartAlt, "Restablecer") { model.reset() }
+        }
+        Working(model.busy, -1f)
+        Notice(model.message) { model.message = null }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PhotoGrid(model: LibraryModel, selecting: Boolean, onOpen: (Uri) -> Unit) = LazyVerticalGrid(
+    GridCells.Adaptive(112.dp), Modifier.fillMaxSize(),
+    contentPadding = PaddingValues(start = 2.dp, end = 2.dp, bottom = 96.dp),
+    horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
+) {
+    items(model.visible, key = { it.uri.toString() }) { p ->
+        val chosen = p.uri in model.selection
+        val image by produceState<Bitmap?>(null, p.uri, model.version) { value = model.thumb(p.uri) }
+        Box(
+            Modifier
+                .aspectRatio(1f)
+                .background(Ink.panel)
+                .combinedClickable(
+                    onClick = { if (selecting) model.toggle(p.uri) else onOpen(p.uri) },
+                    onLongClick = { model.toggle(p.uri) },
+                )
+                .semantics { contentDescription = "Foto" + if (chosen) " seleccionada" else "" },
+        ) {
+            image?.let {
+                Image(
+                    it.asImageBitmap(), null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().then(if (chosen) Modifier.padding(10.dp).clip(RoundedCornerShape(10.dp)) else Modifier),
+                )
+            }
+            if (p.uri in model.editedUris && !model.onlyEdited) Icon(
+                Icons.Rounded.Tune, "Editada", tint = Ink.text,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Ink.back.copy(alpha = 0.6f), CircleShape).padding(4.dp).size(13.dp),
+            )
+            if (selecting) Box(
+                Modifier.align(Alignment.TopEnd).padding(7.dp).size(22.dp)
+                    .background(if (chosen) Ink.accent else Ink.back.copy(alpha = 0.35f), CircleShape)
+                    .border(1.5.dp, if (chosen) Ink.accent else Ink.text, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { if (chosen) Icon(Icons.Rounded.Check, null, Modifier.size(15.dp), tint = Ink.back) }
+        }
+    }
+}
+
+@Composable
+private fun Welcome(title: String, body: String, action: String, onAction: () -> Unit, second: String?, onSecond: () -> Unit) = Column(
+    Modifier.fillMaxSize().padding(horizontal = 36.dp),
+    verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+) {
+    Box(Modifier.size(84.dp).background(Ink.dusk, CircleShape))
+    Spacer(Modifier.height(28.dp))
+    Text(title, style = MaterialTheme.typography.titleLarge, color = Ink.text, textAlign = TextAlign.Center)
+    Spacer(Modifier.height(10.dp))
+    Text(body, style = MaterialTheme.typography.bodyMedium, color = Ink.soft, textAlign = TextAlign.Center)
+    Spacer(Modifier.height(28.dp))
+    PrimaryButton(action, onClick = onAction)
+    if (second != null) {
+        Spacer(Modifier.height(12.dp))
+        QuietButton(second, onClick = onSecond)
+    }
+}

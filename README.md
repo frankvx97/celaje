@@ -1,0 +1,47 @@
+<p align="center"><img src="docs/icon.svg" width="120" alt=""></p>
+<h1 align="center">Celaje</h1>
+<p align="center">Editor de fotos para Android: libre, sin anuncios, sin cuentas y sin suscripciones.</p>
+
+*Celaje*: cielo cubierto de nubes tenues y de varios matices, como al atardecer.
+
+## Qué hace
+
+- **Luz y color**: exposición, luces, sombras, curvas por canal, mezclador de 8 colores, gradación por zonas y blanco y negro.
+- **Efectos y detalle**: textura, claridad, neblina, resplandor, viñeta, grano, enfoque y reducción de ruido.
+- **Presets**: 30 incluidos, con intensidad regulable, y los que tú guardes.
+- **Máscaras**: sujeto, fondo, cielo, pincel, degradados y rangos de luz o de color, cada una con sus propios ajustes.
+- **Fondo**: desenfoque con profundidad real y luz independiente para el primer plano y el fondo.
+- **Encuadre**: proporciones, enderezado y perspectiva.
+- **Corregir**: parches que igualan el color y la textura de alrededor.
+- **IA opcional**: con tu propia clave de [OpenRouter](https://openrouter.ai) puedes pedir estilos o cambios con palabras.
+
+Las ediciones nunca tocan la foto original y se pueden deshacer. La detección de sujeto, profundidad y cielo corre en el teléfono, sin conexión. Solo se envía una copia reducida de la foto a internet cuando usas las funciones de OpenRouter.
+
+## Instalar
+
+Descarga el APK desde [Releases](../../releases) y ábrelo en tu teléfono. Requiere Android 10 o posterior y un procesador ARM de 64 bits.
+
+## Compilar
+
+Necesitas JDK 17 o posterior, el SDK de Android 36 y Python 3.
+
+```sh
+pip install onnx numpy
+python3 tools/prepare_models.py   # descarga los modelos de IA (una sola vez)
+./gradlew assembleDebug
+```
+
+Para firmar una versión final define `CELAJE_KEYSTORE` y `CELAJE_KEYSTORE_PASSWORD` y ejecuta `./gradlew assembleRelease`.
+
+## Cómo está hecho
+
+| Carpeta | Contenido |
+| --- | --- |
+| `model/` | Ajustes, presets y curvas. `Edit` es inmutable y describe todo lo que se le hizo a una foto. |
+| `render/` | Motor en OpenGL ES 3. Un solo shader revela la foto en pantalla y al exportar. |
+| `ai/` | Análisis de escena con ONNX Runtime y cliente de OpenRouter. |
+| `ui/` | Interfaz en Jetpack Compose. |
+
+## Licencia
+
+[MIT](LICENSE). Los componentes de terceros se listan en [NOTICE.md](NOTICE.md).

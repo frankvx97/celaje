@@ -1,0 +1,328 @@
+package app.celaje.render
+
+import android.content.res.AssetManager
+import android.graphics.Bitmap
+import android.opengl.GLES30
+import app.celaje.model.Crop
+import app.celaje.model.CurveMath
+import app.celaje.model.Curves
+import app.celaje.model.Edit
+import app.celaje.model.Mask
+import app.celaje.model.MaskKind
+import app.celaje.model.Param
+import app.celaje.model.Params
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
+
+/** Zona de la salida que se dibuja: origen y tamaño en coordenadas 0..1 del encuadre final. */
+class View(val x: Float, val y: Float, val w: Float, val h: Float)
+
+/**
+ * Dibuja una foto con sus ajustes. Vive dentro de un contexto GL (pantalla o exportación);
+ * todas las funciones se llaman desde el hilo de ese contexto.
+ */
+class PhotoRenderer(assets: AssetManager) {
+    private val head = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
+    private val develop: Program
+    private val blurPrepare: Program
+    private val blurGather: Program
+
+    private val vao = IntArray(1).also { GLES30.glGenVertexArrays(1, it, 0) }[0]
+    private val src = Tex()
+    private val analysisTex = Tex()
+    private val softTex = Tex()
+    private val aiTex = Tex()
+    private val curveTex = Tex()
+    private val maskTex = Tex(GLES30.GL_TEXTURE_2D_ARRAY)
+    private val pre = Target(GLES30.GL_RGBA16F, GLES30.GL_HALF_FLOAT)
+    private val blur = Target(GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE)
+    private val small = Target(GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE)
+
+    private var srcW = 0
+    private var srcH = 0
+    private var air = floatArrayOf(1f, 1f, 1f)
+    private var ai: AiMaps? = null
+    private var rasters = HashMap<Long, MaskRaster>()
+    private var layerOwner = LongArray(MAX_MASKS) { -1 }
+    private var curves: Curves? = null
+    private var blurKey: Any? = null
+
+    /** Escala del detalle fino: 1 en la vista previa, mayor al exportar a más resolución. */
+    var detailScale = 1f
+
+    val ready get() = srcW > 0
+
+    init {
+        fun read(n: String) = assets.open("shaders/$n").bufferedReader().use { it.readText() }
+        val quad = read("quad.vert")
+        val common = head + read("common.glsl")
+        develop = Program(quad, common + read("develop.frag"))
+        blurPrepare = Program(quad, common + read("blur_prepare.frag"))
+        blurGather = Program(quad, common + read("blur_gather.frag"))
+        maskTex.bind()
+        GLES30.glTexStorage3D(
+            GLES30.GL_TEXTURE_2D_ARRAY, 1, GLES30.GL_RG8, MaskRaster.SIZE, MaskRaster.SIZE, MAX_MASKS,
+        )
+        aiTex.image(1, 1, GLES30.GL_RG8, GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE, ByteBuffer.allocateDirect(2))
+    }
+
+    fun setPhoto(photo: Bitmap, a: Analysis?) {
+        if (srcW != photo.width || srcH != photo.height) rasters.clear()
+        srcW = photo.width
+        srcH = photo.height
+        src.bitmap(photo, mips = true)
+        if (a != null) {
+            analysisTex.image(a.w, a.h, GLES30.GL_RGBA16F, GLES30.GL_RGBA, GLES30.GL_FLOAT, floatBuffer(a.maps))
+            softTex.bitmap(a.soft)
+            air = a.air
+        }
+        blurKey = null
+    }
+
+    fun setAi(maps: AiMaps?) {
+        ai = maps
+        blurKey = null
+        val m = maps ?: return
+        val buf = ByteBuffer.allocateDirect(m.w * m.h * 2).order(ByteOrder.nativeOrder())
+        for (i in 0 until m.w * m.h) {
+            buf.put((m.depth.d[i].coerceIn(0f, 1f) * 255f + 0.5f).toInt().toByte())
+            buf.put((m.subject.d[i].coerceIn(0f, 1f) * 255f + 0.5f).toInt().toByte())
+        }
+        buf.position(0)
+        aiTex.image(m.w, m.h, GLES30.GL_RG8, GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE, buf)
+    }
+
+    /**
+     * Dibuja en el framebuffer activo. [fullW] x [fullH] es el tamaño en píxeles que tendría el
+     * encuadre completo a esta escala.
+     */
+    fun draw(
+        edit: Edit, view: View, fullW: Float, fullH: Float, viewportW: Int, viewportH: Int, fbo: Int,
+        showMask: Long? = null, original: Boolean = false, backdrop: FloatArray = BLACK,
+    ) {
+        if (!ready) return
+        GLES30.glBindVertexArray(vao)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        val masks = edit.masks.filter { it.visible || it.id == showMask }.take(MAX_MASKS)
+        uploadMasks(masks)
+        uploadCurves(edit.curves)
+        val blurred = !original && updateBlur(edit, masks)
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
+        GLES30.glViewport(0, 0, viewportW, viewportH)
+        develop.use()
+        common(develop, masks)
+        analysisTex.bind(3); develop.i("uAnalysis", 3)
+        softTex.bind(4); develop.i("uSoft", 4)
+        blur.tex.bind(5); develop.i("uBlur", 5)
+        curveTex.bind(6); develop.i("uCurve", 6)
+        develop.f("uBlurOn", if (blurred) 1f else 0f)
+        develop.f("uCurveOn", if (edit.curves.isIdentity) 0f else 1f)
+        develop.f4("uView", view.x, view.y, view.w, view.h)
+        develop.m3("uGeo", Geometry.outToSrc(srcW, srcH, edit.crop).columnMajor())
+        develop.f2("uSrcSize", srcW.toFloat(), srcH.toFloat())
+        develop.f2("uOutSize", fullW, fullH)
+        val (outW, _) = Geometry.outputSize(srcW, srcH, edit.crop)
+        develop.f("uPx", outW / fullW)
+        develop.f("uDetail", detailScale)
+        develop.f3("uAir", air[0], air[1], air[2])
+        develop.fv("uG", globals(edit))
+        develop.fv("uMix", mixer(edit))
+        develop.v4("uGrade", grading(edit))
+        develop.i("uShowMask", masks.indexOfFirst { it.id == showMask })
+        develop.i("uSplit", if (original) 1 else 0)
+        develop.f3("uBackdrop", backdrop[0], backdrop[1], backdrop[2])
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+    }
+
+    private val fboId = IntArray(1)
+
+    /** Dibuja una zona de la salida y la devuelve como imagen. */
+    fun snapshot(edit: Edit, view: View, w: Int, h: Int, fullW: Float, fullH: Float): Bitmap {
+        small.bind(w, h)
+        check(small.complete()) { "Framebuffer incompleto" }
+        GLES30.glGetIntegerv(GLES30.GL_FRAMEBUFFER_BINDING, fboId, 0)
+        draw(edit, view, fullW, fullH, w, h, fboId[0])
+        val buf = pixelBuffer(w * h * 4)
+        GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1)
+        GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+        buf.position(0)
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(buf) }
+    }
+
+    private var pixels: ByteBuffer? = null
+    private fun pixelBuffer(n: Int): ByteBuffer {
+        val p = pixels
+        val out = if (p != null && p.capacity() >= n) p else
+            ByteBuffer.allocateDirect(n).order(ByteOrder.nativeOrder()).also { pixels = it }
+        out.clear()
+        return out
+    }
+
+    /** Miniatura cuadrada con el centro de la foto. */
+    fun thumbnail(edit: Edit, side: Int): Bitmap {
+        val (w, h) = Geometry.outputSize(srcW, srcH, edit.crop)
+        val k = side / minOf(w, h)
+        val fw = w * k
+        val fh = h * k
+        return snapshot(edit, View((1 - side / fw) / 2, (1 - side / fh) / 2, side / fw, side / fh), side, side, fw, fh)
+    }
+
+    /** Foto completa reducida para que su lado largo mida [side]. */
+    fun preview(edit: Edit, side: Int): Bitmap {
+        val (w, h) = Geometry.outputSize(srcW, srcH, edit.crop)
+        val k = side / max(w, h)
+        val iw = max((w * k).toInt(), 1)
+        val ih = max((h * k).toInt(), 1)
+        return snapshot(edit, FULL, iw, ih, iw.toFloat(), ih.toFloat())
+    }
+
+    private fun common(p: Program, masks: List<Mask>) {
+        src.bind(0); p.i("uSrc", 0)
+        aiTex.bind(1); p.i("uAi", 1)
+        maskTex.bind(2); p.i("uMaskTex", 2)
+        p.f("uAspect", srcW.toFloat() / srcH)
+        p.i("uMaskCount", masks.size)
+        if (masks.isEmpty()) return
+        val hd = FloatArray(MAX_MASKS * 4)
+        val a = FloatArray(MAX_MASKS * 4)
+        val b = FloatArray(MAX_MASKS * 4)
+        val local = FloatArray(MAX_MASKS * Params.LOCAL_SLOTS)
+        masks.forEachIndexed { i, m ->
+            hd[i * 4] = when (m.kind) {
+                MaskKind.Linear -> 1f
+                MaskKind.Radial -> 2f
+                MaskKind.Luminance -> 3f
+                MaskKind.Color -> 4f
+                else -> 0f
+            }
+            hd[i * 4 + 1] = if (m.invert) 1f else 0f
+            hd[i * 4 + 2] = 1f
+            m.a.forEachIndexed { k, v -> a[i * 4 + k] = v }
+            m.b.forEachIndexed { k, v -> b[i * 4 + k] = v }
+            if (m.visible) for (q in Params.local) local[i * Params.LOCAL_SLOTS + q.slot] = (m.values[q.key] ?: 0f) / q.scale
+        }
+        p.v4("uMaskHead", hd)
+        p.v4("uMaskA", a)
+        p.v4("uMaskB", b)
+        p.fv("uLocal", local)
+    }
+
+    private fun uploadMasks(masks: List<Mask>) {
+        rasters.keys.retainAll(masks.map { it.id }.toSet())
+        masks.forEachIndexed { i, m ->
+            val r = rasters.getOrPut(m.id) { MaskRaster(srcW.toFloat() / srcH) }
+            val changed = r.update(m, ai)
+            if (!changed && layerOwner[i] == m.id) return@forEachIndexed
+            layerOwner[i] = m.id
+            if (changed) blurKey = null
+            maskTex.bind(2)
+            GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+            r.buf.position(0)
+            GLES30.glTexSubImage3D(
+                GLES30.GL_TEXTURE_2D_ARRAY, 0, 0, 0, i, MaskRaster.SIZE, MaskRaster.SIZE, 1,
+                GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE, r.buf,
+            )
+        }
+    }
+
+    private fun uploadCurves(c: Curves) {
+        if (curves == c) return
+        curves = c
+        curveTex.image(256, 1, GLES30.GL_RGBA16F, GLES30.GL_RGBA, GLES30.GL_FLOAT, floatBuffer(CurveMath.compose(c)))
+    }
+
+    /** Recalcula el desenfoque solo cuando cambia algo que lo afecta. */
+    private fun updateBlur(edit: Edit, masks: List<Mask>): Boolean {
+        val amount = if (ai != null) edit[Params.lensBlur] / 100f else 0f
+        val local = masks.filter { it.visible && (it.values[Params.localBlur.key] ?: 0f) > 0f }
+        if (amount <= 0f && local.isEmpty()) return false
+        val focus = edit[Params.focus].let { if (it < 0f) ai?.focus ?: 1f else it / 100f }
+        val key = listOf(
+            amount, focus, edit[Params.focusRange], edit[Params.protectSubject],
+            local.map { listOf(it.id, it.a, it.b, it.invert, it.values[Params.localBlur.key]) },
+        )
+        if (key == blurKey) return true
+        blurKey = key
+        val s = minOf(1f, BLUR_SIDE.toFloat() / max(srcW, srcH))
+        val w = max((srcW * s).toInt(), 1)
+        val h = max((srcH * s).toInt(), 1)
+        pre.bind(w, h)
+        blurPrepare.use()
+        common(blurPrepare, masks)
+        blurPrepare.f4("uView", 0f, 0f, 1f, 1f)
+        // La cantidad controla el radio; el peso llega a 1 enseguida para que la transición sea limpia.
+        val strongest = max(amount, local.maxOfOrNull { (it.values[Params.localBlur.key] ?: 0f) / 100f } ?: 0f)
+        blurPrepare.f4("uLens", amount / strongest, focus, edit[Params.focusRange] / 100f * 0.75f, edit[Params.protectSubject])
+        val scaled = FloatArray(MAX_MASKS * Params.LOCAL_SLOTS)
+        masks.forEachIndexed { i, m ->
+            if (m.visible) scaled[i * Params.LOCAL_SLOTS + Params.localBlur.slot] =
+                (m.values[Params.localBlur.key] ?: 0f) / 100f / strongest
+        }
+        blurPrepare.fv("uLocal", scaled)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+        pre.tex.mipmaps()
+
+        blur.bind(w, h)
+        blurGather.use()
+        pre.tex.bind(7)
+        blurGather.i("uPre", 7)
+        blurGather.f("uAspect", srcW.toFloat() / srcH)
+        blurGather.f("uRadius", 0.004f + 0.041f * strongest)
+        blurGather.f4("uView", 0f, 0f, 1f, 1f)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+        return true
+    }
+
+    private fun globals(e: Edit): FloatArray {
+        val g = FloatArray(48)
+        for (p in SLOTTED) g[p.slot] = e[p] / p.scale
+        g[Params.localBlur.slot] = 0f
+        return g
+    }
+
+    private fun mixer(e: Edit): FloatArray {
+        val m = FloatArray(24)
+        for (i in 0 until 8) {
+            m[i] = e[Params.mixHue[i]] / 100f
+            m[8 + i] = e[Params.mixSat[i]] / 100f
+            m[16 + i] = e[Params.mixLum[i]] / 100f
+        }
+        return m
+    }
+
+    private fun grading(e: Edit): FloatArray {
+        val out = FloatArray(16)
+        Params.zones.forEachIndexed { i, z ->
+            val lab = hueDirection(e[z.hue])
+            val s = e[z.sat] / 100f * 0.13f
+            out[i * 4] = lab.first * s
+            out[i * 4 + 1] = lab.second * s
+            out[i * 4 + 2] = e[z.lum] / 100f * 0.16f
+        }
+        return out
+    }
+
+    companion object {
+        const val MAX_MASKS = 8
+        private const val BLUR_SIDE = 1280
+        val BLACK = floatArrayOf(0f, 0f, 0f)
+        val FULL = View(0f, 0f, 1f, 1f)
+        private val SLOTTED: List<Param> = Params.all.filter { it.slot >= 0 }
+
+        /** Dirección en el plano a/b de Oklab para un tono de la rueda (0 rojo, 120 verde, 240 azul). */
+        fun hueDirection(hue: Float): Pair<Float, Float> {
+            val stops = floatArrayOf(29f, 110f, 142f, 195f, 264f, 328f, 389f)
+            val h = ((hue % 360f) + 360f) % 360f / 60f
+            val i = h.toInt().coerceIn(0, 5)
+            val a = Math.toRadians((stops[i] + (stops[i + 1] - stops[i]) * (h - i)).toDouble())
+            return cos(a).toFloat() to sin(a).toFloat()
+        }
+    }
+}
+
+val Crop.isFull get() = l == 0f && t == 0f && r == 1f && b == 1f
