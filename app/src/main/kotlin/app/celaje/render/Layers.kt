@@ -1,0 +1,116 @@
+package app.celaje.render
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
+import android.util.LruCache
+import app.celaje.model.Edit
+import app.celaje.model.Layer
+import app.celaje.model.Stroke
+import java.io.File
+import kotlin.math.max
+
+/** Compone parches y capas generadas sobre la foto, en el orden en que se hicieron. */
+object Layers {
+    private const val TILE = 1024
+    private val cache = object : LruCache<String, Bitmap>(96 shl 20) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+
+    /** Devuelve la misma foto si no hay nada que aplicar; si no, una copia. */
+    fun apply(photo: Bitmap, e: Edit, dir: File): Bitmap {
+        val layers = e.layers.filter { it.visible && it.opacity > 0f }
+        if (layers.isEmpty() && e.heals.isEmpty()) return photo
+        val out = photo.copy(Bitmap.Config.ARGB_8888, true)
+        var done = 0
+        for (l in layers) {
+            val upTo = l.heals.coerceIn(done, e.heals.size)
+            Healer.applyInPlace(out, e.heals.subList(done, upTo))
+            done = upTo
+            draw(out, l, dir)
+        }
+        Healer.applyInPlace(out, e.heals.subList(done, e.heals.size))
+        return out
+    }
+
+    private fun file(dir: File, name: String): Bitmap? =
+        cache[name] ?: BitmapFactory.decodeFile(File(dir, name).path)?.also { cache.put(name, it) }
+
+    private fun draw(out: Bitmap, l: Layer, dir: File) {
+        val image = file(dir, l.image) ?: return
+        val raw = file(dir, l.mask) ?: return
+        val mask = if (l.strokes.isEmpty()) raw else retouch(raw, l, out.width.toFloat() / out.height)
+        val box = RectF(l.l * out.width, l.t * out.height, l.r * out.width, l.b * out.height)
+        val canvas = Canvas(out)
+        fun place(b: Bitmap) = Matrix().apply { setRectToRect(RectF(0f, 0f, b.width.toFloat(), b.height.toFloat()), box, Matrix.ScaleToFit.FILL) }
+        val onPhoto = place(image)
+        val onMask = place(mask)
+        val group = Paint().apply { alpha = (l.opacity * 255f + 0.5f).toInt().coerceIn(0, 255) }
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        val cut = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+        // Por bloques, para no reservar una segunda copia de una foto enorme.
+        var y = box.top.toInt()
+        while (y < box.bottom) {
+            var x = box.left.toInt()
+            while (x < box.right) {
+                val tile = RectF(x.toFloat(), y.toFloat(), (x + TILE).toFloat(), (y + TILE).toFloat())
+                val n = canvas.save()
+                canvas.clipRect(tile)
+                canvas.saveLayer(tile, group)
+                canvas.drawBitmap(image, onPhoto, paint)
+                canvas.drawBitmap(mask, onMask, cut)
+                canvas.restoreToCount(n)
+                x += TILE
+            }
+            y += TILE
+        }
+    }
+
+    private fun retouch(raw: Bitmap, l: Layer, aspect: Float): Bitmap {
+        val k = max(1f, 1024f / max(raw.width, raw.height))
+        val b = Bitmap.createScaledBitmap(raw, (raw.width * k).toInt(), (raw.height * k).toInt(), true).copy(Bitmap.Config.ARGB_8888, true)
+        paint(Canvas(b), l.strokes, RectF(l.l, l.t, l.r, l.b), b.width.toFloat(), b.height.toFloat(), aspect)
+        return b
+    }
+
+    /**
+     * Pinta trazos en el canal alfa. [view] es la parte de la foto (de 0 a 1) que ocupa el lienzo de
+     * [w] x [h] y [aspect] es ancho entre alto de la foto completa.
+     */
+    fun paint(c: Canvas, strokes: List<Stroke>, view: RectF, w: Float, h: Float, aspect: Float) {
+        val kx = w / view.width()
+        val ky = h / view.height()
+        // El radio es fracción del lado largo de la foto.
+        val side = if (aspect >= 1f) kx else ky
+        for (s in strokes) {
+            if (s.pts.isEmpty()) continue
+            val r = s.radius * side
+            val soft = r * (1f - s.hardness.coerceIn(0f, 0.98f)) * 0.5f
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                style = if (s.fill) Paint.Style.FILL else Paint.Style.STROKE
+                strokeWidth = max(2f * (r - soft), 1f)
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                if (soft > 0.6f && !s.fill) maskFilter = BlurMaskFilter(soft, BlurMaskFilter.Blur.NORMAL)
+                if (s.erase) xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+            }
+            val path = Path()
+            s.pts.forEachIndexed { i, q ->
+                val x = (q.x - view.left) * kx
+                val y = (q.y - view.top) * ky
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            if (s.fill) path.close() else if (s.pts.size == 1) path.rLineTo(0.01f, 0f)
+            c.drawPath(path, p)
+        }
+    }
+}

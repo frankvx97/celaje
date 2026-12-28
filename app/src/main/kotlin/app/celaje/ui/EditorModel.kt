@@ -16,12 +16,12 @@ import androidx.lifecycle.viewModelScope
 import app.celaje.CelajeApp
 import app.celaje.ai.AiException
 import app.celaje.ai.OpenRouter
-import app.celaje.ai.RegionEdit
 import app.celaje.data.ExportOptions
 import app.celaje.data.Photos
 import app.celaje.model.Crop
 import app.celaje.model.Edit
 import app.celaje.model.Heal
+import app.celaje.model.Layer
 import app.celaje.model.Mask
 import app.celaje.model.MaskKind
 import app.celaje.model.Params
@@ -37,6 +37,7 @@ import app.celaje.render.Frame
 import app.celaje.render.Geometry
 import app.celaje.render.Healer
 import app.celaje.render.Histogram
+import app.celaje.render.Layers
 import app.celaje.render.PhotoRenderer
 import app.celaje.render.PhotoView
 import kotlinx.coroutines.CancellationException
@@ -51,6 +52,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
 
+/** Herramientas del editor, en el orden de la barra. */
 enum class Tool(val label: String) {
     Presets("Presets"), Crop("Encuadre"), Light("Luz"), Color("Color"), Effects("Efectos"), Blur("Fondo"),
     Masks("Máscaras"), Heal("Corregir"), Detail("Detalle"), Optics("Óptica"), Ai("IA")
@@ -80,6 +82,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         private set
     var histogram by mutableStateOf<Histogram?>(null)
     var comparing by mutableStateOf(false)
+        private set
     var srcSize by mutableStateOf(1 to 1)
         private set
 
@@ -101,7 +104,10 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     var healSize by mutableFloatStateOf(0.025f)
     var healClone by mutableStateOf(false)
     var healIndex by mutableStateOf<Int?>(null)
-    var aiStrokes by mutableStateOf<List<Stroke>>(emptyList())
+    val studio = AiStudio(this, celaje, viewModelScope)
+    /** Capa que se está probando, sin aceptarla todavía. */
+    private var trial: Layer? = null
+    private var penAt = 0L
 
     var userPresets by mutableStateOf<List<Preset>>(emptyList())
         private set
@@ -120,6 +126,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     private var shown: Bitmap? = null
     private var analysis: Analysis? = null
     private var maps: AiMaps? = null
+    private var mapsFor: Uri? = null
     private var view: PhotoView? = null
     private var detectJob: Job? = null
     private var saveJob: Job? = null
@@ -159,15 +166,18 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadBase(e: Edit) {
         val source = store.source(uri!!, e)
+        val key = store.mapsKey(uri!!, e)
         withContext(Dispatchers.Default) {
             val b = celaje.diary.time("Abrir foto") { Photos.decode(getApplication(), source, Exporter.PREVIEW_SIDE) }
             celaje.diary.note("Vista previa de ${b.width} x ${b.height}")
-            val healed = Healer.apply(b, e.heals)
+            val healed = Layers.apply(b, e, store.layers)
             val a = celaje.diary.time("Preparar foto") { Analysis.of(healed) }
             photo = b
             shown = healed
+            composedLayers = e.layers
             analysis = a
-            maps = store.loadMaps(source)
+            maps = store.loadMaps(key)
+            mapsFor = key
         }
         srcSize = photo!!.width to photo!!.height
         hasAi = maps != null
@@ -200,8 +210,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     fun change(e: Edit) {
         val old = edit
         edit = e
-        if (e.heals != old.heals) reheal()
-        if (e.needsAi && maps == null) detect()
+        if (e.heals != old.heals || e.layers != old.layers) reheal()
+        if (e.needsAi && e.layers == old.layers) detect()
     }
 
     fun commit() {
@@ -272,8 +282,11 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         saveJob?.cancel()
         commit()
         saveJob?.cancel()
+        studio.discard()
         viewModelScope.launch {
+            healJob?.join()
             if (ready) saveNow()
+            withContext(Dispatchers.IO) { runCatching { store.pruneLayers() } }
             uri = null
             ready = false
             selectTool(Tool.Light)
@@ -369,7 +382,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         brushing = false
         picking = false
         healIndex = null
-        aiStrokes = emptyList()
+        studio.leave()
         if (t != Tool.Masks) selectMask(null)
         if (t == Tool.Crop) {
             zoom = 1f
@@ -382,7 +395,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     // --- Presets y ajuste automático ---
 
     fun presetPreviews() {
-        val key = listOf(uri, edit.baseFile, edit.crop, userPresets.size)
+        val key = listOf(uri, edit.baseFile, edit.layers, edit.crop, userPresets.size)
         if (thumbsFor == key || !ready) return
         thumbsFor = key
         val base = edit.copy(masks = emptyList(), values = emptyMap(), curves = Edit.EMPTY.curves)
@@ -547,7 +560,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     fun strokeStart(at: Offset) {
         val s = Stroke(listOf(toSource(at)), brushRadius(), brushHard, erasing)
         if (tool == Tool.Ai) {
-            aiStrokes = aiStrokes + s
+            studio.live = s.copy(fill = studio.lasso, erase = studio.erasing)
             return
         }
         begin()
@@ -556,19 +569,39 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     fun strokeMove(at: Offset) {
         val p = toSource(at)
-        fun extend(l: List<Stroke>): List<Stroke> {
-            val s = l.lastOrNull() ?: return l
-            return l.dropLast(1) + s.copy(pts = s.pts + p)
+        if (tool == Tool.Ai) {
+            studio.live = studio.live?.let { it.copy(pts = it.pts + p) }
+            return
         }
-        if (tool == Tool.Ai) aiStrokes = extend(aiStrokes) else updateMask { it.copy(strokes = extend(it.strokes)) }
+        updateMask { k ->
+            val s = k.strokes.lastOrNull() ?: return@updateMask k
+            k.copy(strokes = k.strokes.dropLast(1) + s.copy(pts = s.pts + p))
+        }
     }
 
-    fun strokeEnd() { if (tool != Tool.Ai) commit() }
+    fun strokeEnd() { if (tool == Tool.Ai) studio.strokeDone() else commit() }
 
     /** Dos dedos sobre la foto: era un gesto de zoom, no un trazo. */
     fun strokeCancel() {
-        if (tool == Tool.Ai) aiStrokes = aiStrokes.dropLast(1)
+        if (tool == Tool.Ai) studio.live = null
         else gesture?.let { edit = it; gesture = null }
+    }
+
+    /**
+     * Decide si un toque pinta. Mientras se usa el lápiz, los dedos solo mueven la foto; el botón del
+     * lápiz borra.
+     */
+    fun paints(pen: Boolean, button: Boolean): Boolean {
+        val now = System.currentTimeMillis()
+        if (pen) penAt = now
+        val allowed = pen || now - penAt > 20_000
+        if (tool == Tool.Ai) {
+            if (pen) studio.penDown(button)
+            return allowed && studio.painting
+        }
+        val on = tool == Tool.Masks && brushing && mask != null
+        if (on && pen && button) erasing = true
+        return on && allowed
     }
 
     /** El pincel mantiene su tamaño en pantalla, así que al acercarse pinta más fino. */
@@ -601,7 +634,31 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     fun deleteHeal() {
         val i = healIndex ?: return
         healIndex = null
-        apply(edit.copy(heals = edit.heals.filterIndexed { k, _ -> k != i }))
+        apply(
+            edit.copy(
+                heals = edit.heals.filterIndexed { k, _ -> k != i },
+                layers = edit.layers.map { if (it.heals > i) it.copy(heals = it.heals - 1) else it },
+            ),
+        )
+    }
+
+    private var composedLayers: List<Layer> = emptyList()
+    /** Copias que alguien está leyendo y no se pueden liberar todavía. */
+    private val inUse = ArrayList<Bitmap>()
+
+    /** Usa los mapas de la escena que corresponden a las capas visibles. */
+    private suspend fun refreshMaps() {
+        val key = store.mapsKey(uri ?: return, edit)
+        if (key == mapsFor && maps != null) return
+        val saved = withContext(Dispatchers.IO) { store.loadMaps(key) }
+        if (saved == null) {
+            if (edit.needsAi) detect(auto = true)
+            return
+        }
+        maps = saved
+        mapsFor = key
+        hasAi = true
+        view?.withRenderer { it.setAi(saved) }
     }
 
     private fun reheal() {
@@ -612,44 +669,118 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
             while (healAgain) {
                 healAgain = false
                 val b = photo ?: return@launch
-                val h = edit.heals
-                val out = try {
-                    withContext(Dispatchers.Default) { Healer.apply(b, h) }
+                val e = trial?.let { edit.copy(layers = edit.layers + it) } ?: edit
+                // Una capa puede cambiar mucho la luz de una zona, así que el análisis se rehace.
+                val fresh = e.layers != composedLayers
+                val (out, a) = try {
+                    withContext(Dispatchers.Default) {
+                        val o = Layers.apply(b, e, store.layers)
+                        o to if (fresh) Analysis.of(o) else null
+                    }
                 } catch (e: OutOfMemoryError) {
-                    message = "No hay memoria suficiente para esta corrección"
+                    message = "No hay memoria suficiente para este cambio"
                     return@launch
                 }
                 if (photo !== b) return@launch
                 val old = shown
                 shown = out
+                composedLayers = e.layers
+                if (a != null) analysis = a
+                thumbsFor = null
                 val done = CompletableDeferred<Unit>()
                 val v = view ?: return@launch
                 v.withRenderer { r ->
-                    r.setPhoto(out, null)
+                    r.setPhoto(out, a)
                     done.complete(Unit)
                 }
                 // La copia anterior ya no la usa nadie cuando la nueva está en la GPU.
-                if (withTimeoutOrNull(2000) { done.await() } != null && old != null && old !== b && old !== out) old.recycle()
+                val free = withTimeoutOrNull(2000) { done.await() } != null
+                if (free && old != null && old !== b && old !== out && old !in inUse) old.recycle()
+                if (trial == null) refreshMaps()
             }
         }
+    }
+
+    // --- Capas generadas ---
+
+    /** Muestra una capa sobre la foto sin guardarla en la edición. */
+    fun tryLayer(l: Layer?) {
+        if (trial == l) return
+        trial = l
+        reheal()
+    }
+
+    fun addLayer(l: Layer) {
+        trial = null
+        apply(edit.copy(layers = edit.layers + l.copy(heals = edit.heals.size)))
+    }
+
+    fun updateLayer(id: Long, f: (Layer) -> Layer) = change(edit.copy(layers = edit.layers.map { if (it.id == id) f(it) else it }))
+
+    fun deleteLayer(id: Long) = apply(edit.copy(layers = edit.layers.filter { it.id != id }))
+
+    /** Presta la foto tal como se ve, con parches y capas pero sin ajustes. */
+    suspend fun <T> withComposed(block: suspend (Bitmap) -> T): T? {
+        healJob?.join()
+        val b = shown ?: return null
+        inUse += b
+        try {
+            return block(b)
+        } finally {
+            inUse -= b
+        }
+    }
+
+    /** Lo mismo a tamaño completo. Es costoso: solo cuando la vista previa no alcanza. */
+    suspend fun composedFull(): Bitmap? = withContext(Dispatchers.Default) {
+        val u = uri ?: return@withContext null
+        try {
+            val e = edit
+            Layers.apply(Photos.decode(getApplication(), store.source(u, e), null), e, store.layers)
+        } catch (t: OutOfMemoryError) {
+            null
+        }
+    }
+
+    /** Muestra la foto sin capas ni ajustes mientras se mantiene presionada. */
+    fun compare(on: Boolean) {
+        if (comparing == on) return
+        comparing = on
+        if (edit.layers.isEmpty() && trial == null) return
+        val b = (if (on) photo else shown) ?: return
+        view?.withRenderer { it.setPhoto(b, null) }
+    }
+
+    /** Mapas de la escena actual; los calcula si hace falta. */
+    suspend fun sceneMaps(): AiMaps? {
+        detect()
+        detectJob?.join()
+        // Si estaba en marcha un análisis anterior a la última capa, se repite.
+        detect()
+        detectJob?.join()
+        return maps
     }
 
     // --- IA en el teléfono ---
 
     fun detect(auto: Boolean = false) {
-        if (maps != null || detectJob?.isActive == true) return
+        val u = uri ?: return
+        val key = store.mapsKey(u, edit)
+        if (maps != null && mapsFor == key || detectJob?.isActive == true) return
         if (auto && celaje.scene.risky) {
             message = "El análisis de la escena falló la última vez. Entra a Fondo para reintentarlo."
             return
         }
         val b = photo ?: return
-        val source = store.source(uri ?: return, edit)
         detecting = true
         detectJob = viewModelScope.launch {
             try {
-                val m = withContext(Dispatchers.Default) { celaje.scene.analyze(b).also { store.saveMaps(source, it) } }
+                val m = withComposed { seen ->
+                    withContext(Dispatchers.Default) { celaje.scene.analyze(seen).also { store.saveMaps(key, it) } }
+                } ?: return@launch
                 if (photo !== b) return@launch
                 maps = m
+                mapsFor = key
                 hasAi = true
                 view?.withRenderer { it.setAi(m) }
             } catch (t: Throwable) {
@@ -690,7 +821,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         progress = -1f
         viewModelScope.launch {
             try {
-                work(OpenRouter(key))
+                work(celaje.openRouter(key))
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -709,46 +840,6 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         val e = withContext(Dispatchers.IO) { api.suggest(celaje.settings.textModel, wish, base, edit) }
         apply(e)
         message = "Listo. Puedes afinar cada control."
-    }
-
-    fun aiEdit(prompt: String) = online("Creando la nueva versión…") { api ->
-        val u = uri ?: return@online
-        val from = edit
-        val strokes = aiStrokes
-        val path = withContext(Dispatchers.IO) {
-            val full = Photos.decode(getApplication(), store.source(u, from), null)
-            val healed = Healer.apply(full, from.heals)
-            val model = celaje.settings.imageModel
-            val out = if (strokes.isEmpty()) {
-                RegionEdit.whole(healed) {
-                    api.editImage(
-                        model,
-                        "Edit this photo as requested, keeping the same framing, perspective and everything not mentioned " +
-                            "unchanged. The result must look like a real photograph. Request: $prompt",
-                        it,
-                    )
-                }
-            } else {
-                RegionEdit.region(healed, strokes) { photo, marked ->
-                    api.editImage(
-                        model,
-                        "The first image is the photo to edit. The second image is the same photo with the target area painted red, " +
-                            "for reference only. Return the first image with this change applied only inside the red area, matching " +
-                            "lighting, texture, grain and perspective, with no trace of red: " +
-                            prompt.ifBlank { "remove what is there and fill in the natural background" },
-                        photo, marked,
-                    )
-                }
-            }
-            store.saveBase(out)
-        }
-        aiStrokes = emptyList()
-        undo.addLast(from)
-        redo.clear()
-        syncHistory()
-        rebase(edit.copy(baseFile = path, heals = emptyList()))
-        save()
-        message = "Nueva versión lista. Puedes deshacerla cuando quieras."
     }
 
     // --- Exportar ---
@@ -792,8 +883,12 @@ object Export {
         val c = app as CelajeApp
         val source = c.store.source(uri, e)
         val full = Photos.decode(app, source, null)
-        val maps = if (e.needsAi) c.store.loadMaps(source) ?: c.scene.analyze(full).also { c.store.saveMaps(source, it) } else null
-        val out = c.diary.time("Exportar") { Exporter.render(app.assets, full, e, maps, o.maxSide, disposable = true, progress = progress) }
+        val flat = Layers.apply(full, e, c.store.layers)
+        if (flat !== full) full.recycle()
+        val key = c.store.mapsKey(uri, e)
+        val maps = if (e.needsAi) c.store.loadMaps(key) ?: c.scene.analyze(flat).also { c.store.saveMaps(key, it) } else null
+        val rest = e.copy(heals = emptyList(), layers = emptyList())
+        val out = c.diary.time("Exportar") { Exporter.render(app.assets, flat, rest, maps, o.maxSide, disposable = true, progress = progress) }
         Photos.save(app, out, uri, o).also { out.recycle() }
     }
 }

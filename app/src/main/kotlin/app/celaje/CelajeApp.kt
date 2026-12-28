@@ -1,6 +1,8 @@
 package app.celaje
 
 import android.app.Application
+import app.celaje.ai.ModelCatalog
+import app.celaje.ai.OpenRouter
 import app.celaje.ai.SceneAnalyzer
 import app.celaje.data.Diary
 import app.celaje.data.Settings
@@ -13,6 +15,10 @@ class CelajeApp : Application() {
     val store by lazy { Store(this) }
     val settings by lazy { Settings(this) }
     val scene by lazy { SceneAnalyzer(this, diary) }
+    val models by lazy { ModelCatalog(this) }
+
+    /** Las pruebas lo cambian para no usar la red. */
+    var openRouter: (String) -> OpenRouter = ::OpenRouter
 
     /** Ajustes copiados, para pegarlos en otras fotos. */
     var clipboard: Edit? = null

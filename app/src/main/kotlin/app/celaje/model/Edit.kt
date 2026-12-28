@@ -58,7 +58,11 @@ enum class MaskKind(val label: String) {
 
 /** Trazo de pincel en coordenadas de la foto original; el radio es fracción del lado largo. */
 @Serializable
-data class Stroke(val pts: List<Pt>, val radius: Float, val hardness: Float, val erase: Boolean = false)
+data class Stroke(
+    val pts: List<Pt>, val radius: Float, val hardness: Float, val erase: Boolean = false,
+    /** Verdadero si el trazo rodea un área; se rellena por dentro. Solo lo usan las zonas de la IA. */
+    val fill: Boolean = false,
+)
 
 @Serializable
 data class Mask(
@@ -78,6 +82,27 @@ data class Mask(
 @Serializable
 data class Heal(val x: Float, val y: Float, val sx: Float, val sy: Float, val radius: Float, val clone: Boolean = false)
 
+/** Imagen generada que se coloca sobre una parte de la foto. Coordenadas de 0 a 1 en la foto original. */
+@Serializable
+data class Layer(
+    val id: Long,
+    val name: String,
+    val model: String,
+    /** Nombres de archivo en la carpeta de capas: la imagen y su máscara. */
+    val image: String,
+    val mask: String,
+    val l: Float,
+    val t: Float,
+    val r: Float,
+    val b: Float,
+    val opacity: Float = 1f,
+    val visible: Boolean = true,
+    /** Retoques del borde: suman o quitan partes de la máscara. */
+    val strokes: List<Stroke> = emptyList(),
+    /** Cuántos parches había al crearla: esos van debajo y los siguientes, encima. */
+    val heals: Int = 0,
+)
+
 /** Todo lo que se le hizo a una foto. Es inmutable: deshacer consiste en volver a un valor anterior. */
 @Serializable
 data class Edit(
@@ -86,6 +111,7 @@ data class Edit(
     val crop: Crop = Crop(),
     val masks: List<Mask> = emptyList(),
     val heals: List<Heal> = emptyList(),
+    val layers: List<Layer> = emptyList(),
     /** Archivo que reemplaza a la foto original, generado por una edición con IA. */
     val baseFile: String? = null,
     val preset: String? = null,

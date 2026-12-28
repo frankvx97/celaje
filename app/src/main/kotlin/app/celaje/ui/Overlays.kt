@@ -42,8 +42,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.text.style.TextAlign
@@ -107,7 +112,6 @@ fun BoxScope.Working(label: String?, progress: Float) {
  */
 @Composable
 fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
-    val painting = m.tool == Tool.Masks && m.brushing && m.mask != null || m.tool == Tool.Ai && m.brushing
     val picking = m.picking
     var cursor by remember { mutableStateOf<Offset?>(null) }
     val doTap by rememberUpdatedState { at: Offset ->
@@ -118,11 +122,13 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
         }
     }
     Box(
-        modifier.pointerInput(painting, picking, m.tool) {
+        modifier.pointerInput(picking, m.tool) {
             var lastTap = 0L
             var lastAt = Offset.Zero
             awaitEachGesture {
                 val down = awaitFirstDown()
+                val pen = down.type == PointerType.Stylus || down.type == PointerType.Eraser
+                val painting = m.paints(pen, down.type == PointerType.Eraser || currentEvent.buttons.isSecondaryPressed)
                 var mode = 0 // 0 sin decidir, 1 un dedo, 2 dos dedos, 3 comparando
                 var grab: Grab? = null
                 var moved = Offset.Zero
@@ -133,7 +139,7 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
                     if (ev == null) {
                         // Mantener presionado muestra la foto original.
                         mode = 3
-                        m.comparing = true
+                        m.compare(true)
                         continue
                     }
                     val pressed = ev.changes.count { it.pressed }
@@ -189,7 +195,7 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
                             }
                         } else if (mode == 1) {
                             if (painting) m.strokeEnd() else if (grab != null) m.commit()
-                        } else if (mode == 3) m.comparing = false
+                        } else if (mode == 3) m.compare(false)
                         cursor = null
                         break
                     }
@@ -201,19 +207,42 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
             if (m.canvas == Size.Zero || !m.ready || m.comparing) return@Canvas
             if (m.tool == Tool.Masks && !m.brushing) maskGuides(m)
             if (m.tool == Tool.Heal) healGuides(m)
-            if (m.tool == Tool.Ai) for (s in m.aiStrokes) {
-                val p = Path()
-                s.pts.forEachIndexed { i, q -> m.toScreen(q).let { if (i == 0) p.moveTo(it.x, it.y) else p.lineTo(it.x, it.y) } }
-                if (s.pts.size == 1) drawCircle(Ink.accent.copy(alpha = 0.45f), m.screenRadius(s.radius), m.toScreen(s.pts[0]))
-                else drawPath(p, Ink.accent.copy(alpha = 0.45f), style = Stroke(m.screenRadius(s.radius) * 2, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-            }
-            cursor?.let {
+            if (m.tool == Tool.Ai) zoneOverlay(m)
+            cursor?.takeUnless { m.tool == Tool.Ai && m.studio.lasso }?.let {
                 val r = m.screenRadius(m.brushRadius())
                 drawCircle(Color.Black.copy(alpha = 0.5f), r, it, style = Stroke(3.dp.toPx()))
                 drawCircle(Color.White, r, it, style = Stroke(1.5.dp.toPx()))
             }
         }
     }
+}
+
+/** Zona elegida para la IA y el trazo que se está dibujando. */
+private fun DrawScope.zoneOverlay(m: EditorModel) {
+    val s = m.studio
+    s.overlay?.let { b ->
+        val corners = listOf(Pt(0f, 0f), Pt(1f, 0f), Pt(1f, 1f), Pt(0f, 1f)).map(m::toScreen)
+        val w = b.width.toFloat()
+        val h = b.height.toFloat()
+        val matrix = android.graphics.Matrix().apply {
+            setPolyToPoly(floatArrayOf(0f, 0f, w, 0f, w, h, 0f, h), 0, corners.flatMap { listOf(it.x, it.y) }.toFloatArray(), 0, 4)
+        }
+        val r = m.imageRect()
+        clipRect(r.left, r.top, r.right, r.bottom) { drawContext.canvas.nativeCanvas.drawBitmap(b, matrix, ZONE_PAINT) }
+    }
+    val live = s.live ?: return
+    val p = Path()
+    live.pts.forEachIndexed { i, q -> m.toScreen(q).let { if (i == 0) p.moveTo(it.x, it.y) else p.lineTo(it.x, it.y) } }
+    val c = if (live.erase) Color.White else Ink.accent
+    if (live.fill) {
+        drawPath(p, c.copy(alpha = 0.25f))
+        guide(p)
+    } else if (live.pts.size == 1) drawCircle(c.copy(alpha = 0.45f), m.screenRadius(live.radius), m.toScreen(live.pts[0]))
+    else drawPath(p, c.copy(alpha = 0.45f), style = Stroke(m.screenRadius(live.radius) * 2, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+private val ZONE_PAINT = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
+    colorFilter = android.graphics.PorterDuffColorFilter(0x73FF8A65, android.graphics.PorterDuff.Mode.SRC_IN)
 }
 
 /** Algo que se puede arrastrar sobre la foto: un punto de una máscara o un parche. */

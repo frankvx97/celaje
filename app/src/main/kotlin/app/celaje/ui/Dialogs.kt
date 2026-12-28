@@ -145,9 +145,8 @@ fun SettingsScreen(onBack: () -> Unit) {
     var key by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
-    var image by remember { mutableStateOf(settings.imageModel) }
     var text by remember { mutableStateOf(settings.textModel) }
-    var choosing by remember { mutableStateOf<Boolean?>(null) } // verdadero: imagen; falso: texto
+    var choosing by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(Ink.back).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -188,8 +187,11 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
             status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.accent) }
             Text("La clave se guarda cifrada en este teléfono.", style = MaterialTheme.typography.bodySmall, color = Ink.faint)
-            ModelRow("Modelo para cambiar la foto", image, saved != null) { choosing = true }
-            ModelRow("Modelo para ajustar el estilo", text, saved != null) { choosing = false }
+            ModelRow("Modelo que interpreta tus pedidos", text, saved != null) { choosing = true }
+            Text(
+                "Ajusta el estilo y ubica en la foto lo que describes. El modelo que genera la imagen se elige en cada edición, dentro de IA.",
+                style = MaterialTheme.typography.bodySmall, color = Ink.faint,
+            )
             Spacer(Modifier.height(10.dp))
             DiagnosticsSection()
             Spacer(Modifier.height(10.dp))
@@ -201,11 +203,10 @@ fun SettingsScreen(onBack: () -> Unit) {
             )
         }
     }
-    choosing?.let { forImage ->
-        ModelSheet(saved.orEmpty(), forImage, if (forImage) image else text, { choosing = null }) {
-            if (forImage) { settings.imageModel = it; image = it } else { settings.textModel = it; text = it }
-            choosing = null
-        }
+    if (choosing) ModelSheet(saved.orEmpty(), text, { choosing = false }) {
+        settings.textModel = it
+        text = it
+        choosing = false
     }
 }
 
@@ -219,17 +220,17 @@ private fun ModelRow(label: String, value: String, enabled: Boolean, onClick: ()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ModelSheet(key: String, forImage: Boolean, current: String, onClose: () -> Unit, onPick: (String) -> Unit) {
+private fun ModelSheet(key: String, current: String, onClose: () -> Unit, onPick: (String) -> Unit) {
     var list by remember { mutableStateOf<List<ModelInfo>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
-        runCatching { withContext(Dispatchers.IO) { OpenRouter(key).run { if (forImage) imageModels() else visionModels() } } }
+        runCatching { withContext(Dispatchers.IO) { OpenRouter(key).visionModels() } }
             .onSuccess { list = it }.onFailure { error = it.message }
     }
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(true), containerColor = Ink.panel) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).imePadding()) {
-            Text(if (forImage) "Modelos que editan fotos" else "Modelos que ven fotos", style = MaterialTheme.typography.titleLarge)
+            Text("Modelos que ven fotos", style = MaterialTheme.typography.titleLarge)
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), label = { Text("Buscar") }, singleLine = true)
             val l = list
             when {

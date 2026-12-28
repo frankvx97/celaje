@@ -16,8 +16,8 @@ android {
         applicationId = "app.celaje"
         minSdk = 29
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -60,6 +60,14 @@ android {
         buildConfig = true
     }
     androidResources { noCompress += "onnx" }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.maxHeapSize = "3g"
+            // La prueba con modelos reales solo corre si se pide; ver LiveTest.
+            it.outputs.upToDateWhen { System.getenv("CELAJE_LIVE") == null }
+        }
+    }
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
@@ -78,6 +86,7 @@ dependencies {
     implementation(libs.onnxruntime)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.test.runner)
     androidTestImplementation(libs.test.core)

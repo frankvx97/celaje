@@ -21,6 +21,9 @@ object Healer {
         return out
     }
 
+    /** Aplica los parches sobre la misma imagen, que debe ser modificable. */
+    fun applyInPlace(photo: Bitmap, heals: List<Heal>) = heals.forEach { patch(photo, it) }
+
     private fun patch(bmp: Bitmap, h: Heal) {
         val w = bmp.width
         val ht = bmp.height
