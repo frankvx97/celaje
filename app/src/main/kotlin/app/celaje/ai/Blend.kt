@@ -28,7 +28,16 @@ object Blend {
     fun align(photo: Pixels, result: Pixels, zone: Plane): Shift {
         val a = photo.luma()
         val b = result.luma()
-        val usable = BooleanArray(zone.d.size) { zone.d[it] < 0.02f }
+        // Un cambio grande de color que sobrevive al desenfoque es parte del pedido (un cielo nuevo), no un movimiento.
+        val side = max(a.w, a.h)
+        val changed = Plane(a.w, a.h)
+        for (c in 0..2) {
+            val p = Filters.box(photo.plane(16 - 8 * c), side / 40)
+            val r = Filters.box(result.plane(16 - 8 * c), side / 40)
+            for (i in changed.d.indices) if (abs(p.d[i] - r.d[i]) > 34f) changed.d[i] = 1f
+        }
+        val apart = Filters.extreme(changed, side / 40, true)
+        val usable = BooleanArray(zone.d.size) { zone.d[it] < 0.02f && apart.d[it] < 0.5f }
         if (usable.count { it } < zone.d.size / 10) return Shift()
 
         fun cost(s: Shift, skip: Int): Float {
@@ -113,10 +122,12 @@ object Blend {
     }
 
     /**
-     * Ciñe una zona aproximada a lo que de verdad cambió. Si no se distingue ningún cambio,
-     * devuelve la zona tal cual.
+     * Máscara de lo que el modelo cambió a partir de una guía aproximada. Toma los cambios que tocan
+     * la guía y los sigue hasta donde lleguen, para que el borde caiga donde la foto y el resultado
+     * ya coinciden. [reach] dice hasta dónde se permite (1) o no (0) salirse. Si no se distingue
+     * ningún cambio, devuelve la guía tal cual.
      */
-    fun tighten(photo: Pixels, result: Pixels, field: Array<Plane>, zone: Plane): Plane {
+    fun follow(photo: Pixels, result: Pixels, field: Array<Plane>, guide: Plane, reach: Plane): Plane {
         val w = photo.w
         val h = photo.h
         val side = max(w, h)
@@ -127,11 +138,40 @@ object Blend {
             for (i in d.d.indices) d.d[i] = max(d.d[i], abs(r.d[i] + field[c].d[i] - p.d[i]))
         }
         d = Filters.box(d, max(side / 256, 1))
-        val changed = Plane(w, h, FloatArray(w * h) { if (zone.d[it] > 0.02f) Filters.smoothstep(9f, 26f, d.d[it]) else 0f })
-        if (changed.d.count { it > 0.5f } < max(w * h / 1500, 12)) return zone
+        // Cerca de la guía basta un cambio leve; lejos tiene que ser claro, porque los modelos retocan todo un poco.
+        val near = Filters.gauss(Filters.extreme(guide, side / 20, true), side / 40f)
+        val changed = Plane(w, h, FloatArray(w * h) {
+            val far = 1f - near.d[it].coerceIn(0f, 1f)
+            Filters.smoothstep(9f + 11f * far, 26f + 14f * far, d.d[it]) * reach.d[it]
+        })
+        val linked = Filters.extreme(changed, max(side / 128, 1), true)
+        val kept = BooleanArray(w * h)
+        val queue = IntArray(w * h)
+        var tail = 0
+        for (i in kept.indices) if (guide.d[i] > 0.5f && linked.d[i] > 0.5f) {
+            kept[i] = true
+            queue[tail++] = i
+        }
+        var head = 0
+        while (head < tail) {
+            val i = queue[head++]
+            val x = i % w
+            fun visit(j: Int) {
+                if (!kept[j] && linked.d[j] > 0.4f) {
+                    kept[j] = true
+                    queue[tail++] = j
+                }
+            }
+            if (x > 0) visit(i - 1)
+            if (x < w - 1) visit(i + 1)
+            if (i >= w) visit(i - w)
+            if (i < w * (h - 1)) visit(i + w)
+        }
+        val part = Plane(w, h, FloatArray(w * h) { if (kept[it]) changed.d[it] else 0f })
+        if (part.d.count { it > 0.5f } < max(w * h / 1500, 12)) return guide.zip(reach) { g, r -> g * r }
         // Cierra huecos y deja un margen para incluir sombras y contornos.
-        val grown = Filters.extreme(Filters.extreme(changed, side / 28, true), side / 64, false)
+        val grown = Filters.extreme(Filters.extreme(part, side / 28, true), side / 64, false)
         val soft = Filters.gauss(grown, side / 110f)
-        return soft.zip(zone) { s, z -> (s * z).coerceIn(0f, 1f) }
+        return soft.zip(reach) { s, r -> (s * r).coerceIn(0f, 1f) }
     }
 }

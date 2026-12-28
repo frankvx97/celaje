@@ -157,6 +157,7 @@ private fun ZonePanel(m: EditorModel) {
             Chip("Sumar", !s.erasing) { s.erasing = false }
             Chip("Borrar", s.erasing) { s.erasing = true }
         }
+        Chip("Borde exacto", s.exact) { s.exact = !s.exact }
         if (s.strokes.isNotEmpty()) Chip("Deshacer trazo", false, icon = Icons.AutoMirrored.Rounded.Undo) { s.undoStroke() }
     }
     if (s.pen == Pen.Paint) BrushSize(m)
@@ -167,7 +168,8 @@ private fun ZonePanel(m: EditorModel) {
     Text(
         when {
             s.base == ZoneBase.All -> "Se regenera la foto completa y puede perder detalle fino. Para cuidarla, elige solo la zona que quieres cambiar."
-            s.pen != null -> "Pinta con el dedo y usa dos dedos para acercar y mover la foto. Si tu teléfono tiene lápiz, también funciona y su botón borra."
+            s.exact -> "El cambio no se sale de lo que pintaste. Desactiva «Borde exacto» si prefieres que la IA complete lo que marcaste."
+            s.pen != null -> "Pinta más o menos dónde: es una guía y la IA completa el resto. Pinta con el dedo y usa dos dedos para acercar y mover la foto. Si tu teléfono tiene lápiz, también funciona y su botón borra."
             else -> "Solo cambia la zona elegida y el resultado queda en una capa aparte. Se envía una copia de esa parte a OpenRouter; en modo automático, también una copia reducida de la foto."
         },
         style = MaterialTheme.typography.bodySmall, color = Ink.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
@@ -219,7 +221,7 @@ private fun LayerRow(m: EditorModel, l: Layer) {
     }
     if (open) {
         ParamSlider(OPACITY, l.opacity * 100f, { m.begin() }, { v -> m.updateLayer(l.id) { it.copy(opacity = v / 100f) } }, { m.commit() })
-        QuietButton("Retocar el borde", Modifier.padding(start = 16.dp, bottom = 8.dp), icon = Icons.Rounded.Brush) { m.studio.retouch(l.id) }
+        QuietButton("Refinar la máscara", Modifier.padding(start = 16.dp, bottom = 8.dp), icon = Icons.Rounded.Brush) { m.studio.retouch(l.id) }
     }
 }
 
@@ -230,8 +232,13 @@ private fun RetouchPanel(m: EditorModel) = Scroll {
         Chip("Listo", false, icon = Icons.Rounded.Check) { s.retouch(null) }
         Chip("Mostrar cambio", !s.erasing) { s.erasing = false }
         Chip("Volver a la original", s.erasing) { s.erasing = true }
+        Chip("Ver máscara", s.showMask, icon = Icons.Rounded.Visibility) { s.showMask = !s.showMask }
     }
     BrushSize(m)
+    val layer = m.edit.layers.find { it.id == s.retouching }
+    LaunchedEffect(layer, s.showMask) { s.refreshMask() }
+    Section("Empezar desde")
+    ChipRow { MaskStart.entries.forEach { f -> Chip(f.label, false) { layer?.let { s.startMask(it.id, f) } } } }
     Text(
         "Pinta sobre la foto para recuperar la original donde el cambio sobra, o para mostrar más del cambio donde falta.",
         style = MaterialTheme.typography.bodySmall, color = Ink.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
@@ -262,10 +269,13 @@ private fun ResultsPanel(m: EditorModel) {
         } else LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(s.candidates) { c -> CandidateCard(c, c === s.selected) { if (c.error != null) m.message = "${c.model.name}: ${c.error}" else s.select(c) } }
         }
-        Text(
-            if (total > 0) "Costo: ${cost(total)}. Mantén presionada la foto para ver la original." else "Puedes acercar la foto mientras esperas.",
-            style = MaterialTheme.typography.bodySmall, color = Ink.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
-        )
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (total > 0) "Costo: ${cost(total)}. Mantén presionada la foto para ver la original." else "Puedes acercar la foto mientras esperas.",
+                Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Ink.faint,
+            )
+            if (s.selected != null) QuietButton("Refinar", icon = Icons.Rounded.Brush) { s.refine() }
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             QuietButton(if (s.working) "Cancelar" else "Descartar", Modifier.weight(1f)) { s.discard() }
             PrimaryButton("Usar esta", Modifier.weight(1f), enabled = s.selected != null, icon = Icons.Rounded.Check) { s.accept() }

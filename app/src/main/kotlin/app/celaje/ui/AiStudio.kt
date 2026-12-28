@@ -38,6 +38,9 @@ enum class ZoneBase(val label: String) { Subject("Sujeto"), Background("Fondo"),
 
 enum class Pen { Paint, Lasso }
 
+/** De dónde parte la máscara de una capa, antes de retocarla con el pincel. */
+enum class MaskStart(val label: String) { Change("Lo que cambió"), All("Todo"), NoSubject("Sin el sujeto"), Sky("Solo el cielo") }
+
 /** Resultado de un modelo para el pedido en curso. */
 class Candidate(val model: Recommended) {
     var layer by mutableStateOf<Layer?>(null)
@@ -60,6 +63,10 @@ class AiStudio(private val m: EditorModel, private val app: CelajeApp, private v
     var pen by mutableStateOf<Pen?>(null)
         private set
     var erasing by mutableStateOf(false)
+    /** Verdadero si lo pintado es el borde del cambio y no solo una guía. */
+    var exact by mutableStateOf(false)
+    /** Muestra la máscara de la capa que se está retocando. */
+    var showMask by mutableStateOf(false)
     var live by mutableStateOf<Stroke?>(null)
     var overlay by mutableStateOf<Bitmap?>(null)
         private set
@@ -105,6 +112,7 @@ class AiStudio(private val m: EditorModel, private val app: CelajeApp, private v
         strokes = emptyList()
         pen = null
         erasing = false
+        exact = false
         refresh()
     }
 
@@ -205,36 +213,46 @@ class AiStudio(private val m: EditorModel, private val app: CelajeApp, private v
                 withContext(Dispatchers.IO) { runCatching { app.models.load(client) } }
                 var kind = base
                 var marks = strokes
-                var loose = false
+                var detail = ""
                 name = prompt.ifBlank { "Quitar" }
                 if (kind == null && marks.isEmpty()) {
                     status = "Buscando la zona…"
-                    val t = m.withComposed { shown ->
-                        val small = withContext(Dispatchers.Default) {
-                            val k = min(1f, 1280f / max(shown.width, shown.height))
-                            shown.downscale((shown.width * k).toInt(), (shown.height * k).toInt()).let { if (it === shown) it.copy(Bitmap.Config.ARGB_8888, false) else it }
-                        }
-                        withContext(Dispatchers.IO) { client.locate(app.settings.textModel, prompt, small) }
-                    } ?: return@launch
+                    val t = locate(client, prompt, null) ?: return@launch
+                    detail = t.instruction
                     if (t.label.isNotBlank()) name = t.label
-                    kind = when (t.kind) {
-                        Target.Kind.Area -> null
-                        Target.Kind.Subject -> ZoneBase.Subject
-                        Target.Kind.Background -> ZoneBase.Background
-                        Target.Kind.Sky -> ZoneBase.Sky
-                        Target.Kind.All -> ZoneBase.All
+                    kind = baseOf(t.kind)
+                    if (kind == null) marks = t.boxes.map { it.stroke() }
+                } else if (!exact && kind != ZoneBase.All) {
+                    status = "Interpretando tu pedido…"
+                    // Es una ayuda: si falla, se sigue con lo que se marcó.
+                    val t = try {
+                        locate(client, prompt, zone(kind, marks)) ?: return@launch
+                    } catch (e: AiException) {
+                        app.diary.note("Interpretar la zona: ${e.message}")
+                        null
                     }
-                    if (kind == null) {
-                        marks = t.boxes.map { it.stroke() }
-                        loose = true
+                    if (t != null) {
+                        detail = t.instruction
+                        if (t.label.isNotBlank()) name = t.label
+                        if (kind == null) {
+                            // Sin el mapa de esa parte, lo pintado alcanza como guía.
+                            kind = baseOf(t.kind).takeIf { it != ZoneBase.All && m.sceneMaps() != null }
+                            // Lo que se borró a mano sigue fuera: va después.
+                            marks = t.boxes.map { it.stroke() } + marks
+                        }
                     }
+                }
+                val reach = when {
+                    exact -> RegionEdit.Reach.Exact
+                    marks.isEmpty() && (kind == ZoneBase.Subject || kind == ZoneBase.Background) -> RegionEdit.Reach.Near
+                    else -> RegionEdit.Reach.Guide
                 }
                 val area = if (kind == ZoneBase.All) null else zone(kind, marks)
                 overlay = area
-                val frames = m.withComposed { frames(it, area, chosen) } ?: return@launch
+                val frames = m.withComposed { frames(it, area, chosen, reach) } ?: return@launch
                 candidates.addAll(chosen.map(::Candidate))
                 status = if (chosen.size == 1) "Creando con ${chosen[0].name}…" else "Creando con ${chosen.size} modelos…"
-                val runs = candidates.toList().zip(frames).map { (c, f) -> launch { run(client, c, f, area, loose, prompt) } }
+                val runs = candidates.toList().zip(frames).map { (c, f) -> launch { run(client, c, f, area, reach, prompt, detail) } }
                 runs.forEach { it.join() }
                 if (candidates.none { it.layer != null } && candidates.size == 1) {
                     m.message = candidates[0].error
@@ -257,22 +275,40 @@ class AiStudio(private val m: EditorModel, private val app: CelajeApp, private v
         }
     }
 
-    private suspend fun frames(shown: Bitmap, area: Bitmap?, chosen: List<Recommended>) = withContext(Dispatchers.Default) {
-        val need = area?.let { RegionEdit.context(it, shown.width, shown.height) }
+    private fun baseOf(k: Target.Kind) = when (k) {
+        Target.Kind.Area -> null
+        Target.Kind.Subject -> ZoneBase.Subject
+        Target.Kind.Background -> ZoneBase.Background
+        Target.Kind.Sky -> ZoneBase.Sky
+        Target.Kind.All -> ZoneBase.All
+    }
+
+    /** Pregunta a qué parte de la foto se refiere el pedido; [guide] es lo que se marcó a mano. */
+    private suspend fun locate(client: OpenRouter, prompt: String, guide: Bitmap?): Target? = m.withComposed { shown ->
+        val small = withContext(Dispatchers.Default) {
+            val k = min(1f, 1280f / max(shown.width, shown.height))
+            val b = shown.downscale((shown.width * k).toInt(), (shown.height * k).toInt()).let { if (it === shown) it.copy(Bitmap.Config.ARGB_8888, false) else it }
+            if (guide == null) b else RegionEdit.tint(b, guide)
+        }
+        withContext(Dispatchers.IO) { client.locate(app.settings.textModel, prompt, small, guide != null) }
+    }
+
+    private suspend fun frames(shown: Bitmap, area: Bitmap?, chosen: List<Recommended>, reach: RegionEdit.Reach) = withContext(Dispatchers.Default) {
+        val need = area?.let { RegionEdit.context(it, shown.width, shown.height, reach) }
         val side = need?.let { max(it.width(), it.height()) } ?: max(shown.width, shown.height)
         // La vista previa basta salvo que la zona sea pequeña y la foto tenga más detalle que ella.
         val reduced = max(shown.width, shown.height) >= Device.limits.previewSide
         val photo = (if (reduced && side < RegionEdit.SEND) m.composedFull() else null) ?: shown
-        chosen.map { RegionEdit.frame(photo, area, it) }
+        chosen.map { RegionEdit.frame(photo, area, it, reach) }
     }
 
-    private suspend fun run(client: OpenRouter, c: Candidate, f: RegionEdit.Frame, area: Bitmap?, loose: Boolean, prompt: String) {
+    private suspend fun run(client: OpenRouter, c: Candidate, f: RegionEdit.Frame, area: Bitmap?, reach: RegionEdit.Reach, prompt: String, detail: String) {
         try {
             val id = System.nanoTime()
             val layer = withContext(Dispatchers.IO) {
-                val g = client.editImage(c.model, RegionEdit.prompt(prompt, f), f)
+                val g = client.editImage(c.model, RegionEdit.prompt(prompt, f, reach, detail), f)
                 c.cost = g.cost
-                val p = RegionEdit.patch(area, loose, f, g.image)
+                val p = RegionEdit.patch(area, reach, f, g.image)
                 val (image, mask) = app.store.saveLayer(id, p.image, p.mask)
                 c.preview = preview(f, p)
                 Layer(id, name.trim().replaceFirstChar(Char::uppercase).take(40), c.model.name, image, mask, p.window.left, p.window.top, p.window.right, p.window.bottom)
@@ -320,6 +356,13 @@ class AiStudio(private val m: EditorModel, private val app: CelajeApp, private v
         automaticZone()
     }
 
+    /** Usa el resultado y abre su máscara para retocarla. */
+    fun refine() {
+        val id = selected?.layer?.id ?: return
+        accept()
+        retouch(id)
+    }
+
     /** Vuelve al pedido, sin perder el texto ni la zona. */
     fun discard() {
         stop()
@@ -345,14 +388,49 @@ class AiStudio(private val m: EditorModel, private val app: CelajeApp, private v
     fun retouch(id: Long?) {
         retouching = id
         erasing = id != null
+        showMask = false
         live = null
+        if (id == null) refresh()
+    }
+
+    /** Cambia el punto de partida de la máscara. Los retoques con pincel empiezan de nuevo. */
+    fun startMask(id: Long, from: MaskStart) {
+        if (maskJob?.isActive == true) return
+        maskJob = scope.launch {
+            val l = m.edit.layers.find { it.id == id } ?: return@launch
+            val maps = if (from == MaskStart.NoSubject || from == MaskStart.Sky) m.sceneMaps() else null
+            if (maps == null && (from == MaskStart.NoSubject || from == MaskStart.Sky)) {
+                m.message = "No se pudo detectar esa parte. Pinta sobre la foto."
+                return@launch
+            }
+            val first = app.store.firstMask(l.image)
+            val mask = if (from == MaskStart.Change) first else withContext(Dispatchers.Default) {
+                val own = if (from == MaskStart.NoSubject) android.graphics.BitmapFactory.decodeFile(java.io.File(app.store.layers, first).path) else null
+                val map = when (from) { MaskStart.NoSubject -> maps!!.subject; MaskStart.Sky -> maps!!.sky; else -> null }
+                app.store.saveMask(l.image, RegionEdit.layerMask(RectF(l.l, l.t, l.r, l.b), own, map, from == MaskStart.NoSubject))
+            }
+            m.begin()
+            m.updateLayer(id) { it.copy(mask = mask, strokes = emptyList()) }
+            m.commit()
+        }
+    }
+    private var maskJob: Job? = null
+
+    /** Pone al día la máscara visible mientras se retoca una capa. */
+    suspend fun refreshMask() {
+        val l = m.edit.layers.find { it.id == retouching } ?: return
+        overlay = if (!showMask) null else withContext(Dispatchers.Default) {
+            val (sw, sh) = m.srcSize
+            val k = 1024f / max(sw, sh)
+            Layers.mask(l, app.store.layers, max((sw * k).roundToInt(), 1), max((sh * k).roundToInt(), 1))
+        }
     }
 
     /** Se cambió de herramienta: los resultados se conservan, pero la foto vuelve a su estado real. */
     fun leave() {
         live = null
         pen = null
-        retouching = null
+        if (retouching != null) retouch(null)
         m.tryLayer(null)
     }
 

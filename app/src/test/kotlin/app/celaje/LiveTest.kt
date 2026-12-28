@@ -37,7 +37,8 @@ import kotlin.math.min
  *     CELAJE_LIVE=foto.jpg CELAJE_WISH="quita el poste" CELAJE_MODELS=google/gemini-nano-banana-3 \
  *     CELAJE_OUT=/tmp/salida OPENROUTER_API_KEY=… ./gradlew testDebugUnitTest --tests '*LiveTest'
  *
- * CELAJE_BOX="x0,y0,x1,y1" (de 0 a 1) marca la zona a mano en vez de buscarla.
+ * CELAJE_BOX="x0,y0,x1,y1;…" (de 0 a 1) imita lo pintado a mano; con CELAJE_EXACT=1 es un borde exacto.
+ * Aquí no hay mapas de la escena: CELAJE_MAP es un PNG cuyo canal alfa hace de cielo, fondo o sujeto.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -58,32 +59,46 @@ class LiveTest {
         val models = (env("CELAJE_MODELS") ?: known.first().id).split(',').map { id ->
             (known.find { it.id == id } ?: Recommended(id, id)).apply { info = catalog.getValue(id) }
         }
-        val hand = env("CELAJE_BOX")?.split(',')?.map(String::toFloat)
-        val boxes = if (hand != null) listOf(Target.Box(hand[0], hand[1], hand[2], hand[3])) else {
+        val exact = env("CELAJE_EXACT") != null
+        fun zone(strokes: List<Stroke>, onto: Bitmap? = null): Bitmap {
+            val k = 1024f / max(photo.width, photo.height)
+            val z = Bitmap.createBitmap((photo.width * k).toInt(), (photo.height * k).toInt(), Bitmap.Config.ARGB_8888)
+            val c = Canvas(z)
+            if (onto != null) c.drawBitmap(onto, null, RectF(0f, 0f, z.width.toFloat(), z.height.toFloat()), null)
+            Layers.paint(c, strokes, RectF(0f, 0f, 1f, 1f), z.width.toFloat(), z.height.toFloat(), photo.width / photo.height.toFloat())
+            return z
+        }
+        val hand = env("CELAJE_BOX")?.split(';').orEmpty().map { b ->
+            val v = b.split(',').map(String::toFloat)
+            Stroke(listOf(Pt(v[0], v[1]), Pt(v[2], v[1]), Pt(v[2], v[3]), Pt(v[0], v[3])), 0.001f, 1f, fill = true)
+        }
+        var strokes = hand
+        var detail = ""
+        var map: Bitmap? = null
+        var all = false
+        if (!exact) {
             val k = min(1f, 1280f / max(photo.width, photo.height))
-            val t = api.locate(Settings.DEFAULT_TEXT_MODEL, wish, photo.downscale((photo.width * k).toInt(), (photo.height * k).toInt()))
+            val small = photo.downscale((photo.width * k).toInt(), (photo.height * k).toInt())
+            val t = api.locate(Settings.DEFAULT_TEXT_MODEL, wish, if (hand.isEmpty()) small else RegionEdit.tint(small, zone(hand)), hand.isNotEmpty())
             println("Zona: $t")
-            t.boxes
+            strokes = t.boxes.map { it.stroke() } + hand
+            detail = t.instruction
+            all = t.kind == Target.Kind.All && hand.isEmpty()
+            if (t.kind != Target.Kind.Area && t.kind != Target.Kind.All) map = env("CELAJE_MAP")?.let(BitmapFactory::decodeFile)
         }
-        val zone = if (boxes.isEmpty()) null else Bitmap.createBitmap(1024 * photo.width / max(photo.width, photo.height), 1024 * photo.height / max(photo.width, photo.height), Bitmap.Config.ARGB_8888).also { z ->
-            Layers.paint(
-                Canvas(z), boxes.map { b ->
-                    if (hand == null) b.stroke() else Stroke(listOf(Pt(b.l, b.t), Pt(b.r, b.t), Pt(b.r, b.b), Pt(b.l, b.b)), 0.001f, 1f, fill = true)
-                },
-                RectF(0f, 0f, 1f, 1f), z.width.toFloat(), z.height.toFloat(), photo.width / photo.height.toFloat(),
-            )
-        }
+        val zone = if (all) null else zone(strokes, map)
+        val reach = if (exact) RegionEdit.Reach.Exact else RegionEdit.Reach.Guide
         for (m in models) {
             val name = m.id.substringAfter('/')
             fun keep(n: String, b: Bitmap) = File(out, "$name-$n").outputStream().use { b.compress(if (n.endsWith("png")) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 95, it) }
             runCatching {
-                val f = RegionEdit.frame(photo, zone, m)
+                val f = RegionEdit.frame(photo, zone, m, reach)
                 keep("enviada.jpg", f.photo)
                 val t = System.currentTimeMillis()
-                val g = api.editImage(m, RegionEdit.prompt(wish, f), f)
+                val g = api.editImage(m, RegionEdit.prompt(wish, f, reach, detail), f)
                 println("$name: ${g.image.width}x${g.image.height}, ${g.cost} USD, ${(System.currentTimeMillis() - t) / 1000} s, ventana ${f.window}, ${f.ratio}")
                 keep("respuesta.jpg", g.image)
-                val p = RegionEdit.patch(zone, hand == null, f, g.image)
+                val p = RegionEdit.patch(zone, reach, f, g.image)
                 keep("capa.jpg", p.image)
                 keep("mascara.png", p.mask)
                 keep(

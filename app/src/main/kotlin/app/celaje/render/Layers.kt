@@ -77,6 +77,15 @@ object Layers {
         }
     }
 
+    /** Máscara de una capa, con sus retoques, colocada en una imagen de toda la foto de [w] x [h]. */
+    fun mask(l: Layer, dir: File, w: Int, h: Int): Bitmap? {
+        val raw = file(dir, l.mask) ?: return null
+        val b = if (l.strokes.isEmpty()) raw else retouch(raw, l, w.toFloat() / h)
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
+            Canvas(it).drawBitmap(b, null, RectF(l.l * w, l.t * h, l.r * w, l.b * h), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+    }
+
     private fun retouch(raw: Bitmap, l: Layer, aspect: Float): Bitmap {
         val k = max(1f, 1024f / max(raw.width, raw.height))
         val b = Bitmap.createScaledBitmap(raw, (raw.width * k).toInt(), (raw.height * k).toInt(), true).copy(Bitmap.Config.ARGB_8888, true)

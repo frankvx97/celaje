@@ -29,6 +29,8 @@ class BlendTest {
 
     private val zone = Plane(w, h, FloatArray(w * h) { if (it % w in 70..186 && it / w in 40..152) 1f else 0f })
 
+    private val all = Plane(w, h, FloatArray(w * h) { 1f })
+
     @Test
     fun recoversShiftAndScale() {
         val s = Blend.align(scene(), scene(0.012f, -0.008f, 1.015f, disc = true), zone)
@@ -52,7 +54,7 @@ class BlendTest {
     @Test
     fun looseZoneShrinksToTheChange() {
         val result = scene(tint = 10, disc = true)
-        val m = Blend.tighten(scene(), result, Blend.colorField(scene(), result, zone), zone)
+        val m = Blend.follow(scene(), result, Blend.colorField(scene(), result, zone), zone, all)
         assertTrue("centro ${m.d[h / 2 * w + w / 2]}", m.d[h / 2 * w + w / 2] > 0.95f)
         assertTrue("esquina ${m.d[45 * w + 75]}", m.d[45 * w + 75] < 0.05f)
         assertEquals(0f, m.d[5 * w + 5], 0f)
@@ -60,7 +62,7 @@ class BlendTest {
 
     @Test
     fun withoutChangesTheZoneIsKept() {
-        val m = Blend.tighten(scene(), scene(), Blend.colorField(scene(), scene(), zone), zone)
+        val m = Blend.follow(scene(), scene(), Blend.colorField(scene(), scene(), zone), zone, all)
         assertEquals(zone.d.sum(), m.d.sum(), 1f)
     }
 }

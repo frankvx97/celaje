@@ -137,7 +137,15 @@ class TourTest {
         shot("17d_comparar", 2000)
         ui.onAllNodesWithContentDescription("Resultado de GPT Image 2.6").onLast().performClick()
         shot("17e_elegido", 2500)
-        tap("Usar esta")
+        // El resultado se puede refinar: ver su máscara y cambiar de dónde parte.
+        tap("Refinar")
+        ui.waitUntilAtLeastOneExists(hasText("Empezar desde"), 10_000)
+        ui.onNodeWithText("Ver máscara").performScrollTo().performClick()
+        shot("17e2_mascara", 2500)
+        ui.onNodeWithText("Todo").performScrollTo().performClick()
+        shot("17e3_mascara_todo", 2500)
+        ui.onNodeWithText("Lo que cambió").performScrollTo().performClick()
+        ui.onNodeWithText("Listo").performScrollTo().performClick()
         ui.waitUntilAtLeastOneExists(hasText("Agregar un globo"), 10_000)
         shot("17f_capa", 2500)
         // El lápiz empieza a pintar sin elegir nada antes.

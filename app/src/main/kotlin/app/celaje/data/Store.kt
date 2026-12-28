@@ -67,9 +67,19 @@ class Store(private val context: Context) {
         return "$id.jpg" to "$id.png"
     }
 
+    /** Otra máscara para una capa ya guardada. Es un archivo nuevo, para poder deshacer el cambio. */
+    fun saveMask(image: String, mask: Bitmap): String {
+        val name = "${image.removeSuffix(".jpg")}-${System.nanoTime()}.png"
+        File(layers, name).outputStream().use { mask.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return name
+    }
+
+    /** La máscara con la que se creó una capa. */
+    fun firstMask(image: String) = image.removeSuffix(".jpg") + ".png"
+
     /** Borra las capas que ninguna edición usa. Solo es seguro sin una foto abierta, porque deshacer las necesita. */
     fun pruneLayers() {
-        val used = edited().flatMap { it.edit.layers }.flatMap { listOf(it.image, it.mask) }.toSet()
+        val used = edited().flatMap { it.edit.layers }.flatMap { listOf(it.image, it.mask, firstMask(it.image)) }.toSet()
         layers.listFiles().orEmpty().filter { it.name !in used }.forEach { it.delete() }
     }
 

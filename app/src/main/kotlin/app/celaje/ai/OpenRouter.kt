@@ -39,7 +39,11 @@ data class ModelInfo(
 class Generated(val image: Bitmap, val cost: Double?)
 
 /** Dónde hay que aplicar un pedido, según el modelo que lo interpretó. Coordenadas de 0 a 1. */
-data class Target(val kind: Kind, val boxes: List<Box>, val label: String) {
+data class Target(
+    val kind: Kind, val boxes: List<Box>, val label: String,
+    /** El pedido, aclarado para el modelo que edita: qué cambia, dónde está y qué debe conservarse. */
+    val instruction: String = "",
+) {
     enum class Kind { Area, Subject, Background, Sky, All }
     data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
         /** La caja como trazo cerrado, con un margen: el suavizado del borde debe quedar fuera del objeto. */
@@ -96,12 +100,15 @@ open class OpenRouter(private val key: String) {
         return Generated(image, ((answer["usage"] as? JsonObject)?.get("cost") as? JsonPrimitive)?.doubleOrNull)
     }
 
-    /** Encuentra la zona de la foto a la que se refiere un pedido. */
-    fun locate(model: String, wish: String, photo: Bitmap): Target {
+    /**
+     * Encuentra la zona de la foto a la que se refiere un pedido. Con [guided], [photo] trae en rojo
+     * lo que el usuario pintó a mano, como pista de dónde hacer el cambio.
+     */
+    fun locate(model: String, wish: String, photo: Bitmap, guided: Boolean = false): Target {
         val system = """
             You locate the region of a photo that an edit request affects, so that only that region is regenerated.
             Reply with a single JSON object and nothing else:
-            {"target": "area" | "subject" | "background" | "sky" | "all", "boxes": [[ymin, xmin, ymax, xmax], ...], "label": "..."}
+            {"target": "area" | "subject" | "background" | "sky" | "all", "boxes": [[ymin, xmin, ymax, xmax], ...], "label": "...", "instruction": "..."}
             - "subject": the edit changes the main subject as a whole. "background": everything behind the main subject. "sky": only the sky.
             - "all": the edit truly affects the entire photo (weather, time of day, overall style).
             - "area": anything else. Give one box per affected object, normalized to 0-1000, at most 12. Each box must contain
@@ -110,8 +117,17 @@ open class OpenRouter(private val key: String) {
               including tiny, distant, blurred or partly hidden ones. Use one box for instances that touch. When something is added, give the box it will occupy.
             Prefer the smallest target that satisfies the request. "boxes" is empty unless target is "area".
             "label" names the change in Spanish, in at most four words.
+            "instruction" restates the request in English for an image editor, in at most 60 words: what to change, where it is in
+            the photo (in words, never coordinates), and which neighbouring elements must stay as they are. Do not add changes
+            that were not requested. When a sky or background is burnt out, only the white, featureless parts are missing: mountains,
+            trees, buildings and hair that are still visible stay in place.
+        """.trimIndent() + if (!guided) "" else "\n" + """
+            The user painted a rough hint over the photo, shown as a red tint. It was drawn by finger on a small screen: it tells you
+            what they mean, not the exact border. Work out which object or area they are pointing at, and return the boxes (or the
+            target) that cover it completely, even where the paint falls short. Leave out other things the paint covers by accident.
+            Never mention the red tint in "instruction".
         """.trimIndent()
-        return parseTarget(chat(model, system, "Edit request: $wish", photo, 0.0))
+        return parseTarget(chat(model, system, "Edit request: " + wish.ifBlank { "remove what is marked and fill in the natural background" }, photo, 0.0))
     }
 
     /** Pide ajustes de revelado para lograr el estilo descrito. No modifica píxeles. */
@@ -272,7 +288,7 @@ open class OpenRouter(private val key: String) {
                 if (v == null || v.size != 4 || v[2] - v[0] < 0.004f || v[3] - v[1] < 0.004f) null else Target.Box(v[1], v[0], v[3], v[2])
             }
             if (kind == Target.Kind.Area && boxes.isEmpty()) throw AiException("No encontré esa zona en la foto. Píntala sobre la foto.")
-            return Target(kind, boxes, o["label"].text().orEmpty().take(40))
+            return Target(kind, boxes, o["label"].text().orEmpty().take(40), o["instruction"].text().orEmpty().trim().take(600))
         }
 
         fun ratio(s: String): Float? {

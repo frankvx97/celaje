@@ -80,7 +80,7 @@ class RegionEditTest {
         val f = RegionEdit.frame(photo, z, Recommended("a", "A"))
         assertEquals(f.photo.width, f.marked!!.width)
         assertTrue(Color.red(f.marked!!.getPixel(f.photo.width / 2, f.photo.height / 2)) > 240)
-        val p = RegionEdit.patch(z, true, f, fakeModel(f.photo))
+        val p = RegionEdit.patch(z, RegionEdit.Reach.Guide, f, fakeModel(f.photo))
         val out = Layers.apply(photo, Edit(layers = listOf(layer(p))), tmp.root)
         assertTrue(Color.red(out.getPixel(w / 2, h / 2)) > 200 && Color.green(out.getPixel(w / 2, h / 2)) < 60)
         for (y in 0 until h step 17) for (x in 0 until w step 17) {
@@ -100,8 +100,26 @@ class RegionEditTest {
         val z = zone(Target.Box(540f / w, 360f / h, 660f / w, 600f / h).stroke())
         val f = RegionEdit.frame(post, z, Recommended("a", "A"))
         val clean = Bitmap.createBitmap(f.photo.width, f.photo.height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(28, 28, 34)) }
-        val out = Layers.apply(post, Edit(layers = listOf(layer(RegionEdit.patch(z, true, f, clean)))), tmp.root)
+        val out = Layers.apply(post, Edit(layers = listOf(layer(RegionEdit.patch(z, RegionEdit.Reach.Guide, f, clean)))), tmp.root)
         for (y in 340..620) for (x in 520..680) assertTrue("en $x, $y: ${off(out, dark, x, y)}", off(out, dark, x, y) <= 4)
+    }
+
+    /** Se pinta apenas una parte del cielo: el cambio debe llegar completo hasta el cerro, sin cortes ni tocarlo. */
+    @Test
+    fun paintIsOnlyAGuide() {
+        val edge = { x: Int -> 420 + (60 * sin(x * 0.01f)).toInt() }
+        fun view(sky: Int) = Bitmap.createBitmap(IntArray(w * h) { if (it / w < edge(it % w)) sky else photo.getPixel(it % w, it / w) }, w, h, Bitmap.Config.ARGB_8888)
+        val burnt = view(Color.rgb(250, 250, 250))
+        val blue = view(Color.rgb(90, 140, 220))
+        val z = zone(Stroke(listOf(Pt(0.2f, 0.2f), Pt(0.8f, 0.2f)), 0.08f, 0.8f))
+        val f = RegionEdit.frame(burnt, z, Recommended("a", "A"), RegionEdit.Reach.Guide)
+        val answer = Bitmap.createBitmap(blue, f.window.left, f.window.top, f.window.width(), f.window.height())
+        val out = Layers.apply(burnt, Edit(layers = listOf(layer(RegionEdit.patch(z, RegionEdit.Reach.Guide, f, answer)))), tmp.root)
+        val margin = 70
+        for (y in 0 until h step 7) for (x in f.window.left + margin until f.window.right - margin step 7) {
+            if (y >= f.window.bottom - margin || abs(y - edge(x)) < 4) continue
+            assertTrue("en $x, $y: ${off(out, blue, x, y)}", off(out, blue, x, y) <= 8)
+        }
     }
 
     @Test
@@ -128,7 +146,7 @@ class RegionEditTest {
         val f = RegionEdit.frame(pano, null, Recommended("a", "A").apply { info = ModelInfo(id, name, ratios = listOf("1:1", "16:9")) })
         assertEquals("16:9", f.ratio)
         assertEquals(16f / 9, f.photo.width / f.photo.height.toFloat(), 0.01f)
-        val p = RegionEdit.patch(null, false, f, f.photo)
+        val p = RegionEdit.patch(null, RegionEdit.Reach.Exact, f, f.photo)
         assertEquals(3f, p.image.width / p.image.height.toFloat(), 0.02f)
         assertEquals(RectF(0f, 0f, 1f, 1f), p.window)
     }
@@ -137,7 +155,7 @@ class RegionEditTest {
     fun retouchOpacityAndOrder() {
         val z = zone(box)
         val f = RegionEdit.frame(photo, z, Recommended("a", "A"))
-        val l = layer(RegionEdit.patch(z, false, f, fakeModel(f.photo)))
+        val l = layer(RegionEdit.patch(z, RegionEdit.Reach.Exact, f, fakeModel(f.photo)))
         fun center(e: Edit) = Color.red(Layers.apply(photo, e, tmp.root).getPixel(w / 2, h / 2)) - Color.green(Layers.apply(photo, e, tmp.root).getPixel(w / 2, h / 2))
         val full = center(Edit(layers = listOf(l)))
         assertTrue(full > 180)
