@@ -110,12 +110,18 @@ fun AiPanel(m: EditorModel, onSettings: () -> Unit) {
         }
         s.retouching != null -> RetouchPanel(m)
         s.candidates.isNotEmpty() || s.working -> ResultsPanel(m)
-        else -> Scroll {
-            ChipRow {
-                Chip("Cambiar una zona", !style) { style = false }
-                Chip("Ajustar estilo", style) { style = true; s.automaticZone() }
+        else -> Column {
+            Box(Modifier.weight(1f)) {
+                Scroll {
+                    ChipRow {
+                        Chip("Cambiar una zona", !style) { style = false }
+                        Chip("Ajustar estilo", style) { style = true; s.automaticZone() }
+                    }
+                    if (style) StylePanel(m) else ZonePanel(m)
+                }
             }
-            if (style) StylePanel(m) else ZonePanel(m)
+            // Siempre a la vista, aunque la pintura o las capas ocupen el resto del panel.
+            if (!style) CreateRow(m)
         }
     }
 }
@@ -139,7 +145,6 @@ private fun Prompt(text: String, hint: String, onChange: (String) -> Unit) = Bas
 private fun ZonePanel(m: EditorModel) {
     val s = m.studio
     val focus = LocalFocusManager.current
-    var choosing by remember { mutableStateOf(false) }
     Prompt(s.wish, if (s.automatic) "Escribe qué cambiar y dónde: «quita el poste de la derecha»" else "Escribe qué cambiar en la zona marcada") { s.wish = it }
     ChipRow {
         Chip("Automática", s.automatic, icon = Icons.Rounded.AutoAwesome) { s.automaticZone() }
@@ -155,6 +160,26 @@ private fun ZonePanel(m: EditorModel) {
         if (s.strokes.isNotEmpty()) Chip("Deshacer trazo", false, icon = Icons.AutoMirrored.Rounded.Undo) { s.undoStroke() }
     }
     if (s.pen == Pen.Paint) BrushSize(m)
+    if (m.edit.layers.isNotEmpty()) {
+        Section("Capas")
+        m.edit.layers.asReversed().forEach { LayerRow(m, it) }
+    } else if (s.wish.isEmpty() && s.automatic) ChipRow { IDEAS.forEach { t -> Chip(t, false) { s.wish = t } } }
+    Text(
+        when {
+            s.base == ZoneBase.All -> "Se regenera la foto completa y puede perder detalle fino. Para cuidarla, elige solo la zona que quieres cambiar."
+            s.pen != null -> "Pinta con el dedo y usa dos dedos para acercar y mover la foto. Si tu teléfono tiene lápiz, también funciona y su botón borra."
+            else -> "Solo cambia la zona elegida y el resultado queda en una capa aparte. Se envía una copia de esa parte a OpenRouter; en modo automático, también una copia reducida de la foto."
+        },
+        style = MaterialTheme.typography.bodySmall, color = Ink.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+    )
+}
+
+/** Modelos con los que se creará el cambio y el botón para hacerlo. */
+@Composable
+private fun CreateRow(m: EditorModel) {
+    val s = m.studio
+    val focus = LocalFocusManager.current
+    var choosing by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             Modifier.weight(1f).clip(CircleShape).border(1.dp, Ink.line, CircleShape).clickable { focus.clearFocus(); choosing = true }
@@ -169,18 +194,6 @@ private fun ZonePanel(m: EditorModel) {
         }
         PrimaryButton("Crear", enabled = s.canCreate, icon = Icons.Rounded.AutoAwesome) { focus.clearFocus(); s.create() }
     }
-    if (m.edit.layers.isNotEmpty()) {
-        Section("Capas")
-        m.edit.layers.asReversed().forEach { LayerRow(m, it) }
-    } else if (s.wish.isEmpty() && s.automatic) ChipRow { IDEAS.forEach { t -> Chip(t, false) { s.wish = t } } }
-    Text(
-        when {
-            s.base == ZoneBase.All -> "Se regenera la foto completa y puede perder detalle fino. Para cuidarla, elige solo la zona que quieres cambiar."
-            s.pen != null -> "Pinta con el dedo y usa dos dedos para acercar y mover la foto. Si tu teléfono tiene lápiz, también funciona y su botón borra."
-            else -> "Solo cambia la zona elegida y el resultado queda en una capa aparte. Se envía una copia de esa parte a OpenRouter; en modo automático, también una copia reducida de la foto."
-        },
-        style = MaterialTheme.typography.bodySmall, color = Ink.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-    )
     if (choosing) ModelPicker(s.models, { choosing = false }) { s.choose(it); choosing = false }
 }
 
