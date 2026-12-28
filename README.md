@@ -22,11 +22,15 @@
   - Escribe qué quieres seleccionar, como «la blusa» o «las plantas», y se crea la máscara.
   - Describe un estilo y se ajustan los controles por ti.
 
-Las ediciones nunca tocan la foto original y se pueden deshacer. La detección de sujeto, profundidad y cielo corre en el teléfono, sin conexión, igual que el trazado del contorno de lo que seleccionas con palabras. Solo se envía una copia reducida de la foto a internet cuando usas las funciones de OpenRouter.
+Las ediciones nunca tocan la foto original y se pueden deshacer. La detección de sujeto, profundidad y cielo corre en el teléfono, sin conexión, igual que el trazado del contorno de lo que seleccionas con palabras. Solo se envía una copia reducida de la foto a internet cuando usas las funciones de OpenRouter. Aparte de eso, la app solo consulta en GitHub si hay una versión nueva.
 
 ## Instalar
 
-Descarga el APK desde [Releases](../../releases) y ábrelo en tu teléfono. Requiere Android 10 o posterior y un procesador ARM de 64 bits. Funciona en cualquier marca; se recomienda gama media o alta con 6 GB de memoria o más. La resolución de trabajo se ajusta sola a cada teléfono.
+Desde el teléfono, [descarga la última versión](../../releases/latest/download/contraluz.apk) y ábrela. La primera vez, Android pide permiso para instalar apps desde el navegador. Todas las versiones están en [Releases](../../releases).
+
+Cuando hay una versión nueva, la app la muestra en la galería con sus novedades. En Ajustes puedes activar además una notificación.
+
+Requiere Android 10 o posterior y un procesador ARM de 64 bits. Funciona en cualquier marca; se recomienda gama media o alta con 6 GB de memoria o más. La resolución de trabajo se ajusta sola a cada teléfono.
 
 ## Compilar
 
@@ -39,6 +43,14 @@ python3 tools/prepare_models.py   # descarga los modelos de IA (una sola vez)
 ```
 
 Para firmar una versión final define `CONTRALUZ_KEYSTORE` y `CONTRALUZ_KEYSTORE_PASSWORD` y ejecuta `./gradlew assembleRelease`. El icono se genera con `python3 tools/make_icon.py`.
+
+## Publicar versiones
+
+Cada fusión a `main` que cambia la app publica una versión nueva en unos minutos: `.github/workflows/release.yml` corre las pruebas, firma el APK y crea el release con los títulos de las PR incluidas como novedades.
+
+- El número sube solo (0.5.0, 0.5.1, 0.5.2…). Para un cambio grande, sube `contraluz.version` en `gradle.properties` dentro de la PR.
+- Los cambios que solo tocan documentación no publican nada. Para omitir otra fusión, incluye `[skip ci]` en su mensaje.
+- Necesita los secretos `CONTRALUZ_KEYSTORE_BASE64` y `CONTRALUZ_KEYSTORE_PASSWORD`. Las PR de otras personas no tienen acceso a ellos.
 
 ## Cómo está hecho
 

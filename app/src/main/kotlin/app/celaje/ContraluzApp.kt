@@ -7,6 +7,7 @@ import app.celaje.ai.SceneAnalyzer
 import app.celaje.data.Diary
 import app.celaje.data.Settings
 import app.celaje.data.Store
+import app.celaje.data.Updates
 import app.celaje.model.Edit
 import app.celaje.render.Device
 
@@ -16,6 +17,7 @@ class ContraluzApp : Application() {
     val store by lazy { Store(this) }
     val settings by lazy { Settings(this) }
     val scene by lazy { SceneAnalyzer(this, diary) }
+    val updates by lazy { Updates(this) }
     val models by lazy { ModelCatalog(this) }
 
     /** Las pruebas lo cambian para no usar la red. */
@@ -28,5 +30,6 @@ class ContraluzApp : Application() {
         super.onCreate()
         Device.init(this)
         diary = Diary(this).also { it.install() }
+        updates.schedule()
     }
 }

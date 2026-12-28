@@ -206,6 +206,7 @@ fun LibraryScreen(model: LibraryModel, onOpen: (Uri) -> Unit, onSettings: () -> 
                     IconAction(Icons.Rounded.Settings, "Ajustes", onClick = onSettings)
                 }
             }
+            if (!selecting) UpdateBanner()
             if (allowed || model.edited.isNotEmpty()) {
                 ChipRow {
                     Chip("Todas", !model.onlyEdited && model.album == null) { model.onlyEdited = false; model.album = null }

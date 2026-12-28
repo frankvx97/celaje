@@ -193,6 +193,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall, color = Ink.faint,
             )
             Spacer(Modifier.height(10.dp))
+            UpdateSection()
+            Spacer(Modifier.height(10.dp))
             DiagnosticsSection()
             Spacer(Modifier.height(10.dp))
             Text("Acerca de", style = MaterialTheme.typography.titleMedium, color = Ink.text)

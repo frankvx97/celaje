@@ -8,6 +8,10 @@ plugins {
 val keystorePath = providers.environmentVariable("CONTRALUZ_KEYSTORE").orNull
 val keystorePassword = providers.environmentVariable("CONTRALUZ_KEYSTORE_PASSWORD").orNull
 
+// La versión vive en gradle.properties; el flujo de publicación la pasa con -Pcontraluz.version.
+val appVersion = providers.gradleProperty("contraluz.version").get()
+val (major, minor, patch) = appVersion.split(".").map(String::toInt)
+
 android {
     namespace = "app.celaje"
     compileSdk = 36
@@ -17,8 +21,8 @@ android {
         applicationId = "app.celaje"
         minSdk = 29
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.4.0"
+        versionCode = major * 1_000_000 + minor * 1_000 + patch
+        versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
