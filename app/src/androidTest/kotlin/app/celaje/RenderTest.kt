@@ -17,6 +17,7 @@ import app.celaje.model.Presets
 import app.celaje.model.Pt
 import app.celaje.model.Stroke
 import app.celaje.render.Exporter
+import app.celaje.ui.Export
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -100,7 +101,7 @@ class RenderTest {
         val p = photo("landscape.jpg")
         for (q in Presets.builtIn) keep("preset_" + q.name.replace(' ', '_'), Exporter.render(app.assets, p, q.applyTo(Edit(), 1f), null, 420))
         val f = File(app.filesDir, "t.jpg").apply { outputStream().use { p.compress(Bitmap.CompressFormat.JPEG, 95, it) } }
-        val u = app.celaje.ui.Export.run(app, Uri.fromFile(f), Presets.builtIn[5].applyTo(Edit(), 1f), ExportOptions())
+        val u = Export.run(app, Uri.fromFile(f), Presets.builtIn[5].applyTo(Edit(), 1f), ExportOptions())
         val back = Photos.decode(app, u, null)
         assertEquals(p.width, back.width)
         app.contentResolver.delete(u, null, null)

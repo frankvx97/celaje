@@ -51,7 +51,7 @@ jobs:
           name: apk
           path: dist/*.apk
       - name: Publicar versión
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') && env.CELAJE_KEYSTORE != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
