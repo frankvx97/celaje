@@ -135,6 +135,25 @@ class RegionEditTest {
         assertTrue(Color.red(out.getPixel(100, 100)) - Color.green(out.getPixel(100, 100)) > 150)
     }
 
+    /** Los puntos de partida para refinar: todo el resultado, o sin la persona. */
+    @Test
+    fun aLayerMaskCanStartOver() {
+        val win = RectF(0.25f, 0f, 0.75f, 0.5f)
+        val keep = Plane(100, 75, FloatArray(7500) { if (it % 100 < 50) 1f else 0f })
+        fun shown(b: Bitmap): Bitmap {
+            File(tmp.root, "z${b.hashCode()}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            return Layers.mask(Layer(1, "a", "m", "", "z${b.hashCode()}.png", win.left, win.top, win.right, win.bottom), tmp.root, 400, 300)!!
+        }
+        val all = shown(RegionEdit.layerMask(win, null, null, false))
+        assertEquals(255, Color.alpha(all.getPixel(150, 60)))
+        assertEquals("el lado que toca el borde de la foto no se desvanece", 255, Color.alpha(all.getPixel(200, 1)))
+        assertTrue(Color.alpha(all.getPixel(200, 148)) < 60)
+        assertEquals(0, Color.alpha(all.getPixel(50, 60)))
+        val some = shown(RegionEdit.layerMask(win, null, keep, true))
+        assertEquals(0, Color.alpha(some.getPixel(150, 60)))
+        assertEquals(255, Color.alpha(some.getPixel(250, 60)))
+    }
+
     @Test
     fun strictModelsGetAMask() {
         val m = Recommended("a", "A", maskProvider = "x")
