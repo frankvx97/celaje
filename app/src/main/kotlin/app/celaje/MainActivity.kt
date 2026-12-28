@@ -10,7 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.IntentCompat
-import app.celaje.ui.CelajeRoot
+import app.celaje.ui.ContraluzRoot
 
 class MainActivity : ComponentActivity() {
     private val incoming = mutableStateOf<Uri?>(null)
@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         if (savedInstanceState == null) receive(intent)
-        setContent { CelajeRoot(incoming.value) { incoming.value = null } }
+        setContent { ContraluzRoot(incoming.value) { incoming.value = null } }
     }
 
     override fun onNewIntent(intent: Intent) {

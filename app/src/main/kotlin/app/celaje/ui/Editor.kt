@@ -166,7 +166,7 @@ private fun PhotoCanvas(m: EditorModel) {
     AndroidView(
         factory = { c ->
             PhotoView(c, { m.onContext() }, { h -> view?.post { m.histogram = h } }, { e ->
-                android.util.Log.e("Celaje", e)
+                android.util.Log.e("Contraluz", e)
                 view?.post { m.message = "Este teléfono no pudo dibujar la foto: ${e.take(120)}" }
             }).also {
                 view = it

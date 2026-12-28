@@ -216,7 +216,7 @@ open class OpenRouter(private val key: String) {
             c.connectTimeout = 20_000
             c.readTimeout = 300_000
             c.setRequestProperty("Authorization", "Bearer $key")
-            c.setRequestProperty("X-Title", "Celaje")
+            c.setRequestProperty("X-Title", "Contraluz")
             if (body != null) {
                 c.requestMethod = "POST"
                 c.doOutput = true

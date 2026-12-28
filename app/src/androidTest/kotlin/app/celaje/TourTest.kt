@@ -51,7 +51,7 @@ class TourTest {
     @get:Rule
     val ui = createEmptyComposeRule()
     private val inst = InstrumentationRegistry.getInstrumentation()
-    private val app = inst.targetContext.applicationContext as CelajeApp
+    private val app = inst.targetContext.applicationContext as ContraluzApp
     private val out = File(app.getExternalFilesDir(null), "shots").apply { mkdirs() }
 
     @Before
@@ -84,7 +84,7 @@ class TourTest {
             }
             Thread.sleep(2000)
         }
-        android.util.Log.w("CelajeTest", "Sin captura: $n")
+        android.util.Log.w("ContraluzTest", "Sin captura: $n")
     }
 
     private fun tap(text: String) = ui.onNodeWithText(text).performClick()
@@ -225,7 +225,7 @@ class TourTest {
         tool("Presets")
         shot("08_presets", 9000)
         tap("Atardecer")
-        tap("Celaje")
+        tap("Arrebol")
         shot("09_preset")
         tool("Fondo")
         ui.waitUntilDoesNotExist(hasText("Detectando sujeto y profundidad…"), 120_000)
@@ -254,7 +254,7 @@ class TourTest {
         tap("Exportar")
         shot("18_exportar")
         tap("Guardar")
-        ui.waitUntilAtLeastOneExists(hasText("Guardada en Imágenes/Celaje"), 180_000)
+        ui.waitUntilAtLeastOneExists(hasText("Guardada en Imágenes/Contraluz"), 180_000)
         shot("19_guardada", 100)
         ui.onNodeWithContentDescription("Volver").performClick()
         ui.waitUntilAtLeastOneExists(hasText("Editadas"), 30_000)

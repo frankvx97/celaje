@@ -74,7 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import app.celaje.CelajeApp
+import app.celaje.ContraluzApp
 import app.celaje.ai.ModelCatalog
 import app.celaje.ai.ModelInfo
 import app.celaje.ai.Recommended
@@ -341,7 +341,7 @@ private fun CompareGrid(s: AiStudio, onClose: () -> Unit) = Dialog(onClose, Dial
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ModelPicker(current: List<Recommended>, onClose: () -> Unit, onDone: (List<Recommended>) -> Unit) {
-    val app = LocalContext.current.applicationContext as CelajeApp
+    val app = LocalContext.current.applicationContext as ContraluzApp
     var picked by remember { mutableStateOf(current) }
     var several by remember { mutableStateOf(current.size > 1) }
     var query by remember { mutableStateOf("") }

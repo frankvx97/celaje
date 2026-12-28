@@ -24,9 +24,9 @@ import kotlin.math.max
  * Corre los modelos del teléfono en el equipo, para ver las máscaras de una foto cualquiera. Necesita las
  * bibliotecas de escritorio de ONNX Runtime (están en el jar com.microsoft.onnxruntime:onnxruntime):
  *
- *     CELAJE_ORT=carpeta-con-las-so CELAJE_PHOTOS=a.png,b.png CELAJE_OUT=/tmp/salida ./gradlew testDebugUnitTest --tests '*SceneTest'
+ *     CONTRALUZ_ORT=carpeta-con-las-so CONTRALUZ_PHOTOS=a.png,b.png CONTRALUZ_OUT=/tmp/salida ./gradlew testDebugUnitTest --tests '*SceneTest'
  *
- * Con CELAJE_SELECT="la blusa|el poste" también selecciona con palabras: usa OpenRouter y gasta crédito.
+ * Con CONTRALUZ_SELECT="la blusa|el poste" también selecciona con palabras: usa OpenRouter y gasta crédito.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -36,12 +36,12 @@ class SceneTest {
 
     @Test
     fun masksOfRealPhotos() {
-        assumeTrue(env("CELAJE_ORT") != null && env("CELAJE_PHOTOS") != null)
-        System.setProperty("onnxruntime.native.path", env("CELAJE_ORT")!!)
+        assumeTrue(env("CONTRALUZ_ORT") != null && env("CONTRALUZ_PHOTOS") != null)
+        System.setProperty("onnxruntime.native.path", env("CONTRALUZ_ORT")!!)
         val app = RuntimeEnvironment.getApplication()
         val scene = SceneAnalyzer(app, Diary(app))
-        val out = File(env("CELAJE_OUT") ?: "build/scene").apply { mkdirs() }
-        for (path in env("CELAJE_PHOTOS")!!.split(',')) {
+        val out = File(env("CONTRALUZ_OUT") ?: "build/scene").apply { mkdirs() }
+        for (path in env("CONTRALUZ_PHOTOS")!!.split(',')) {
             val photo = BitmapFactory.decodeFile(path).copy(Bitmap.Config.ARGB_8888, false)
             val name = File(path).nameWithoutExtension
             fun keep(n: String, p: Plane) = File(out, "$name-$n.png").outputStream().use { o ->
@@ -54,7 +54,7 @@ class SceneTest {
             lap("análisis")
             keep("sujeto", maps.subject)
             keep("cielo", maps.sky)
-            for (wish in env("CELAJE_SELECT")?.split('|').orEmpty()) {
+            for (wish in env("CONTRALUZ_SELECT")?.split('|').orEmpty()) {
                 val k = 1280f / max(photo.width, photo.height)
                 val small = photo.downscale((photo.width * k).toInt(), (photo.height * k).toInt())
                 val s = OpenRouter(env("OPENROUTER_API_KEY") ?: "red").select(Settings.DEFAULT_TEXT_MODEL, wish, small)

@@ -39,7 +39,7 @@ private fun style(size: Int, weight: Int, line: Int = (size * 1.4f).toInt()) =
     TextStyle(fontFamily = Manrope, fontSize = size.sp, fontWeight = FontWeight(weight), lineHeight = line.sp)
 
 @Composable
-fun CelajeTheme(content: @Composable () -> Unit) = MaterialTheme(
+fun ContraluzTheme(content: @Composable () -> Unit) = MaterialTheme(
     colorScheme = darkColorScheme(
         primary = Ink.accent, onPrimary = Color(0xFF2A0F06), secondary = Ink.accent,
         background = Ink.back, onBackground = Ink.text, surface = Ink.panel, onSurface = Ink.text,

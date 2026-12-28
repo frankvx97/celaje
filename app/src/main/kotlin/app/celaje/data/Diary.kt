@@ -45,7 +45,7 @@ class Diary(private val context: Context) {
     }
 
     fun report(): String = buildString {
-        appendLine("Celaje ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        appendLine("Contraluz ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         appendLine("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, ${Build.HARDWARE}")
         val m = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
         appendLine("Memoria libre ${m.availMem shr 20} de ${m.totalMem shr 20} MB")

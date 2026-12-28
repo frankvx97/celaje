@@ -23,7 +23,7 @@ import app.celaje.data.Photos
 enum class Screen { Library, Editor, Settings }
 
 @Composable
-fun CelajeRoot(incoming: Uri?, consumed: () -> Unit) = CelajeTheme {
+fun ContraluzRoot(incoming: Uri?, consumed: () -> Unit) = ContraluzTheme {
     val context = LocalContext.current
     val editor: EditorModel = viewModel()
     val library: LibraryModel = viewModel()

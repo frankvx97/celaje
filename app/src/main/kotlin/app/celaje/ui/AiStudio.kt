@@ -10,7 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import app.celaje.CelajeApp
+import app.celaje.ContraluzApp
 import app.celaje.ai.AiException
 import app.celaje.ai.ModelCatalog
 import app.celaje.ai.OpenRouter
@@ -53,7 +53,7 @@ class Candidate(val model: Recommended) {
 }
 
 /** Edición de zonas con IA: el pedido, la zona, los modelos y los resultados por comparar. */
-class AiStudio(private val m: EditorModel, private val app: CelajeApp, private val scope: CoroutineScope) {
+class AiStudio(private val m: EditorModel, private val app: ContraluzApp, private val scope: CoroutineScope) {
     var wish by mutableStateOf("")
 
     // Zona. Sin nada elegido, la busca el modelo a partir del pedido.
@@ -264,7 +264,7 @@ class AiStudio(private val m: EditorModel, private val app: CelajeApp, private v
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                android.util.Log.e("Celaje", "Edición con IA", t)
+                android.util.Log.e("Contraluz", "Edición con IA", t)
                 app.diary.note("Edición con IA: ${t.javaClass.simpleName}")
                 m.message = when (t) {
                     is AiException -> t.message
@@ -321,7 +321,7 @@ class AiStudio(private val m: EditorModel, private val app: CelajeApp, private v
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            android.util.Log.w("Celaje", "Modelo ${c.model.id}", t)
+            android.util.Log.w("Contraluz", "Modelo ${c.model.id}", t)
             app.diary.note("${c.model.id}: ${t.javaClass.simpleName}")
             c.error = if (t is AiException) t.message else "No se pudo leer el resultado de este modelo."
         }

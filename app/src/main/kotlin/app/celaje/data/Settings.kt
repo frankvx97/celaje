@@ -57,6 +57,7 @@ class Settings(context: Context) {
 
     companion object {
         const val DEFAULT_TEXT_MODEL = "~google/gemini-flash-latest"
+        // No cambiar: con otro alias se perdería la clave ya guardada en el teléfono.
         private const val ALIAS = "celaje_api_key"
         private const val ALGO = "AES/GCM/NoPadding"
     }
