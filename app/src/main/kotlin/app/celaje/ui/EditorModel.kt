@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.celaje.CelajeApp
+import app.celaje.ai.AiException
 import app.celaje.ai.OpenRouter
 import app.celaje.ai.RegionEdit
 import app.celaje.data.ExportOptions
@@ -38,6 +39,7 @@ import app.celaje.render.Healer
 import app.celaje.render.Histogram
 import app.celaje.render.PhotoRenderer
 import app.celaje.render.PhotoView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -122,6 +124,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     private var detectJob: Job? = null
     private var saveJob: Job? = null
     private var healJob: Job? = null
+    private var healAgain = false
+    private var thumbJob: Job? = null
     private val saving = Mutex()
 
     // --- Carga ---
@@ -156,9 +160,10 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadBase(e: Edit) {
         val source = store.source(uri!!, e)
         withContext(Dispatchers.Default) {
-            val b = Photos.decode(getApplication(), source, Exporter.PREVIEW_SIDE)
+            val b = celaje.diary.time("Abrir foto") { Photos.decode(getApplication(), source, Exporter.PREVIEW_SIDE) }
+            celaje.diary.note("Vista previa de ${b.width} x ${b.height}")
             val healed = Healer.apply(b, e.heals)
-            val a = Analysis.of(healed)
+            val a = celaje.diary.time("Preparar foto") { Analysis.of(healed) }
             photo = b
             shown = healed
             analysis = a
@@ -167,7 +172,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         srcSize = photo!!.width to photo!!.height
         hasAi = maps != null
         upload()
-        if (e.needsAi) detect()
+        if (e.needsAi) detect(auto = true)
     }
 
     private fun upload() {
@@ -258,7 +263,9 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         val u = uri ?: return@withLock
         val e = edit
         val thumb = if (e.isIdentity) null else render { it.preview(e, 640) }
-        withContext(Dispatchers.IO) { store.save(u, e, thumb) }
+        runCatching { withContext(Dispatchers.IO) { store.save(u, e, thumb) } }
+            .onFailure { if (it is CancellationException) throw it else message = "No se pudo guardar la edición. Revisa el espacio libre." }
+        Unit
     }
 
     fun close(done: () -> Unit) {
@@ -380,7 +387,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         thumbsFor = key
         val base = edit.copy(masks = emptyList(), values = emptyMap(), curves = Edit.EMPTY.curves)
         val list = userPresets + Presets.builtIn
-        viewModelScope.launch {
+        thumbJob?.cancel()
+        thumbJob = viewModelScope.launch {
             render { it.thumbnail(base, 180) }?.let { presetThumbs[ORIGINAL] = it }
             for (p in list) render { it.thumbnail(p.applyTo(base, 1f), 180) }?.let { presetThumbs[p.id] = it }
         }
@@ -597,21 +605,43 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun reheal() {
-        healJob?.cancel()
+        // Una sola copia a la vez: al arrastrar llegan cambios más rápido de lo que se aplican.
+        healAgain = true
+        if (healJob?.isActive == true) return
         healJob = viewModelScope.launch {
-            delay(30)
-            val b = photo ?: return@launch
-            val h = edit.heals
-            val out = withContext(Dispatchers.Default) { Healer.apply(b, h) }
-            shown = out
-            view?.withRenderer { it.setPhoto(out, null) }
+            while (healAgain) {
+                healAgain = false
+                val b = photo ?: return@launch
+                val h = edit.heals
+                val out = try {
+                    withContext(Dispatchers.Default) { Healer.apply(b, h) }
+                } catch (e: OutOfMemoryError) {
+                    message = "No hay memoria suficiente para esta corrección"
+                    return@launch
+                }
+                if (photo !== b) return@launch
+                val old = shown
+                shown = out
+                val done = CompletableDeferred<Unit>()
+                val v = view ?: return@launch
+                v.withRenderer { r ->
+                    r.setPhoto(out, null)
+                    done.complete(Unit)
+                }
+                // La copia anterior ya no la usa nadie cuando la nueva está en la GPU.
+                if (withTimeoutOrNull(2000) { done.await() } != null && old != null && old !== b && old !== out) old.recycle()
+            }
         }
     }
 
     // --- IA en el teléfono ---
 
-    fun detect() {
+    fun detect(auto: Boolean = false) {
         if (maps != null || detectJob?.isActive == true) return
+        if (auto && celaje.scene.risky) {
+            message = "El análisis de la escena falló la última vez. Entra a Fondo para reintentarlo."
+            return
+        }
         val b = photo ?: return
         val source = store.source(uri ?: return, edit)
         detecting = true
@@ -661,8 +691,13 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 work(OpenRouter(key))
-            } catch (e: Exception) {
-                message = e.message ?: "No se pudo completar la edición"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                android.util.Log.e("Celaje", "OpenRouter", t)
+                celaje.diary.note("IA en línea: ${t.javaClass.simpleName}")
+                message = if (t is OutOfMemoryError) "No hay memoria suficiente para editar esta foto con IA."
+                else (t as? AiException)?.message ?: "No se pudo completar la edición"
             } finally {
                 busy = null
             }
@@ -758,8 +793,7 @@ object Export {
         val source = c.store.source(uri, e)
         val full = Photos.decode(app, source, null)
         val maps = if (e.needsAi) c.store.loadMaps(source) ?: c.scene.analyze(full).also { c.store.saveMaps(source, it) } else null
-        val out = Exporter.render(app.assets, full, e, maps, o.maxSide, progress)
-        full.recycle()
+        val out = c.diary.time("Exportar") { Exporter.render(app.assets, full, e, maps, o.maxSide, disposable = true, progress = progress) }
         Photos.save(app, out, uri, o).also { out.recycle() }
     }
 }

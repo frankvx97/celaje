@@ -5,6 +5,7 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
+import app.celaje.data.Diary
 import app.celaje.render.AiMaps
 import app.celaje.render.Filters
 import app.celaje.render.Plane
@@ -17,11 +18,23 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /** Detecta sujeto, profundidad y cielo en el propio teléfono, sin conexión. */
-class SceneAnalyzer(private val context: Context) {
+class SceneAnalyzer(private val context: Context, private val diary: Diary) {
     private val env = OrtEnvironment.getEnvironment()
+
+    /** Si un análisis anterior cerró la app no se repite solo; hay que pedirlo. */
+    val risky get() = diary.failures(JOB) > 0
 
     @Synchronized
     fun analyze(photo: Bitmap): AiMaps {
+        diary.enter(JOB)
+        try {
+            return diary.time("Análisis de la escena") { run(photo) }.also { diary.forgive(JOB) }
+        } finally {
+            diary.leave()
+        }
+    }
+
+    private fun run(photo: Bitmap): AiMaps {
         val s = min(1f, SIDE.toFloat() / max(photo.width, photo.height))
         val w = max((photo.width * s).toInt(), 16)
         val h = max((photo.height * s).toInt(), 16)
@@ -57,10 +70,15 @@ class SceneAnalyzer(private val context: Context) {
             tmp.renameTo(file)
         }
         val options = OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 6))
-            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            // Tras un fallo se usa la configuración más conservadora.
+            setIntraOpNumThreads(if (risky) 1 else Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
+            setOptimizationLevel(if (risky) OrtSession.SessionOptions.OptLevel.BASIC_OPT else OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            // Estas rutinas usan SME2 y algunos procesadores solo tienen SME: la app se cerraba con SIGILL.
+            addConfigEntry("mlas.disable_kleidiai", "1")
+            // Sin arena el pico de memoria baja unos 250 MB y el tiempo no cambia.
+            setCPUArenaAllocator(false)
         }
-        return env.createSession(file.path, options)
+        return options.use { env.createSession(file.path, it) }
     }
 
     private fun infer(name: String, photo: Bitmap, side: Int, norm: (Int, Float) -> Float): Plane {
@@ -187,5 +205,6 @@ class SceneAnalyzer(private val context: Context) {
 
     private companion object {
         const val SIDE = 1024
+        const val JOB = "analisis"
     }
 }

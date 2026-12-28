@@ -35,6 +35,9 @@ class PhotoView(
     private var histogramAt = 0L
 
     @Volatile
+    private var histogramPending = false
+
+    @Volatile
     private var frame: Frame? = null
 
     init {
@@ -57,7 +60,7 @@ class PhotoView(
             val r = renderer ?: return@queueEvent
             try {
                 block(r)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 onError(e.message ?: "Error de render")
             }
         }
@@ -67,7 +70,7 @@ class PhotoView(
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         try {
             renderer = PhotoRenderer(context.assets)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             onError(e.message ?: "No se pudo iniciar el motor gráfico")
             return
         }
@@ -79,7 +82,18 @@ class PhotoView(
         h = height
     }
 
-    override fun onDrawFrame(gl: GL10?) {
+    private var failed = false
+
+    override fun onDrawFrame(gl: GL10?) = try {
+        drawFrame()
+        failed = false
+    } catch (e: Throwable) {
+        // Un cuadro que falla no debe cerrar la app; se avisa una sola vez.
+        if (!failed) onError(e.message ?: e.javaClass.simpleName)
+        failed = true
+    }
+
+    private fun drawFrame() {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glClearColor(BACK[0], BACK[1], BACK[2], 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
@@ -91,8 +105,11 @@ class PhotoView(
 
         val now = android.os.SystemClock.uptimeMillis()
         if (histogramFor != f.edit) {
-            if (now - histogramAt < 90) {
-                postDelayed({ requestRender() }, 100)
+            if (now - histogramAt < HISTOGRAM_MS) {
+                if (!histogramPending) {
+                    histogramPending = true
+                    postDelayed({ histogramPending = false; requestRender() }, HISTOGRAM_MS)
+                }
                 return
             }
             histogramFor = f.edit
@@ -102,6 +119,8 @@ class PhotoView(
     }
 
     companion object {
+        /** Leer píxeles detiene la GPU, así que el histograma se refresca unas cinco veces por segundo. */
+        private const val HISTOGRAM_MS = 200L
         val BACK = floatArrayOf(0x0D / 255f, 0x0D / 255f, 0x10 / 255f)
     }
 }

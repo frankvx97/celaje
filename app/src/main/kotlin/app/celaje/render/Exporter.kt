@@ -17,7 +17,7 @@ object Exporter {
 
     fun render(
         assets: AssetManager, photo: Bitmap, edit: Edit, ai: AiMaps?, maxSide: Int?,
-        progress: (Float) -> Unit = {},
+        disposable: Boolean = false, progress: (Float) -> Unit = {},
     ): Bitmap = OffscreenContext().use {
         val healed = Healer.apply(photo, edit.heals)
         val r = PhotoRenderer(assets)
@@ -28,7 +28,9 @@ object Exporter {
         val k = if (maxSide == null) 1f else min(1f, maxSide / max(w0, h0))
         val w = (w0 * k).roundToInt().coerceAtLeast(1)
         val h = (h0 * k).roundToInt().coerceAtLeast(1)
+        // Ya está en la GPU: se libera antes de reservar la salida, que ocupa lo mismo.
         if (healed !== photo) healed.recycle()
+        if (disposable) photo.recycle()
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val paint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }

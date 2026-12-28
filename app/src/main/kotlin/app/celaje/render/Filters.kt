@@ -1,5 +1,6 @@
 package app.celaje.render
 
+import java.util.stream.IntStream
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -35,6 +36,13 @@ class Plane(val w: Int, val h: Int, val d: FloatArray = FloatArray(w * h)) {
 }
 
 object Filters {
+    /** Reparte [n] filas o columnas entre los núcleos. */
+    private inline fun split(n: Int, crossinline work: (Int, Int) -> Unit) {
+        val parts = min(Runtime.getRuntime().availableProcessors().coerceIn(1, 6), max(n / 64, 1))
+        if (parts == 1) return work(0, n)
+        IntStream.range(0, parts).parallel().forEach { work(n * it / parts, n * (it + 1) / parts) }
+    }
+
     private val decode = FloatArray(256) { srgbToLinear(it / 255f) }
     fun linear(byte: Int) = decode[byte]
     fun srgbToLinear(c: Float) = if (c <= 0.04045f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
@@ -51,7 +59,7 @@ object Filters {
         val h = p.h
         val tmp = FloatArray(w * h)
         val k = 1f / (2 * r + 1)
-        for (y in 0 until h) {
+        split(h) { y0, y1 -> for (y in y0 until y1) {
             val o = y * w
             var s = 0f
             for (i in -r..r) s += p.d[o + i.coerceIn(0, w - 1)]
@@ -59,20 +67,22 @@ object Filters {
                 tmp[o + x] = s * k
                 s += p.d[o + min(x + r + 1, w - 1)] - p.d[o + max(x - r, 0)]
             }
-        }
+        } }
         val out = Plane(w, h)
-        val col = FloatArray(w)
-        for (i in -r..r) {
-            val o = i.coerceIn(0, h - 1) * w
-            for (x in 0 until w) col[x] += tmp[o + x]
-        }
-        for (y in 0 until h) {
-            val o = y * w
-            val add = min(y + r + 1, h - 1) * w
-            val sub = max(y - r, 0) * w
-            for (x in 0 until w) {
-                out.d[o + x] = col[x] * k
-                col[x] += tmp[add + x] - tmp[sub + x]
+        split(w) { x0, x1 ->
+            val col = FloatArray(x1 - x0)
+            for (i in -r..r) {
+                val o = i.coerceIn(0, h - 1) * w
+                for (x in x0 until x1) col[x - x0] += tmp[o + x]
+            }
+            for (y in 0 until h) {
+                val o = y * w
+                val add = min(y + r + 1, h - 1) * w
+                val sub = max(y - r, 0) * w
+                for (x in x0 until x1) {
+                    out.d[o + x] = col[x - x0] * k
+                    col[x - x0] += tmp[add + x] - tmp[sub + x]
+                }
             }
         }
         return out
@@ -92,9 +102,10 @@ object Filters {
         val a = FloatArray(w * h) { p.d[it] * s }
         val tmp = FloatArray(w * h)
         val out = FloatArray(w * h)
-        val dq = IntArray(max(w, h))
         fun pass(src: FloatArray, dst: FloatArray, n: Int, lines: Int, step: Int, line: Int) {
-            for (l in 0 until lines) {
+            split(lines) { l0, l1 ->
+              val dq = IntArray(n)
+              for (l in l0 until l1) {
                 val o = l * line
                 var head = 0
                 var tail = 0
@@ -108,6 +119,7 @@ object Filters {
                     while (dq[head] < i - r) head++
                     dst[o + i * step] = src[o + dq[head] * step]
                 }
+              }
             }
         }
         pass(a, tmp, w, h, 1, w)

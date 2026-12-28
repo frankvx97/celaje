@@ -74,10 +74,10 @@ class Tex(private val target: Int = GLES30.GL_TEXTURE_2D) {
 
     fun bitmap(b: Bitmap, mips: Boolean = false) {
         bind()
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
+        if (w == b.width && h == b.height) GLUtils.texSubImage2D(target, 0, 0, 0, b) else GLUtils.texImage2D(target, 0, b, 0)
         w = b.width
         h = b.height
-        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
-        GLUtils.texImage2D(target, 0, b, 0)
         if (mips) mipmaps()
     }
 

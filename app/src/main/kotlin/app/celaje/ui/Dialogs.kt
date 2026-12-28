@@ -191,6 +191,8 @@ fun SettingsScreen(onBack: () -> Unit) {
             ModelRow("Modelo para cambiar la foto", image, saved != null) { choosing = true }
             ModelRow("Modelo para ajustar el estilo", text, saved != null) { choosing = false }
             Spacer(Modifier.height(10.dp))
+            DiagnosticsSection()
+            Spacer(Modifier.height(10.dp))
             Text("Acerca de", style = MaterialTheme.typography.titleMedium, color = Ink.text)
             Text(
                 "Celaje ${BuildConfig.VERSION_NAME}. Software libre con licencia MIT.\n\nUsa IS-Net para detectar sujetos y MiDaS para estimar " +

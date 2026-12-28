@@ -106,4 +106,38 @@ class RenderTest {
         assertEquals(p.width, back.width)
         app.contentResolver.delete(u, null, null)
     }
+
+    /** Una foto de 50 MP como las de la cámara, girada con EXIF, con todo lo que gasta memoria. */
+    @Test
+    fun hugePhotoOpensAndExports() {
+        val f = File(app.cacheDir, "huge.jpg")
+        val big = Bitmap.createScaledBitmap(photo("portrait.jpg"), 8160, 6120, true)
+        f.outputStream().use { big.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        big.recycle()
+        androidx.exifinterface.media.ExifInterface(f).apply {
+            setAttribute("Orientation", "6")
+            saveAttributes()
+        }
+        val u = Uri.fromFile(f)
+        val p = Photos.decode(app, u, Exporter.PREVIEW_SIDE)
+        assertEquals(Exporter.PREVIEW_SIDE, p.height)
+        val e = Edit(heals = listOf(Heal(0.2f, 0.8f, 0.4f, 0.8f, 0.04f))).set(Params.lensBlur, 60f)
+        val out = Export.run(app, u, e, ExportOptions(maxSide = 2048))
+        val back = Photos.decode(app, out, null)
+        assertEquals(2048, back.height)
+        keep("render_huge", back)
+        app.contentResolver.delete(out, null, null)
+        f.delete()
+    }
+
+    /** Cada análisis abre y cierra los modelos; la memoria debe volver a su sitio. */
+    @Test
+    fun analysisCanRepeatWithoutGrowing() {
+        val p = photo("cat.jpg")
+        repeat(3) { app.scene.analyze(p) }
+        System.gc()
+        val used = android.os.Debug.getNativeHeapAllocatedSize() shr 20
+        android.util.Log.i("CelajeTest", "Memoria nativa tras tres análisis: $used MB")
+        assertTrue("$used MB", used < 700)
+    }
 }

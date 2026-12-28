@@ -35,6 +35,8 @@ fun CelajeRoot(incoming: Uri?, consumed: () -> Unit) = CelajeTheme {
         screen = Screen.Editor
     }
 
+    CrashNotice()
+
     // Si Android cerró el proceso, no hay foto abierta que mostrar.
     LaunchedEffect(Unit) { if (screen == Screen.Editor && editor.uri == null && incoming == null) screen = Screen.Library }
     LaunchedEffect(incoming) {
