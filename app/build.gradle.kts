@@ -43,6 +43,11 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             ndk { abiFilters += "arm64-v8a" }
             signingConfig = signingConfigs.findByName("release")
+            // -PemulatorRelease: versión final instalable en el emulador de las pruebas.
+            if (providers.gradleProperty("emulatorRelease").isPresent) {
+                ndk { abiFilters += "x86_64" }
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
     }
 

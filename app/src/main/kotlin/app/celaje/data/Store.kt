@@ -53,8 +53,6 @@ class Store(private val context: Context) {
         thumb?.let { t -> File(thumbs, id(uri) + ".jpg").outputStream().use { t.compress(Bitmap.CompressFormat.JPEG, 88, it) } }
     }
 
-    fun dropThumb(uri: Uri) { File(thumbs, id(uri) + ".jpg").delete() }
-
     /** Fotos editadas, de la más reciente a la más antigua. */
     fun edited(): List<EditRecord> = edits.listFiles { f -> f.extension == "json" }.orEmpty()
         .mapNotNull { f -> runCatching { json.decodeFromString(EditRecord.serializer(), f.readText()) }.getOrNull() }

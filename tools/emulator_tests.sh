@@ -2,12 +2,42 @@
 # Instala la app en el emulador conectado, corre las pruebas y descarga las capturas en ./shots
 set -uo pipefail
 APP=app.celaje.debug
-adb install -r -g app/build/outputs/apk/debug/app-debug.apk
-adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb logcat -c
-adb shell am instrument -w $APP.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
+OUT=app/build/outputs/apk
 mkdir -p shots
+adb shell settings put global hide_error_dialogs 1
+# Pantalla más pequeña: la GPU por software del emulador es muy lenta.
+adb shell wm size 720x1560
+adb shell wm density 300
+adb install -r -g $OUT/debug/app-debug.apk
+adb install -r -g $OUT/androidTest/debug/app-debug-androidTest.apk
+adb logcat -c
+fail=0
+for t in RenderTest TourTest; do
+  adb shell am instrument -w -e class app.celaje.$t $APP.test/androidx.test.runner.AndroidJUnitRunner | tee shots/$t.txt
+  grep -q "^OK (" shots/$t.txt || fail=1
+done
 adb pull "/sdcard/Android/data/$APP/files/shots/." shots/ || true
+
+# La versión final pasa por R8, así que se comprueba aparte: abrir, detectar, guardar y reabrir.
+REL=app.celaje
+adb install -r -g $OUT/release/app-release.apk
+tap() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  read -r x y < <(adb shell cat /sdcard/ui.xml | python3 -c '
+import re, sys
+m = re.search(r"(?:text|content-desc)=\"%s\"[^>]*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]" % re.escape(sys.argv[1]), sys.stdin.read())
+print((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if m else print("0 0")' "$1")
+  [ "$x" = 0 ] && { echo "No aparece: $1"; fail=1; return; }
+  adb shell input tap "$x" "$y"
+}
+snap() { adb exec-out screencap -p > "shots/release_$1.png"; }
+adb shell am start -W -n $REL/app.celaje.MainActivity; sleep 8; snap 1_galeria
+tap "Foto"; sleep 12; snap 2_editor
+tap "Auto"; sleep 4
+tap "Fondo"; sleep 45; snap 3_fondo
+tap "Volver"; sleep 6; snap 4_guardada
+tap "Editadas"; sleep 3; snap 5_editadas
+adb shell pidof $REL >/dev/null || { echo "La versión final se cerró"; fail=1; }
 adb logcat -d > shots/logcat.txt
-cp result.txt shots/
-grep -q "^OK (" result.txt
+grep -A12 "FATAL EXCEPTION" shots/logcat.txt && fail=1
+exit $fail

@@ -56,7 +56,16 @@ class TourTest {
     private fun shot(n: String, wait: Long = 900) {
         ui.waitForIdle()
         Thread.sleep(wait)
-        inst.uiAutomation.takeScreenshot().let { b -> File(out, "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        // Con la GPU por software el emulador a veces tarda en entregar la captura.
+        repeat(6) {
+            val b = inst.uiAutomation.takeScreenshot()
+            if (b != null) {
+                File(out, "$n.png").outputStream().use { o -> b.compress(Bitmap.CompressFormat.PNG, 100, o) }
+                return
+            }
+            Thread.sleep(2000)
+        }
+        android.util.Log.w("CelajeTest", "Sin captura: $n")
     }
 
     private fun tap(text: String) = ui.onNodeWithText(text).performClick()

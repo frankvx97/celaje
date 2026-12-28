@@ -73,6 +73,7 @@ import app.celaje.data.ExportOptions
 import app.celaje.data.Photo
 import app.celaje.data.Photos
 import app.celaje.model.Edit
+import app.celaje.render.Exporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -144,8 +145,10 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     fun paste() {
         val look = celaje.clipboard ?: return
         batch("Pegando ajustes", { "Ajustes aplicados a $it fotos" }) { u ->
-            celaje.store.dropThumb(u)
-            celaje.store.save(u, celaje.store.load(u).withLook(look), null)
+            val e = celaje.store.load(u).withLook(look)
+            val small = Photos.decode(getApplication(), celaje.store.source(u, e), 800)
+            val maps = celaje.store.loadMaps(celaje.store.source(u, e))
+            celaje.store.save(u, e, Exporter.render(getApplication<Application>().assets, small, e, maps, 640))
         }
     }
 
