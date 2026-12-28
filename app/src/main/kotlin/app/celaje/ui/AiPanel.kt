@@ -235,7 +235,7 @@ private fun RetouchPanel(m: EditorModel) = Scroll {
     val layer = m.edit.layers.find { it.id == s.retouching }
     LaunchedEffect(layer, s.showMask) { s.refreshMask() }
     Section("Empezar desde")
-    ChipRow { MaskStart.entries.forEach { f -> Chip(f.label, false) { layer?.let { s.startMask(it.id, f) } } } }
+    ChipRow { MaskStart.entries.forEach { f -> Chip(f.label, layer != null && s.startOf(layer) == f) { layer?.let { s.startMask(it.id, f) } } } }
     Text(
         "Pinta sobre la foto para recuperar la original donde el cambio sobra, o para mostrar más del cambio donde falta.",
         style = MaterialTheme.typography.bodySmall, color = Ink.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),

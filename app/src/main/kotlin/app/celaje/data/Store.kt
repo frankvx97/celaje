@@ -72,8 +72,8 @@ class Store(private val context: Context) {
     }
 
     /** Otra máscara para una capa ya guardada. Es un archivo nuevo, para poder deshacer el cambio. */
-    fun saveMask(image: String, mask: Bitmap): String {
-        val name = "${image.removeSuffix(".jpg")}-${System.nanoTime()}.png"
+    fun saveMask(image: String, kind: String, mask: Bitmap): String {
+        val name = "${image.removeSuffix(".jpg")}-$kind-${System.nanoTime()}.png"
         File(layers, name).outputStream().use { mask.compress(Bitmap.CompressFormat.PNG, 100, it) }
         return name
     }

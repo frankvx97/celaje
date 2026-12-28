@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import app.celaje.model.Param
 import app.celaje.model.Track
@@ -171,6 +172,7 @@ fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, icon: I
         .clip(CircleShape)
         .background(if (selected) Ink.text else Ink.raised)
         .clickable(onClick = onClick)
+        .semantics { this.selected = selected }
         .padding(horizontal = 14.dp, vertical = 9.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(6.dp),
