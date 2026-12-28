@@ -12,10 +12,12 @@ void main() {
     float spacing = uRadius * side * sqrt(3.14159 / float(TAPS));
     vec4 sum = vec4(0.0);
     float wsum = 0.0;
+    // Junto al sujeto manda el desenfoque del entorno, para que no quede un filo casi nítido.
+    float around = textureLod(uPre, vOut, log2(max(side * 0.012, 1.0))).a;
+    float reach = max(max(self, around * smoothstep(0.0, 0.25, self)), 0.05);
     for (int i = 0; i < TAPS; i++) {
         float r = sqrt((float(i) + 0.5) / float(TAPS));
         float t = float(i) * 2.39996323;
-        float reach = max(self, 0.05);
         vec4 s = textureLod(uPre, vOut + vec2(cos(t), sin(t)) * r * uRadius * reach * k,
                             max(log2(max(spacing * reach, 1.0)), 0.0));
         float w = smoothstep(r * reach - 0.12, r * reach + 0.02, s.a + 0.02);

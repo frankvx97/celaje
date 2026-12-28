@@ -34,6 +34,7 @@ snap() { adb exec-out screencap -p > "shots/release_$1.png"; }
 adb shell am start -W -n $REL/app.celaje.MainActivity; sleep 8; snap 1_galeria
 tap "Foto"; sleep 12; snap 2_editor
 tap "Auto"; sleep 4
+adb shell input swipe 640 1440 200 1440 600; sleep 2   # la pestaña queda fuera de la pantalla
 tap "Fondo"; sleep 45; snap 3_fondo
 tap "Volver"; sleep 6; snap 4_guardada
 tap "Editadas"; sleep 3; snap 5_editadas

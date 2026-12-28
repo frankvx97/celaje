@@ -198,7 +198,7 @@ fun LibraryScreen(model: LibraryModel, onOpen: (Uri) -> Unit, onSettings: () -> 
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (selecting) {
-                    Text("${model.selection.size} seleccionadas", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), color = Ink.text)
+                    Text(if (model.selection.size == 1) "1 seleccionada" else "${model.selection.size} seleccionadas", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), color = Ink.text)
                     IconAction(Icons.Rounded.Close, "Cancelar selección") { model.selection = emptySet() }
                 } else {
                     Text("Celaje", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f), color = Ink.text)

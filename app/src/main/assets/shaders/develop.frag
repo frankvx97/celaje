@@ -166,7 +166,8 @@ void main() {
         float lb = lumaEnc(enc);
         soft1 = mix(soft1, lb, w);
         lSrc = lb;
-        base = mix(base, clamp(an.r * lb + an.g, 0.0, 1.0), w);
+        // El tono base de la foto nítida arrastra el borde del sujeto; aquí basta el desenfocado.
+        base = mix(base, lb, w);
     }
 
     // --- Luz, en lineal ---
