@@ -16,6 +16,7 @@ import app.celaje.model.Params
 import app.celaje.model.Presets
 import app.celaje.model.Pt
 import app.celaje.model.Stroke
+import app.celaje.render.Device
 import app.celaje.render.Exporter
 import app.celaje.ui.Export
 import org.junit.Assert.assertEquals
@@ -119,8 +120,8 @@ class RenderTest {
             saveAttributes()
         }
         val u = Uri.fromFile(f)
-        val p = Photos.decode(app, u, Exporter.PREVIEW_SIDE)
-        assertEquals(Exporter.PREVIEW_SIDE, p.height)
+        val p = Photos.decode(app, u, Device.limits.previewSide)
+        assertEquals(Device.limits.previewSide, p.height)
         val e = Edit(heals = listOf(Heal(0.2f, 0.8f, 0.4f, 0.8f, 0.04f))).set(Params.lensBlur, 60f)
         val out = Export.run(app, u, e, ExportOptions(maxSide = 2048))
         val back = Photos.decode(app, out, null)

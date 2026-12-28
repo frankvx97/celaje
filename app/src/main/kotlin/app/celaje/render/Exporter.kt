@@ -23,7 +23,7 @@ object Exporter {
         val r = PhotoRenderer(assets)
         r.setPhoto(healed, Analysis.of(healed))
         r.setAi(ai)
-        r.detailScale = max(1f, max(photo.width, photo.height) / PREVIEW_SIDE.toFloat())
+        r.detailScale = max(1f, max(photo.width, photo.height) / Device.limits.previewSide.toFloat())
         val (w0, h0) = Geometry.outputSize(photo.width, photo.height, edit.crop)
         val k = if (maxSide == null) 1f else min(1f, maxSide / max(w0, h0))
         val w = (w0 * k).roundToInt().coerceAtLeast(1)
@@ -53,6 +53,4 @@ object Exporter {
         }
         out
     }
-
-    const val PREVIEW_SIDE = 4096
 }

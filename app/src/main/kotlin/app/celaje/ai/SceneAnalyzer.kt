@@ -7,6 +7,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import app.celaje.data.Diary
 import app.celaje.render.AiMaps
+import app.celaje.render.Device
 import app.celaje.render.Filters
 import app.celaje.render.Plane
 import app.celaje.render.downscale
@@ -71,7 +72,7 @@ class SceneAnalyzer(private val context: Context, private val diary: Diary) {
         }
         val options = OrtSession.SessionOptions().apply {
             // Tras un fallo se usa la configuración más conservadora.
-            setIntraOpNumThreads(if (risky) 1 else Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
+            setIntraOpNumThreads(if (risky) 1 else Device.limits.threads)
             setOptimizationLevel(if (risky) OrtSession.SessionOptions.OptLevel.BASIC_OPT else OrtSession.SessionOptions.OptLevel.ALL_OPT)
             // Estas rutinas usan SME2 y algunos procesadores solo tienen SME: la app se cerraba con SIGILL.
             addConfigEntry("mlas.disable_kleidiai", "1")

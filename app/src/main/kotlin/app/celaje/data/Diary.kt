@@ -5,6 +5,7 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import app.celaje.BuildConfig
+import app.celaje.render.Device
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -48,6 +49,7 @@ class Diary(private val context: Context) {
         appendLine("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, ${Build.HARDWARE}")
         val m = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
         appendLine("Memoria libre ${m.availMem shr 20} de ${m.totalMem shr 20} MB")
+        appendLine("Trabajo: vista ${Device.limits.previewSide} px, hasta ${(Device.limits.maxPixels / 1e6).toInt()} MP, textura ${Device.maxTexture}")
         appendLine("\nCierres recientes")
         for (e in exits()) appendLine("${stamp(e.timestamp)} motivo ${e.reason}, estado ${e.status}, ${e.pss shr 10} MB, ${e.description.orEmpty()}")
         if (crash.exists()) appendLine("\nÚltimo error\n${crash.readText()}")
