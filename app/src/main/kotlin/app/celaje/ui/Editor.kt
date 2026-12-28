@@ -99,6 +99,8 @@ fun EditorScreen(m: EditorModel, onClose: () -> Unit, onSettings: () -> Unit) {
         when {
             m.busy != null -> Unit
             m.tool == Tool.Ai && m.studio.back() -> Unit
+            m.tracing -> m.stopTracing()
+            m.combining != null -> m.combining = null
             m.brushing || m.picking -> { m.brushing = false; m.picking = false }
             m.maskId != null -> m.selectMask(null)
             else -> onClose()
@@ -115,9 +117,14 @@ fun EditorScreen(m: EditorModel, onClose: () -> Unit, onSettings: () -> Unit) {
                 if (m.tool in setOf(Tool.Light, Tool.Color, Tool.Effects, Tool.Presets)) m.histogram?.let {
                     HistogramView(it, Modifier.align(Alignment.TopEnd).padding(10.dp))
                 }
+                BrushPreview(
+                    m.brushOnScreen(), 1f - m.brushHard, m.brushShown && !m.comparing, Modifier.fillMaxSize(),
+                    if (if (m.tool == Tool.Ai) m.studio.erasing else m.erasing) Color.White else Ink.accent,
+                )
                 if (!m.ready) CircularProgressIndicator(Modifier.align(Alignment.Center).size(34.dp), color = Ink.accent, trackColor = Ink.line)
                 if (m.comparing) Hint("Original", Modifier.align(Alignment.TopCenter))
                 else if (m.tool == Tool.Ai && m.studio.status != null) Hint(m.studio.status!!, Modifier.align(Alignment.TopCenter), true)
+                else if (m.tracing) Hint("Buscando en la foto…", Modifier.align(Alignment.TopCenter), true)
                 else if (m.detecting) Hint("Detectando sujeto y profundidad…", Modifier.align(Alignment.TopCenter), true)
                 else if (m.picking) Hint(
                     if (m.tool == Tool.Blur) "Toca lo que quieres enfocar" else "Toca un color de la foto", Modifier.align(Alignment.TopCenter),

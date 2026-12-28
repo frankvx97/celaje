@@ -1,17 +1,13 @@
 package app.celaje.ai
 
 import ai.onnxruntime.OnnxTensor
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
 import app.celaje.data.Diary
 import app.celaje.render.AiMaps
-import app.celaje.render.Device
 import app.celaje.render.Filters
 import app.celaje.render.Plane
 import app.celaje.render.downscale
-import java.io.File
 import java.nio.FloatBuffer
 import kotlin.math.abs
 import kotlin.math.max
@@ -19,8 +15,9 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /** Detecta sujeto, profundidad y cielo en el propio teléfono, sin conexión. */
-class SceneAnalyzer(private val context: Context, private val diary: Diary) {
-    private val env = OrtEnvironment.getEnvironment()
+class SceneAnalyzer(context: Context, private val diary: Diary) {
+    private val onnx = Onnx(context)
+    private val segmenter = Segmenter(onnx)
 
     /** Si un análisis anterior cerró la app no se repite solo; hay que pedirlo. */
     val risky get() = diary.failures(JOB) > 0
@@ -35,12 +32,45 @@ class SceneAnalyzer(private val context: Context, private val diary: Diary) {
         }
     }
 
+    /** Lee la foto para trazar después una selección. Es lo que más tarda, así que conviene adelantarlo. */
+    @Synchronized
+    fun read(photo: Bitmap): Segmenter.Reading = guarded("Lectura de la foto") { segmenter.read(photo, risky) }
+
+    /** Une en una sola máscara el contorno de todo lo que señalan las pistas; null si no se pudo trazar nada. */
+    @Synchronized
+    fun select(r: Segmenter.Reading, hints: List<Hint>): Plane? = guarded("Selección") {
+        val found = segmenter.trace(r, hints, risky).filterNotNull()
+        if (found.isEmpty()) null else Segmenter.soft(found.reduce { a, b -> a.zip(b) { x, y -> max(x, y) } })
+    }
+
+    private fun <T> guarded(label: String, work: () -> T): T {
+        diary.enter(JOB)
+        try {
+            return diary.time(label, work)
+        } finally {
+            diary.leave()
+        }
+    }
+
+    /** Varios contornos de lo mismo, partiendo de más o menos puntos: así se nota cuando uno se equivoca. */
+    private fun outlines(r: Segmenter.Reading, from: Plane, counts: IntRange, whole: Boolean): List<Plane> {
+        val hints = counts.map { Hint(null, Segmenter.spread(from, it), whole = whole) }.filter { it.inside.isNotEmpty() }
+        return if (hints.isEmpty()) emptyList() else segmenter.trace(r, hints, risky).filterNotNull()
+    }
+
+    /** El primer modelo a veces pierde partes que se confunden con el fondo; el segundo las recupera. */
+    private fun whole(r: Segmenter.Reading, subject: Plane): Plane {
+        if (subject.d.count { it > 0.5f } < subject.d.size * 0.004f) return subject
+        return Segmenter.complete(subject, outlines(r, subject, 2..6, true).map { it.resize(subject.w, subject.h) })
+    }
+
     private fun run(photo: Bitmap): AiMaps {
         val s = min(1f, SIDE.toFloat() / max(photo.width, photo.height))
         val w = max((photo.width * s).toInt(), 16)
         val h = max((photo.height * s).toInt(), 16)
         val small = photo.downscale(w, h)
-        val subject = subject(photo).resize(w, h).map { it.coerceIn(0f, 1f) }
+        val reading = segmenter.read(small, risky)
+        val subject = whole(reading, subject(photo).resize(w, h).map { it.coerceIn(0f, 1f) })
         val rawDepth = depth(photo).resize(w, h)
 
         val px = IntArray(w * h)
@@ -57,29 +87,8 @@ class SceneAnalyzer(private val context: Context, private val diary: Diary) {
         }
         val hasSubject = total / subject.d.size > 0.004f
         val depth = separate(rawDepth, subject, guide)
-        val sky = sky(small, px, rawDepth, subject)
+        val sky = sky(reading, small, px, rawDepth, subject)
         return AiMaps(w, h, depth, subject, sky, if (hasSubject) focus / total else 1f)
-    }
-
-    private fun session(name: String): OrtSession {
-        // Se abre desde un archivo para no cargar el modelo entero en la memoria de Java.
-        val file = File(context.noBackupFilesDir, "models-v1/$name")
-        if (!file.exists()) {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            context.assets.open("models/$name").use { i -> tmp.outputStream().use { i.copyTo(it) } }
-            tmp.renameTo(file)
-        }
-        val options = OrtSession.SessionOptions().apply {
-            // Tras un fallo se usa la configuración más conservadora.
-            setIntraOpNumThreads(if (risky) 1 else Device.limits.threads)
-            setOptimizationLevel(if (risky) OrtSession.SessionOptions.OptLevel.BASIC_OPT else OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            // Estas rutinas usan SME2 y algunos procesadores solo tienen SME: la app se cerraba con SIGILL.
-            addConfigEntry("mlas.disable_kleidiai", "1")
-            // Sin arena el pico de memoria baja unos 250 MB y el tiempo no cambia.
-            setCPUArenaAllocator(false)
-        }
-        return options.use { env.createSession(file.path, it) }
     }
 
     private fun infer(name: String, photo: Bitmap, side: Int, norm: (Int, Float) -> Float): Plane {
@@ -91,8 +100,8 @@ class SceneAnalyzer(private val context: Context, private val diary: Diary) {
         val n = side * side
         val data = FloatBuffer.allocate(n * 3)
         for (i in 0 until n) for (k in 0..2) data.put(k * n + i, norm(k, (px[i] shr (16 - 8 * k) and 255) / 255f))
-        return session(name).use { s ->
-            OnnxTensor.createTensor(env, data, longArrayOf(1, 3, side.toLong(), side.toLong())).use { t ->
+        return onnx.open(name, risky).use { s ->
+            OnnxTensor.createTensor(onnx.env, data, longArrayOf(1, 3, side.toLong(), side.toLong())).use { t ->
                 s.run(mapOf(s.inputNames.first() to t), setOf(s.outputNames.first())).use { r ->
                     val b = (r[0] as OnnxTensor).floatBuffer
                     val out = FloatArray(n)
@@ -147,8 +156,12 @@ class SceneAnalyzer(private val context: Context, private val diary: Diary) {
         return Plane(d.w, d.h, FloatArray(out.d.size) { (a.d[it] * guide.d[it] + b.d[it]).coerceIn(0f, 1f) })
     }
 
-    /** Cielo: región lejana, lisa y luminosa o azul, conectada con el borde superior. */
-    private fun sky(small: Bitmap, px: IntArray, depth: Plane, subject: Plane): Plane {
+    /**
+     * Cielo. Primero se busca una región lejana, lisa y luminosa o azul que llegue al borde superior, y desde
+     * ahí se traza el contorno. Una montaña clara o quemada por el sol se parece al cielo en todo menos en el
+     * tono, que es más cálido.
+     */
+    private fun sky(r: Segmenter.Reading, small: Bitmap, px: IntArray, depth: Plane, subject: Plane): Plane {
         val s = 256f / max(small.width, small.height)
         val w = max((small.width * s).toInt(), 4)
         val h = max((small.height * s).toInt(), 4)
@@ -169,37 +182,62 @@ class SceneAnalyzer(private val context: Context, private val diary: Diary) {
             val green = g - max(r, b)
             d.d[it] < 0.42f && rough < 0.11f && sub.d[it] < 0.5f && green < 0.03f && (lum.d[it] > 0.45f || blue > 0.04f)
         }
-        val on = BooleanArray(w * h)
-        val stack = IntArray(w * h)
-        var top = 0
-        for (i in 0 until min(2 * w, w * h)) if (ok[i]) {
-            on[i] = true
-            stack[top++] = i
-        }
-        while (top > 0) {
-            val i = stack[--top]
-            val x = i % w
-            val y = i / w
-            for (n in 0 until 4) {
-                val xx = x + intArrayOf(1, -1, 0, 0)[n]
-                val yy = y + intArrayOf(0, 0, 1, -1)[n]
-                if (xx !in 0 until w || yy !in 0 until h) continue
-                val j = yy * w + xx
-                if (on[j] || !ok[j]) continue
-                if (max(abs(c(i, 0) - c(j, 0)), max(abs(c(i, 1) - c(j, 1)), abs(c(i, 2) - c(j, 2)))) > 0.07f) continue
-                on[j] = true
-                stack[top++] = j
+        /** Lo que se alcanza desde el borde superior; con [step], sin saltos de color entre vecinos. */
+        fun flood(ok: BooleanArray, step: Float): Plane {
+            val on = Plane(w, h)
+            val stack = IntArray(w * h)
+            var top = 0
+            fun visit(i: Int) {
+                on.d[i] = 1f
+                stack[top++] = i
             }
+            for (i in 0 until min(2 * w, w * h)) if (ok[i]) visit(i)
+            while (top > 0) {
+                val i = stack[--top]
+                val x = i % w
+                val y = i / w
+                for (n in 0 until 4) {
+                    val xx = x + intArrayOf(1, -1, 0, 0)[n]
+                    val yy = y + intArrayOf(0, 0, 1, -1)[n]
+                    if (xx !in 0 until w || yy !in 0 until h) continue
+                    val j = yy * w + xx
+                    if (on.d[j] > 0f || !ok[j]) continue
+                    if (max(abs(c(i, 0) - c(j, 0)), max(abs(c(i, 1) - c(j, 1)), abs(c(i, 2) - c(j, 2)))) > step) continue
+                    visit(j)
+                }
+            }
+            return on
         }
-        val mask = Plane(w, h, FloatArray(w * h) { if (on[it]) 1f else 0f })
-        if (mask.mean() < 0.01f) return Plane(small.width, small.height)
-        val closed = Filters.extreme(Filters.extreme(mask, 2, true), 2, false).resize(small.width, small.height)
+        val broad = flood(ok, 0.07f)
+        if (broad.mean() < 0.01f) return Plane(small.width, small.height)
+        val cool = Filters.box(Plane(w, h, FloatArray(w * h) { c(it, 2) - c(it, 0) }), 3)
+        val sure = Filters.extreme(
+            flood(BooleanArray(w * h) { ok[it] && cool.d[it] > -0.012f && sqrt(abs(m2.d[it] - m.d[it] * m.d[it])) < 0.02f }, 1f), 2, false,
+        )
+        // En un atardecer no hay cielo frío: se parte de toda la región.
+        val from = if (sure.mean() > 0.01f) sure else Filters.extreme(broad, 2, false)
+        fun trace(p: Plane) = outlines(r, p, 2..4, false).let { if (it.size < 2) null else Segmenter.vote(it).resize(w, h) }
+        var found = trace(from)
+        // Trozos separados, como el cielo entre dos torres. Solo si son azules, para no sumar otra cosa clara.
+        val rest = if (found == null) null else Filters.extreme(
+            Plane(w, h, FloatArray(w * h) { if (broad.d[it] > 0f && found!!.d[it] < 0f && cool.d[it] > 0.05f) 1f else 0f }), 2, false,
+        )
+        if (rest != null && rest.mean() > 0.005f) trace(rest)?.let { t -> found = found!!.zip(t) { a, b -> max(a, b) } }
+        val closed = (found?.let(Segmenter::soft) ?: Filters.extreme(Filters.extreme(broad, 2, true), 2, false)).resize(small.width, small.height)
         val guide = Plane(small.width, small.height, FloatArray(px.size) {
             ((px[it] shr 16 and 255) * 0.1f + (px[it] shr 8 and 255) * 0.3f + (px[it] and 255) * 0.6f) / 255f
         })
-        val (a, b) = Filters.guided(guide, closed, max(small.width, small.height) / 60, 0.0008f)
+        val side = max(small.width, small.height)
+        val near = Filters.gauss(Filters.extreme(closed.map { if (it > 0.5f) 1f else 0f }, side / 40, true), side / 200f)
+        val dark = Filters.box(guide.map { if (it < 0.62f) 1f else 0f }, side / 32)
+        val (a, b) = Filters.guided(guide, closed, side / 60, 0.0008f)
         return Plane(small.width, small.height, FloatArray(px.size) {
-            Filters.smoothstep(0.25f, 0.8f, a.d[it] * guide.d[it] + b.d[it]) *
+            val red = (px[it] shr 16 and 255) / 255f
+            val blue = (px[it] and 255) / 255f
+            // Entre hojas y ramas el contorno se queda corto: ahí manda el color, claro y sin tono cálido. Junto a
+            // algo claro, como una montaña al sol, el color no distingue nada y se deja el contorno.
+            val gap = near.d[it] * Filters.smoothstep(0.05f, 0.15f, dark.d[it]) * Filters.smoothstep(-0.04f, 0f, blue - red) * Filters.smoothstep(0.78f, 0.92f, blue)
+            max(Filters.smoothstep(0.25f, 0.8f, a.d[it] * guide.d[it] + b.d[it]), gap) *
                 (1f - Filters.smoothstep(0.3f, 0.7f, subject.d[it]))
         })
     }

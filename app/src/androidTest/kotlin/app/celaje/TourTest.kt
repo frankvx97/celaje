@@ -94,13 +94,15 @@ class TourTest {
         swipe(center, Offset(center.x + width * by, center.y), 300)
     }
 
-    /** Responde como OpenRouter sin usar la red: encuentra una caja y pinta un disco en el centro de la imagen. */
+    /** Responde como OpenRouter sin usar la red: ubica el casco del retrato, encuentra una caja y pinta un disco en el centro de la imagen. */
     private class FakeOpenRouter : OpenRouter("prueba") {
         override fun request(path: String, body: JsonObject?): JsonObject = json.parseToJsonElement(
             when (path) {
                 "images/models" -> """{"data":[]}"""
                 "chat/completions" -> {
-                    val target = """{\"target\":\"area\",\"boxes\":[[350,350,600,650]],\"label\":\"Agregar un globo\"}"""
+                    val target = if ("Select: " in body.toString())
+                        """{\"target\":\"area\",\"items\":[{\"box\":[670,540,1000,995],\"inside\":[[850,800],[740,860]],\"outside\":[]}],\"label\":\"casco\"}"""
+                    else """{\"target\":\"area\",\"boxes\":[[350,350,600,650]],\"label\":\"Agregar un globo\"}"""
                     """{"choices":[{"message":{"content":"$target"}}]}"""
                 }
                 else -> {
@@ -118,9 +120,26 @@ class TourTest {
         ).jsonObject
     }
 
+    /** Resta a la máscara abierta algo pedido con palabras y ajusta el pincel. */
+    private fun combine() {
+        tap("Restar")
+        shot("12b_restar")
+        ui.onNodeWithContentDescription("Qué seleccionar").performScrollTo().performTextInput("el casco")
+        ui.onNodeWithContentDescription("Seleccionar").performClick()
+        ui.waitUntilAtLeastOneExists(hasText("menos Casco"), 120_000)
+        shot("12c_restada", 300)
+        tap("Pincel")
+        ui.onNodeWithContentDescription("Tamaño del pincel").performTouchInput { down(center); moveTo(Offset(center.x + width * 0.1f, center.y)); moveBy(Offset(width * 0.1f, 0f)) }
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Vista previa del pincel"), 10_000)
+        shot("12d_pincel", 1500)
+        ui.onNodeWithContentDescription("Tamaño del pincel").performTouchInput { up() }
+        tap("Ajustes")
+        tap("Sumar")
+        shot("12e_sumar")
+        ui.onNodeWithContentDescription("Cancelar").performClick()
+    }
+
     private fun ai() {
-        app.openRouter = { FakeOpenRouter() }
-        app.settings.apiKey = "prueba"
         tool("IA")
         shot("17_ia")
         ui.onNodeWithContentDescription("Elegir modelos").performClick()
@@ -179,6 +198,8 @@ class TourTest {
 
     @Test
     fun tour() {
+        app.openRouter = { FakeOpenRouter() }
+        app.settings.apiKey = "prueba"
         ActivityScenario.launch(MainActivity::class.java)
         ui.waitUntilAtLeastOneExists(hasContentDescription("Foto"), 15_000)
         shot("01_galeria", 2500)
@@ -214,8 +235,10 @@ class TourTest {
         shot("11_mascaras")
         tap("Sujeto")
         shot("12_sujeto", 700)
+        combine()
         drag("Exposición", 0.1f)
         tap("Listo")
+        ui.onNodeWithText("menos Casco").assertExists()
         ui.onNodeWithText("Radial").performScrollTo().performClick()
         shot("13_radial", 2500)
         tap("Listo")

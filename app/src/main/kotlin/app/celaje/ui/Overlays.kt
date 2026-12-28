@@ -209,9 +209,7 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
             if (m.tool == Tool.Heal) healGuides(m)
             if (m.tool == Tool.Ai) zoneOverlay(m)
             cursor?.takeUnless { m.tool == Tool.Ai && m.studio.lasso }?.let {
-                val r = m.screenRadius(m.brushRadius())
-                drawCircle(Color.Black.copy(alpha = 0.5f), r, it, style = Stroke(3.dp.toPx()))
-                drawCircle(Color.White, r, it, style = Stroke(1.5.dp.toPx()))
+                brush(it, m.brushOnScreen(), 1f - m.brushHard, Ink.accent)
             }
         }
     }

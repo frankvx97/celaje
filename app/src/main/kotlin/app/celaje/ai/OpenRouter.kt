@@ -59,6 +59,9 @@ data class Target(
     }
 }
 
+/** Qué seleccionar en la foto, según el modelo que interpretó lo escrito. */
+data class Selection(val kind: Target.Kind, val hints: List<Hint>, val label: String)
+
 /** Cliente de OpenRouter. Solo se usa cuando el usuario lo pide y con su propia clave. */
 open class OpenRouter(private val key: String) {
     private val open = java.util.Collections.synchronizedSet(HashSet<HttpURLConnection>())
@@ -130,6 +133,23 @@ open class OpenRouter(private val key: String) {
         return parseTarget(chat(model, system, "Edit request: " + wish.ifBlank { "remove what is marked and fill in the natural background" }, photo, 0.0))
     }
 
+    /** Interpreta qué parte de la foto se quiere seleccionar y da pistas para trazar su contorno. */
+    fun select(model: String, wish: String, photo: Bitmap): Selection {
+        val system = """
+            You turn a request into a selection mask for a photo editor. A segmentation tool will trace the exact outline from your hints.
+            Reply with a single JSON object and nothing else:
+            {"target": "items" | "subject" | "background" | "sky" | "none", "items": [{"box": [ymin, xmin, ymax, xmax], "inside": [[y, x], ...], "outside": [[y, x], ...]}], "label": "..."}
+            - "subject": exactly the main subject as a whole. "background": everything except the main subject. "sky": exactly the visible sky.
+            - "items": anything else, including one part of the subject (hair, shirt, face). One item per separate object or region, at most 12.
+              When the request names a group (people, flowers, cars...), look over the entire photo and list every instance, including small, distant or partly hidden ones.
+            - "none": what is asked for is not in the photo.
+            All coordinates are integers from 0 to 1000. "box" fits the visible region tightly. "inside" has 1 to 4 points spread over the region, clearly on it
+            and away from its edges, at least one in each part that differs in color or lighting. "outside" has 0 to 3 points inside the box that belong to something else that could be confused with the region.
+            "label" names the selection in Spanish, in at most three words, in lowercase and without an article.
+        """.trimIndent()
+        return parseSelection(chat(model, system, "Select: $wish", photo, 0.0, effort = "low"))
+    }
+
     /** Pide ajustes de revelado para lograr el estilo descrito. No modifica píxeles. */
     fun suggest(model: String, wish: String, photo: Bitmap, edit: Edit): Edit {
         val keys = SUGGESTABLE.joinToString("\n") { "- ${it.key}: ${it.min.toInt()}..${it.max.toInt()} (${it.label})" }
@@ -144,10 +164,11 @@ open class OpenRouter(private val key: String) {
         return parseSuggestion(text, edit)
     }
 
-    private fun chat(model: String, system: String, ask: String, photo: Bitmap, temperature: Double): String {
+    private fun chat(model: String, system: String, ask: String, photo: Bitmap, temperature: Double, effort: String? = null): String {
         val body = buildJsonObject {
             put("model", model)
             put("temperature", temperature)
+            if (effort != null) putJsonObject("reasoning") { put("effort", effort) }
             putJsonObject("response_format") { put("type", "json_object") }
             putJsonArray("messages") {
                 addJsonObject {
@@ -289,6 +310,28 @@ open class OpenRouter(private val key: String) {
             }
             if (kind == Target.Kind.Area && boxes.isEmpty()) throw AiException("No encontré esa zona en la foto. Píntala sobre la foto.")
             return Target(kind, boxes, o["label"].text().orEmpty().take(40), o["instruction"].text().orEmpty().trim().take(600))
+        }
+
+        fun parseSelection(text: String): Selection {
+            val o = runCatching { json.parseToJsonElement(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1)).jsonObject }.getOrNull()
+                ?: throw AiException("No se entendió la respuesta del modelo. Inténtalo de nuevo.")
+            val label = o["label"].text().orEmpty().take(30)
+            fun numbers(e: JsonElement?) = (e as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.floatOrNull?.div(1000f)?.coerceIn(0f, 1f) }.orEmpty()
+            fun points(e: JsonElement?) = (e as? JsonArray).orEmpty().map(::numbers).filter { it.size == 2 }.map { Pt(it[1], it[0]) }
+            val hints = (o["items"] as? JsonArray).orEmpty().take(12).mapNotNull { e ->
+                val item = e as? JsonObject ?: return@mapNotNull null
+                val b = numbers(item["box"]).takeIf { it.size == 4 && it[2] > it[0] && it[3] > it[1] }?.let { Target.Box(it[1], it[0], it[3], it[2]) }
+                val inside = points(item["inside"]).take(4)
+                if (b == null && inside.isEmpty()) null else Hint(b, inside, points(item["outside"]).take(4))
+            }
+            val kind = when (o["target"].text()) {
+                "subject" -> Target.Kind.Subject
+                "background" -> Target.Kind.Background
+                "sky" -> Target.Kind.Sky
+                else -> Target.Kind.Area
+            }
+            if (kind == Target.Kind.Area && hints.isEmpty()) throw AiException("No encontré eso en la foto. Descríbelo de otra forma.")
+            return Selection(kind, hints, label)
         }
 
         fun ratio(s: String): Float? {

@@ -31,6 +31,15 @@ MODELS = {
         "https://github.com/isl-org/MiDaS/releases/download/v2_1/model-small.onnx",
         "2d8c6cb8f415229daf1eb041024208e2608c9f98e17c81cc7c6ecb449c56fd58",
     ),
+    # Contorno de un objeto a partir de puntos o cajas: MobileSAM, licencia Apache-2.0 (conversión a ONNX: MIT)
+    "trace-encoder.onnx": (
+        "https://huggingface.co/Acly/MobileSAM/resolve/0d3b403339b4674a82493d5e97964dd78089ddc8/mobile_sam_image_encoder.onnx",
+        "580f5fb648ea1062c0aabc26217aed56921985f03f0cbbd852bba81d760cc749",
+    ),
+    "trace-decoder.onnx": (
+        "https://huggingface.co/Acly/MobileSAM/resolve/0d3b403339b4674a82493d5e97964dd78089ddc8/sam_mask_decoder_multi.onnx",
+        "8976b90a87ba50a6a72217a5ff994f7d25ce16f2229fcc1ed259e1294c622ffe",
+    ),
 }
 
 

@@ -1,16 +1,19 @@
 // Funciones y uniforms compartidos por todas las pasadas.
 #define MAX_MASKS 8
+#define MAX_STEPS 48
 #define LOCALS 16
 
 uniform sampler2D uSrc;          // foto original (sRGB codificado, con mipmaps)
 uniform sampler2D uAi;           // R: cercanía (0 lejos, 1 cerca)  G: sujeto
-uniform highp sampler2DArray uMaskTex; // R: suma  G: resta
+uniform highp sampler2DArray uMaskTex; // R: valor o suma  G: resta
 uniform float uAspect;           // ancho / alto de la foto original
 uniform int uMaskCount;
-uniform vec4 uMaskHead[MAX_MASKS]; // tipo, invertir, intensidad, -
-uniform vec4 uMaskA[MAX_MASKS];
-uniform vec4 uMaskB[MAX_MASKS];
-uniform float uLocal[MAX_MASKS * LOCALS];
+uniform int uMaskEnd[MAX_MASKS];   // paso en el que termina cada máscara; ver MaskProgram.kt
+uniform vec4 uStep[MAX_STEPS];     // código, capa, b.x, b.y
+uniform vec4 uStepA[MAX_STEPS];
+uniform vec4 uLocal[MAX_MASKS * LOCALS / 4];
+
+float localValue(int mask, int k) { return uLocal[mask * (LOCALS / 4) + k / 4][k % 4]; }
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
@@ -50,11 +53,8 @@ vec3 labToLin(vec3 c) {
         dot(lms, vec3(-0.0041960863, -0.7034186147, 1.7076147010)));
 }
 
-// Valor 0..1 de la máscara i en la coordenada uv de la foto original.
-float maskValue(int i, vec2 uv, vec3 srcEnc) {
-    int type = int(uMaskHead[i].x + 0.5);
-    vec4 a = uMaskA[i];
-    vec4 b = uMaskB[i];
+// Valor 0..1 de una forma calculada en la coordenada uv de la foto original.
+float shapeValue(int type, vec4 a, vec2 b, vec2 uv, vec3 srcEnc) {
     float m = 0.0;
     if (type == 1) {                       // lineal: a.xy inicio, a.zw fin
         vec2 k = vec2(uAspect, 1.0);
@@ -78,8 +78,25 @@ float maskValue(int i, vec2 uv, vec3 srcEnc) {
         float dist = length(d * vec3(0.45, 1.6, 1.6));
         m = 1.0 - smoothstep(a.w * 0.5, a.w, dist);
     }
-    vec2 r = texture(uMaskTex, vec3(uv, float(i))).rg;
-    m = max(m, r.r) * (1.0 - r.g);
-    if (uMaskHead[i].y > 0.5) m = 1.0 - m;
-    return m * uMaskHead[i].z;
+    return m;
+}
+
+// Valor 0..1 de la máscara i: ejecuta sus pasos sobre una pila de cuatro valores (x es el último).
+float maskValue(int i, vec2 uv, vec3 srcEnc) {
+    vec4 st = vec4(0.0);
+    for (int k = i == 0 ? 0 : uMaskEnd[i - 1]; k < uMaskEnd[i]; k++) {
+        int code = int(uStep[k].x + 0.5);
+        if (code == 0) st = vec4(textureLod(uMaskTex, vec3(uv, uStep[k].y), 0.0).r, st.xyz);
+        else if (code < 10) st = vec4(shapeValue(code, uStepA[k], uStep[k].zw, uv, srcEnc), st.xyz);
+        else if (code == 10) {
+            vec2 r = textureLod(uMaskTex, vec3(uv, uStep[k].y), 0.0).rg;
+            st.x = max(st.x, r.r) * (1.0 - r.g);
+        }
+        else if (code == 11) st.x = 1.0 - st.x;
+        else {
+            float v = code == 12 ? st.y * (1.0 - st.x) : code == 13 ? st.x + st.y - st.x * st.y : st.x * st.y;
+            st = vec4(v, st.zw, 0.0);
+        }
+    }
+    return st.x;
 }

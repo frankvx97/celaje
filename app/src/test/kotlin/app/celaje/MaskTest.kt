@@ -1,0 +1,197 @@
+package app.celaje
+
+import app.celaje.ai.AiException
+import app.celaje.ai.OpenRouter
+import app.celaje.ai.Segmenter
+import app.celaje.ai.Target
+import app.celaje.data.json
+import app.celaje.model.Edit
+import app.celaje.model.Mask
+import app.celaje.model.MaskKind
+import app.celaje.model.MaskOp
+import app.celaje.model.Pt
+import app.celaje.model.Stroke
+import app.celaje.render.AreaCodec
+import app.celaje.render.MaskProgram
+import app.celaje.render.MaskRaster
+import app.celaje.render.MaskSource
+import app.celaje.render.Plane
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.hypot
+
+class MaskTest {
+    private var next = 100L
+    private val id = { next++ }
+    private val sky = Mask(1, MaskKind.Sky, "Cielo")
+    private val subject = Mask(2, MaskKind.Subject, "Sujeto")
+    private fun stroke(erase: Boolean = false) = Stroke(listOf(Pt(0.5f, 0.5f)), 0.2f, 0.5f, erase)
+
+    /** Ejecuta los pasos como lo hace maskValue() en common.glsl, en un punto donde se conoce cada forma. */
+    private fun value(m: Mask, sky: Float = 0f, subject: Float = 0f, painted: Float = 1f): Float {
+        val p = MaskProgram(listOf(m))
+        assertEquals(1, p.masks.size)
+        val st = ArrayDeque<Float>()
+        for (s in p.steps) when (s.code) {
+            MaskProgram.LAYER -> st.addLast(if (p.sources[s.layer] == MaskSource.Sky) sky else subject)
+            MaskProgram.EMPTY -> st.addLast(0f)
+            MaskProgram.INVERT -> st.addLast(1f - st.removeLast())
+            MaskProgram.STROKES -> {
+                val last = (p.sources[s.layer] as MaskSource.Painted).strokes.last()
+                st.addLast(if (last.erase) st.removeLast() * (1f - painted) else maxOf(st.removeLast(), painted))
+            }
+            else -> {
+                val b = st.removeLast()
+                val a = st.removeLast()
+                st.addLast(when (s.code) { MaskProgram.SUBTRACT -> a * (1f - b); MaskProgram.ADD -> a + b - a * b; else -> a * b })
+            }
+        }
+        assertEquals(1, st.size)
+        return st.last()
+    }
+
+    @Test
+    fun masksCombine() {
+        val minus = sky.combine(MaskOp.Subtract, subject, id)
+        assertEquals(1f, value(minus, sky = 1f, subject = 0f), 0f)
+        assertEquals(0f, value(minus, sky = 1f, subject = 1f), 0f)
+        assertEquals(1f, value(sky.combine(MaskOp.Add, subject, id), sky = 0f, subject = 1f), 0f)
+        assertEquals(0f, value(sky.combine(MaskOp.Intersect, subject, id), sky = 1f, subject = 0f), 0f)
+        // Restar algo que a su vez está combinado.
+        val nested = subject.combine(MaskOp.Subtract, minus, id)
+        assertEquals(0f, value(nested, sky = 1f, subject = 0f), 0f)
+        assertEquals(1f, value(nested, sky = 1f, subject = 1f), 0f)
+    }
+
+    @Test
+    fun orderOfTheStepsIsKept() {
+        // Lo pintado antes de restar también se resta; lo pintado después, se conserva.
+        val before = sky.copy(strokes = listOf(stroke())).combine(MaskOp.Subtract, subject, id)
+        assertEquals(0f, value(before, sky = 0f, subject = 1f), 0f)
+        assertEquals(1f, value(before.copy(strokes = before.strokes + stroke()), sky = 0f, subject = 1f), 0f)
+        // Una máscara invertida se combina tal como se ve.
+        val inverted = sky.copy(invert = true).combine(MaskOp.Subtract, subject, id)
+        assertEquals(0f, value(inverted, sky = 0f, subject = 1f), 0f)
+        assertEquals(1f, value(inverted, sky = 0f, subject = 0f), 0f)
+        assertEquals(sky.copy(invert = true), inverted.without(0))
+        val two = inverted.combine(MaskOp.Add, subject, id).without(0)
+        assertEquals(1f, value(two, sky = 0f, subject = 0f), 0f)
+    }
+
+    @Test
+    fun copiesAreIndependentAndRepeatedMapsShareLayer() {
+        val painted = subject.copy(strokes = listOf(stroke()), values = mapOf("exposure" to 1f))
+        val m = sky.combine(MaskOp.Subtract, painted, id)
+        assertTrue(m.parts[0].shape.id != painted.id)
+        assertTrue(m.parts[0].shape.values.isEmpty())
+        val p = MaskProgram(listOf(painted, m))
+        assertEquals(1, p.sources.count { it == MaskSource.Subject })
+        assertEquals(2, p.sources.count { it is MaskSource.Painted })
+        assertTrue(Edit(masks = listOf(Mask(3, MaskKind.Brush, "").combine(MaskOp.Add, sky, id))).needsAi)
+    }
+
+    @Test
+    fun limitsAreRespected() {
+        val brush = Mask(5, MaskKind.Brush, "", strokes = listOf(stroke()))
+        var m = brush
+        repeat(MaskProgram.MAX_LAYERS - 1) { m = m.combine(MaskOp.Add, brush, id) }
+        assertTrue(MaskProgram.fits(listOf(m)))
+        val over = m.combine(MaskOp.Add, brush, id)
+        assertFalse(MaskProgram.fits(listOf(over)))
+        // La que no cabe se omite y las demás se dibujan bien.
+        val p = MaskProgram(listOf(over, sky))
+        assertEquals(listOf(sky), p.masks)
+        assertEquals(listOf<MaskSource>(MaskSource.Sky), p.sources)
+        var deep = sky
+        repeat(MaskProgram.MAX_DEPTH) { deep = subject.combine(MaskOp.Subtract, deep, id) }
+        assertFalse(MaskProgram.fits(listOf(deep)))
+    }
+
+    @Test
+    fun editsSurviveSaving() {
+        val area = AreaCodec.encode(Plane(3, 2, floatArrayOf(0f, 1f, 0.5f, 1f, 0f, 0.2f)))
+        val e = Edit(masks = listOf(Mask(1, MaskKind.Prompt, "Blusa", area = area).combine(MaskOp.Subtract, subject, id)))
+        assertEquals(e, json.decodeFromString(Edit.serializer(), json.encodeToString(Edit.serializer(), e)))
+        // Una edición de la versión anterior sigue abriendo.
+        val old = """{"masks":[{"id":1,"kind":"Sky","name":"Cielo","invert":true}]}"""
+        assertEquals(sky.copy(invert = true), json.decodeFromString(Edit.serializer(), old).masks[0])
+    }
+
+    @Test
+    fun areasAreStoredSmall() {
+        val p = Plane(577, 1024).also { for (i in it.d.indices) it.d[i] = (200f - hypot(i % 577 - 280f, i / 577 - 500f)).coerceIn(0f, 4f) / 4f }
+        val s = AreaCodec.encode(p)
+        assertTrue("${s.length}", s.length < 20_000)
+        val q = AreaCodec.decode(s)!!
+        assertEquals(577, q.w)
+        assertTrue(p.d.indices.all { abs(p.d[it] - q.d[it]) < 0.011f })
+        assertNull(AreaCodec.decode("dañado"))
+    }
+
+    @Test
+    fun strokesPaintAndErase() {
+        val r = MaskRaster(1f)
+        val c = (512 * 1024 + 512) * 2
+        assertTrue(r.update(listOf(stroke())))
+        assertFalse(r.update(listOf(stroke())))
+        assertEquals(255, r.px[c].toInt() and 255)
+        r.update(listOf(stroke(), stroke(erase = true)))
+        assertEquals(0, r.px[c].toInt() and 255)
+        assertEquals(255, r.px[c + 1].toInt() and 255)
+        r.update(emptyList())
+        assertTrue(r.px.all { it == 0.toByte() })
+    }
+
+    @Test
+    fun selectionsAreParsed() {
+        val s = OpenRouter.parseSelection(
+            """```json
+            {"target":"items","items":[{"box":[100,200,500,600],"inside":[[300,400],[7]],"outside":[[120,210]]},{"box":[9,9,1,1]}],"label":"blusa"}
+            ```""",
+        )
+        assertEquals(Target.Kind.Area, s.kind)
+        assertEquals(1, s.hints.size)
+        assertEquals(Target.Box(0.2f, 0.1f, 0.6f, 0.5f), s.hints[0].box)
+        assertEquals(listOf(Pt(0.4f, 0.3f)), s.hints[0].inside)
+        assertEquals(Target.Kind.Sky, OpenRouter.parseSelection("""{"target":"sky","items":[]}""").kind)
+        assertThrows(AiException::class.java) { OpenRouter.parseSelection("""{"target":"none","items":[]}""") }
+        assertThrows(AiException::class.java) { OpenRouter.parseSelection("no sé") }
+    }
+
+    private fun plane(f: (Int, Int) -> Boolean) = Plane(300, 600, FloatArray(300 * 600) { if (f(it % 300, it / 300)) 1f else 0f })
+    private fun Plane.logits() = map { if (it > 0.5f) 8f else -8f }
+
+    @Test
+    fun missingPartsOfTheSubjectAreRecovered() {
+        // El torso está; las piernas no. Uno de los contornos se confunde con un poste.
+        val torso = plane { x, y -> x in 100..200 && y in 100..300 }
+        val body = plane { x, y -> x in 100..200 && y in 100..500 }
+        val post = plane { x, y -> x in 100..200 && y in 100..500 || x in 230..280 && y > 200 }
+        val r = Segmenter.complete(torso, listOf(body, post, body).map { it.logits() })
+        fun at(x: Int, y: Int) = r.d[y * 300 + x]
+        assertTrue(at(150, 450) > 0.95f && at(150, 302) > 0.9f)
+        assertTrue(at(250, 400) < 0.05f && at(60, 400) < 0.05f)
+        // Un contorno apenas más ancho no engorda el borde.
+        val wide = plane { x, y -> x in 97..203 && y in 97..303 }
+        assertEquals(torso, Segmenter.complete(torso, List(3) { wide.logits() }))
+        // Si miran a otra parte, no se cambia nada.
+        val other = plane { x, y -> x < 80 && y > 350 }
+        assertEquals(torso, Segmenter.complete(torso, List(3) { other.logits() }))
+    }
+
+    @Test
+    fun pointsFallInsideTheMask() {
+        val ring = plane { x, y -> hypot(x - 150f, y - 300f) in 80f..120f }
+        for (n in 2..6) {
+            val pts = Segmenter.spread(ring, n)
+            assertEquals(n, pts.toSet().size)
+            assertTrue(pts.all { ring.d[(it.y * 600).toInt() * 300 + (it.x * 300).toInt()] == 1f })
+        }
+        assertTrue(Segmenter.spread(Plane(300, 600), 3).isEmpty())
+    }
+}
