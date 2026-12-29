@@ -5,7 +5,8 @@
 
 Las dos carpetas salen de RenderChecks. Falla si falta una imagen en alguna, o si dos se distinguen a simple vista.
 Los modelos de IA no dan exactamente lo mismo en cada procesador, así que sus mapas y lo que depende de ellos tienen
-un margen mayor. Requiere numpy y pillow.
+un margen mayor. El emulador x86 de GitHub no aplica el mezclador de color (con una GPU real o en un Mac sí): para
+compararlo, las capturas de Android tienen que salir de otro equipo. Requiere numpy y pillow.
 """
 import pathlib
 import sys

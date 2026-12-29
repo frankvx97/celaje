@@ -57,7 +57,7 @@ import app.celaje.str
 // Lo que cada sistema hace a su manera: hojas, diálogos, menús, campos, avisos y permisos. iOS tiene su propia
 // versión de este archivo, con las mismas funciones, en ios/src/iosMain/kotlin/app/celaje/ui/Platform.kt.
 
-/** Hoja que sube desde abajo. */
+/** Hoja que sube desde abajo. El margen de la barra del sistema ya lo pone ella. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) =

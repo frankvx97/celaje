@@ -8,16 +8,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -164,8 +160,7 @@ private fun screen(context: Context, content: @Composable () -> Unit) = ComposeU
     }
 }.apply { overrideUserInterfaceStyle = UIUserInterfaceStyle.UIUserInterfaceStyleDark }
 
-/** Hoja que sube desde abajo, tan alta como su contenido. Se cierra deslizándola. */
-@OptIn(ExperimentalLayoutApi::class)
+/** Hoja que sube desde abajo, tan alta como su contenido. Se cierra deslizándola. El margen de abajo ya lo pone ella. */
 @Composable
 fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) {
     val context = LocalContext.current
@@ -188,7 +183,7 @@ fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) {
                         main { vc.sheetPresentationController?.let { s -> s.animateChanges { s.invalidateDetents() } } }
                     }
                     layout(p.width, c.maxHeight) { p.place(0, 0) }
-                }.consumeWindowInsets(WindowInsets.systemBars),
+                },
             ) { Column(Modifier.padding(top = 24.dp)) { body() } }
         }
         vc.view.backgroundColor = Ink.panel.ui()
@@ -196,8 +191,8 @@ fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) {
             detents = listOf(
                 UISheetPresentationControllerDetent.customDetentWithIdentifier("contenido") { c ->
                     most = c?.maximumDetentValue ?: most
-                    // Debajo, iOS agrega el espacio de la barra de inicio, que ya hace de margen.
-                    min(if (vc.view.window?.safeAreaInsets?.useContents { bottom > 0 } == true) tall - 16 else tall, most)
+                    // Debajo, iOS agrega el espacio de la barra de inicio, 10 puntos más alto que el de Android.
+                    min(if (vc.view.window?.safeAreaInsets?.useContents { bottom > 0 } == true) tall - 10 else tall, most)
                 },
             )
             prefersGrabberVisible = true

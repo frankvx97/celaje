@@ -427,7 +427,8 @@ private fun ModelPicker(current: List<Recommended>, onClose: () -> Unit, onDone:
         Column(Modifier.fillMaxWidth().imePadding()) {
             Text(str(R.string.models), Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge)
             Field(query, str(R.string.models_search), Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) { query = it }
-            LazyColumn(Modifier.height(380.dp)) {
+            // Con el teclado abierto cede sitio: los botones de abajo siempre se ven.
+            LazyColumn(Modifier.weight(1f, fill = false).height(380.dp)) {
                 val known = app.models.recommended.map { it.id }.toSet()
                 val listed = if (query.isBlank()) app.models.recommended + picked.filter { it.id !in known }
                 else all.filter { it.name.contains(query, true) || it.id.contains(query, true) }.map(app.models::wrap)

@@ -76,7 +76,7 @@ fun ExportSheet(m: EditorModel, onClose: () -> Unit) {
         }
     }
     Sheet(onClose) {
-        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             Text(str(R.string.export), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp))
             Section(str(R.string.export_format))
             ChipRow { ExportFormat.entries.forEach { f -> Chip(f.label, f == format) { format = f } } }
