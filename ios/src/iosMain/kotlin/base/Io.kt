@@ -92,6 +92,8 @@ class File(name: String) {
     fun writeText(s: String) = writeBytes(s.encodeToByteArray())
     fun appendText(s: String) = FileOutputStream(this, true).use { it.write(s.encodeToByteArray()) }
 
+    fun copyTo(to: File) = inputStream().use { i -> to.outputStream().use { o -> i.copyTo(o) } }
+
     override fun equals(other: Any?) = other is File && path == other.path
     override fun hashCode() = path.hashCode()
     override fun toString() = path

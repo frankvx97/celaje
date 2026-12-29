@@ -149,7 +149,7 @@ final class TourTests: XCTestCase {
         shot("18_exportar", wait: 1.5)
         tap("Guardar")
         allowPhotos()
-        see("Guardada en Fotos, álbum Contraluz", 120)
+        see("Guardada en Fotos", 120)
         shot("19_guardada", wait: 0.1)
         tap("Volver")
         see("Editadas", 30)

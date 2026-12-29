@@ -70,6 +70,7 @@ import app.celaje.model.Edit
 import app.celaje.plural
 import app.celaje.render.Exporter
 import app.celaje.str
+import app.celaje.untilDone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -130,7 +131,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
             var ok = 0
             list.forEachIndexed { i, u ->
                 busy = str(R.string.batch_progress, label, i + 1, list.size)
-                withContext(Dispatchers.Default) { runCatching { work(u) } }.onSuccess { ok++ }
+                untilDone { withContext(Dispatchers.Default) { runCatching { work(u) } } }.onSuccess { ok++ }
             }
             busy = null
             message = if (ok == list.size) success(done(ok)) else warning(str(R.string.batch_errors, done(ok), list.size - ok))

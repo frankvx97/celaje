@@ -9,8 +9,8 @@ if [ ! -f app/src/main/assets/models/depth.onnx ]; then
 fi
 python3 tools/metal_shaders.py --check || { echo "error: Los shaders de Metal no están al día."; exit 1; }
 
-# La misma versión que usa Android. NuGet es donde se publica el paquete oficial para iOS.
-version=1.28.0
+# La misma versión que usa Android; al cambiarla hay que poner también su suma. NuGet es donde se publica el paquete oficial para iOS.
+version=$(sed -n 's/^onnxruntime *= *"\(.*\)"/\1/p' gradle/libs.versions.toml)
 sum=769d1d3ea8ab6cd69f737c9dd4d4462aa4ad0ccfa106eaf506efc40d7bead5db
 ort=ios/build/onnxruntime-$version
 if [ ! -d "$ort/onnxruntime.xcframework" ]; then
@@ -30,7 +30,4 @@ if ! java -version >/dev/null 2>&1; then
     [ -n "$j" ] && [ -x "$j/bin/java" ] && export JAVA_HOME="$j" && break
   done
 fi
-# Kotlin sin optimizar es demasiado lento para revelar fotos: se usa optimizado también al desarrollar. Lo que cambia
-# con la configuración es si la app lleva dentro las pruebas (src/pruebas) o no.
-export KOTLIN_FRAMEWORK_BUILD_TYPE=release
 ./gradlew -p ios embedAndSignAppleFrameworkForXcode --console=plain ${CONTRALUZ_VERSION:+-Pcontraluz.version=$CONTRALUZ_VERSION}

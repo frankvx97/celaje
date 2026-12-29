@@ -14,7 +14,6 @@ class Locale(internal val id: String) {
 
     companion object {
         val US = Locale("en_US")
-        fun forLanguageTag(tag: String) = Locale(tag.replace('-', '_'))
     }
 }
 

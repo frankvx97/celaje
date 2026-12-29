@@ -5,9 +5,6 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 
-/** Una vez que la app terminó. [unexpected] distingue un fallo de un cierre normal. */
-class Exit(val at: Long, val unexpected: Boolean, val text: String)
-
 /** Lo que la bitácora pregunta al sistema. */
 object Phone {
     fun describe(context: Context): String {

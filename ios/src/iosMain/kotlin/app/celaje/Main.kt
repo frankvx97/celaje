@@ -41,7 +41,9 @@ object Main {
         val scoped = url.startAccessingSecurityScopedResource()
         try {
             val copy = File(app.cacheDir, "recibida." + File(path).extension)
-            File(path).inputStream().use { i -> copy.outputStream().use { i.copyTo(it) } }
+            File(path).copyTo(copy)
+            // iOS deja en Inbox una copia que nadie más borra.
+            if ("/Documents/Inbox/" in path) File(path).delete()
             incoming = Uri.fromFile(copy).buildUpon().fragment(System.nanoTime().toString()).build()
         } catch (e: java.io.IOException) {
             android.util.Log.w("Contraluz", "Foto recibida", e)

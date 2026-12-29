@@ -62,7 +62,12 @@ class Store(private val context: Context) {
         val tmp = File(edits, id(uri) + ".tmp")
         tmp.writeText(json.encodeToString(EditRecord.serializer(), EditRecord(uri.toString(), System.currentTimeMillis(), edit)))
         tmp.renameTo(f)
-        thumb?.let { t -> File(thumbs, id(uri) + ".jpg").outputStream().use { t.compress(Bitmap.CompressFormat.JPEG, 88, it) } }
+        thumb?.let { saveThumb(uri, it) }
+        Unit
+    }
+
+    fun saveThumb(uri: Uri, thumb: Bitmap): Unit = lock.hold {
+        File(thumbs, id(uri) + ".jpg").outputStream().use { thumb.compress(Bitmap.CompressFormat.JPEG, 88, it) }
         Unit
     }
 

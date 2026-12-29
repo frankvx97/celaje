@@ -128,7 +128,7 @@ object Photos {
         val file = File(dir, "${System.currentTimeMillis()}.img")
         val from = File(uri.path!!)
         if (!from.exists()) throw IOException(str(R.string.photo_read_failed))
-        from.inputStream().use { i -> file.outputStream().use { i.copyTo(it) } }
+        from.copyTo(file)
         return Uri.fromFile(file)
     }
 

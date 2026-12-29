@@ -1,5 +1,7 @@
 package app.celaje.ui
 
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -295,3 +297,7 @@ class MenuOption(
 
 /** Letras que admite un nombre puesto por la persona. */
 const val NAME_LIMIT = 30
+
+/** Teclado para un campo; con [secret], el de contraseñas. */
+fun keyboard(action: ImeAction = ImeAction.Default, secret: Boolean = false) =
+    KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Unspecified, imeAction = action)

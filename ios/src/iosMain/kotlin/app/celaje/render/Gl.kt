@@ -16,6 +16,11 @@ import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
+import platform.UIKit.UIApplicationWillEnterForegroundNotification
+import platform.UIKit.UIApplicationDidEnterBackgroundNotification
+import platform.Foundation.NSOperationQueue
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSCondition
 import platform.Accelerate.vImageConvert_PlanarFtoPlanar16F
 import platform.Accelerate.vImage_Buffer
 import platform.Foundation.NSError
@@ -68,6 +73,38 @@ internal object Gpu {
     }
 }
 
+/** iOS no deja usar la GPU mientras la app no está a la vista: lo que se envía entonces espera a que vuelva. */
+internal object InSight {
+    private val gate = NSCondition()
+    private var away = false
+    private var last: MTLCommandBufferProtocol? = null
+
+    init {
+        fun on(name: String?, work: () -> Unit) = NSNotificationCenter.defaultCenter.addObserverForName(name, null, NSOperationQueue.mainQueue) { work() }
+        on(UIApplicationDidEnterBackgroundNotification) {
+            gate.lock()
+            away = true
+            gate.unlock()
+            // Lo ya enviado termina antes de que iOS cierre el paso.
+            last?.waitUntilCompleted()
+        }
+        on(UIApplicationWillEnterForegroundNotification) {
+            gate.lock()
+            away = false
+            gate.broadcast()
+            gate.unlock()
+        }
+    }
+
+    fun commit(c: MTLCommandBufferProtocol) {
+        gate.lock()
+        while (away) gate.wait()
+        c.commit()
+        last = c
+        gate.unlock()
+    }
+}
+
 /** Lo enlazado en este hilo, como el contexto actual de OpenGL. */
 @ThreadLocal
 internal object Now {
@@ -81,7 +118,7 @@ internal object Now {
     inline fun send(work: (MTLCommandBufferProtocol) -> Unit) {
         val c = checkNotNull(Gpu.queue.commandBuffer()) { "Metal no respondió" }
         work(c)
-        c.commit()
+        InSight.commit(c)
         last = c
     }
 
@@ -315,11 +352,6 @@ class TexStack(side: Int, val count: Int, private val pixels: Pixels) {
     fun delete() = tex.delete()
 }
 
-/** Donde se dibuja: una textura o la pantalla. */
-interface Surface {
-    fun bind(w: Int, h: Int)
-}
-
 object Screen : Surface {
     override fun bind(w: Int, h: Int) { Now.onto = checkNotNull(Now.screen).texture as MTLTextureProtocol }
 }
@@ -345,9 +377,6 @@ class Target(private val pixels: Pixels) : Surface {
 
     fun delete() = tex.delete()
 }
-
-fun floatBuffer(a: FloatArray): FloatBuffer =
-    ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(a).apply { position(0) }
 
 /** Trabajo en la GPU para exportar sin tocar la pantalla. Úsese siempre desde un mismo hilo. */
 class OffscreenContext : AutoCloseable {

@@ -26,6 +26,7 @@ class RenderTest {
     private val out = File(app.getExternalFilesDir(null), "shots/motor").apply { mkdirs() }
     private val checks = RenderChecks(app, out) { inst.context.assets.open(it) }
 
+    @Test fun withoutEditsThePhotoIsUntouched() = checks.withoutEditsThePhotoIsUntouched()
     @Test fun cropAndSizeAreRespected() = checks.cropAndSizeAreRespected()
     @Test fun aCropPastTheEdgeLeavesNoLine() = checks.aCropPastTheEdgeLeavesNoLine()
     @Test fun sceneIsDetectedAndBackgroundBlurs() = checks.sceneIsDetectedAndBackgroundBlurs()

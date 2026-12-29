@@ -10,3 +10,6 @@ inline fun <T> Lock.hold(work: () -> T): T = withLock(work)
 
 /** Corre [work] en un hilo aparte. */
 fun background(work: () -> Unit) { Thread(work).start() }
+
+/** Hace [work] hasta el final aunque la persona salga de la app. Android la deja seguir. */
+suspend fun <T> untilDone(work: suspend () -> T): T = work()

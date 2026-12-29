@@ -26,11 +26,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
+        // Antes que la pantalla, para que abra directo en la foto recibida.
+        receive(options.urlContexts)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = Main.shared.screen()
         window.makeKeyAndVisible()
         self.window = window
-        receive(options.urlContexts)
     }
 
     func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) { receive(contexts) }

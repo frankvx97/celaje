@@ -9,6 +9,7 @@ import kotlinx.cinterop.ObjCObjectVar
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
 import platform.BackgroundTasks.BGAppRefreshTaskRequest
+import platform.BackgroundTasks.BGTaskRequest
 import platform.BackgroundTasks.BGTaskScheduler
 import platform.Foundation.NSDate
 import platform.Foundation.NSError
@@ -47,6 +48,7 @@ class Notices(@Suppress("UNUSED_PARAMETER") context: Context) {
             return true
         }
         if (!registered) return false
+        if (waiting()) return true
         val request = BGAppRefreshTaskRequest(JOB).apply { earliestBeginDate = NSDate.dateWithTimeIntervalSinceNow(24 * 3600.0) }
         return memScoped {
             val e = alloc<ObjCObjectVar<NSError?>>()
@@ -55,6 +57,18 @@ class Notices(@Suppress("UNUSED_PARAMETER") context: Context) {
                 if (!it) android.util.Log.w("Contraluz", "No se pudo programar la búsqueda: ${e.value?.localizedDescription}")
             }
         }
+    }
+
+    /** Ya hay una búsqueda pedida. Pedirla otra vez la dejaría para un día después. */
+    private fun waiting(): Boolean {
+        var yes = false
+        val done = dispatch_semaphore_create(0)
+        BGTaskScheduler.sharedScheduler.getPendingTaskRequestsWithCompletionHandler { all ->
+            yes = all.orEmpty().any { (it as BGTaskRequest).identifier == JOB }
+            dispatch_semaphore_signal(done)
+        }
+        dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 1_000_000_000))
+        return yes
     }
 
     /** Muestra un aviso que abre el detalle de la versión nueva. Devuelve false si no hay permiso. */

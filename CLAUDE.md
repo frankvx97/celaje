@@ -46,7 +46,7 @@ El job de emulador de GitHub tarda unos 13 minutos por empujón. En un Mac con A
 4. Mira las capturas de `shots/` cuando cambie la interfaz: `TourTest` comprueba el recorrido, no el aspecto.
 5. Empuja cuando lo anterior pase. Junta los arreglos en un solo empujón: cada uno cancela y reinicia el job.
 
-`TourTest` (en español) y `tools/emulator_tests.sh` (en inglés) buscan los controles por su texto o su `contentDescription`. Si cambias uno, actualízalos.
+`TourTest` (en español) y `tools/emulator_tests.sh` (en inglés) buscan los controles por su texto o su `contentDescription`; en iOS lo hace `ios/ContraluzUITests/TourTests.swift` (en español). Si cambias uno, actualízalos.
 
 ## Textos en dos idiomas
 

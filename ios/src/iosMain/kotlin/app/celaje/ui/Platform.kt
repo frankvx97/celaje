@@ -369,20 +369,21 @@ fun Field(value: String, label: String, modifier: Modifier = Modifier, placehold
     }
 }
 
-/** Teclado para un campo; con [secret], el de contraseñas. */
-fun keyboard(action: ImeAction = ImeAction.Default, secret: Boolean = false) =
-    KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Unspecified, imeAction = action)
-
 /** Interruptor de encendido y apagado. */
 @Composable
 fun Toggle(on: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     val change by rememberUpdatedState(onChange)
+    val now by rememberUpdatedState(on)
     UIKitView(
         {
             UISwitch(CGRectZero.readValue()).apply {
                 overrideUserInterfaceStyle = UIUserInterfaceStyle.UIUserInterfaceStyleDark
                 onTintColor = Ink.accent.ui()
-                addAction(UIAction.actionWithHandler { change(isOn()) }, UIControlEventValueChanged)
+                addAction(UIAction.actionWithHandler {
+                    change(isOn())
+                    // Se mueve solo al tocarlo: si el cambio no se pudo hacer, vuelve a su lugar.
+                    later(300) { if (isOn() != now) setOn(now, true) }
+                }, UIControlEventValueChanged)
             }
         },
         modifier.size(SWITCH.first, SWITCH.second),
@@ -431,13 +432,14 @@ private class Picked(private val dir: File, private val done: (List<Uri>) -> Uni
                 val from = url?.path?.let(::File)
                 if (from != null) runCatching {
                     val to = File(dir, "$i.${from.extension}")
-                    from.inputStream().use { a -> to.outputStream().use { b -> a.copyTo(b) } }
+                    from.copyTo(to)
                     files[i] = to
                 }
                 dispatch_group_leave(all)
             }
         }
-        dispatch_group_notify(all, dispatch_get_main_queue()) { done(files.filterNotNull().map(Uri::fromFile)) }
+        // La que no se pudo leer (por ejemplo, sin conexión y guardada en iCloud) pasa igual: al abrirla sale el error.
+        dispatch_group_notify(all, dispatch_get_main_queue()) { done(files.mapIndexed { i, f -> Uri.fromFile(f ?: File(dir, "$i.falta")) }) }
     }
 }
 

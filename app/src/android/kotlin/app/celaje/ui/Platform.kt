@@ -117,10 +117,6 @@ fun Field(value: String, label: String, modifier: Modifier = Modifier, placehold
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None, keyboardOptions = keyboard(secret = secret),
     )
 
-/** Teclado para un campo; con [secret], el de contraseñas. */
-fun keyboard(action: ImeAction = ImeAction.Default, secret: Boolean = false) =
-    KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Unspecified, imeAction = action)
-
 /** Interruptor de encendido y apagado. */
 @Composable
 fun Toggle(on: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) = Switch(on, onChange, modifier)

@@ -56,6 +56,7 @@ import app.celaje.render.PhotoView
 import app.celaje.render.downscale
 import app.celaje.hold
 import app.celaje.str
+import app.celaje.untilDone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -416,8 +417,10 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     private fun save() {
         saveJob?.cancel()
         saveJob = viewModelScope.launch {
-            delay(700)
-            saveNow()
+            untilDone {
+                delay(700)
+                saveNow()
+            }
         }
     }
 
@@ -425,12 +428,13 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         val u = uri ?: return@withLock
         val e = edit
         val past = timeline
-        val thumb = if (e.isIdentity) null else render { it.preview(e, 640) }
         runCatching {
             withContext(Dispatchers.IO) {
-                store.save(u, e, thumb)
+                store.save(u, e, null)
                 store.saveTimeline(u, past)
             }
+            // La miniatura va después: si la app se cierra mientras se dibuja, la edición ya está a salvo.
+            if (!e.isIdentity) render { it.preview(e, 640) }?.let { t -> withContext(Dispatchers.IO) { store.saveThumb(u, t) } }
         }
             .onFailure { if (it is CancellationException) throw it else message = failure(str(R.string.edit_save_failed)) }
         Unit
@@ -1230,7 +1234,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         progress = -1f
         viewModelScope.launch {
             try {
-                work(host.openRouter(key))
+                untilDone { work(host.openRouter(key)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -1264,8 +1268,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
             try {
                 detectJob?.join()
                 val e = edit
-                val out = withContext(Dispatchers.Default) {
-                    Export.run(getApplication(), u, e, o) { progress = it }
+                val out = untilDone {
+                    withContext(Dispatchers.Default) { Export.run(getApplication(), u, e, o) { progress = it } }
                 }
                 done(out)
             } catch (t: Throwable) {

@@ -94,6 +94,9 @@ kotlin {
             baseName = "Nucleo"
             isStatic = true
             binaryOption("bundleId", "app.celaje.nucleo")
+            // Sin optimizar es demasiado lento para revelar fotos: también se optimiza al desarrollar.
+            optimized = true
+            debuggable = false
         }
     }
     sourceSets {

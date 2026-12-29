@@ -12,8 +12,6 @@ import kotlinx.cinterop.readValue
 import kotlinx.cinterop.useContents
 import platform.CoreGraphics.CGRectZero
 import platform.CoreGraphics.CGSizeMake
-import platform.Foundation.NSNotificationCenter
-import platform.Foundation.NSOperationQueue
 import platform.Metal.MTLClearColorMake
 import platform.Metal.MTLLoadActionClear
 import platform.Metal.MTLPixelFormatBGRA8Unorm
@@ -22,8 +20,6 @@ import platform.Metal.MTLStoreActionStore
 import platform.Metal.MTLTextureProtocol
 import platform.QuartzCore.CAMetalLayer
 import platform.QuartzCore.CATransaction
-import platform.UIKit.UIApplicationDidEnterBackgroundNotification
-import platform.UIKit.UIApplicationWillEnterForegroundNotification
 import platform.UIKit.UIColor
 import platform.UIKit.UIScreen
 import platform.UIKit.UIView
@@ -101,7 +97,7 @@ class PhotoView(
     /** Ejecuta [work] en el hilo de la interfaz. */
     fun post(work: () -> Unit) = dispatch_async(dispatch_get_main_queue(), work)
 
-    /** Al volver a la pantalla se dibuja de nuevo; mientras no se ve, [Loop] se detiene solo. */
+    /** Al volver a la pantalla se dibuja de nuevo; mientras no se ve, [InSight] retiene lo que toca la GPU. */
     fun onResume() = requestRender()
     fun onPause() {}
 
@@ -205,40 +201,20 @@ private class Host(private val metal: CAMetalLayer, private val resized: (Int, I
     }
 }
 
-/** Hilo con su lista de tareas. Se detiene mientras la app no está a la vista: ahí iOS no deja usar la GPU. */
+/** Hilo con su lista de tareas. */
 @OptIn(ObsoleteWorkersApi::class)
 private class Loop {
     private val worker = Worker.start(name = "Contraluz Metal")
     private val lock = Lock()
-    private val held = ArrayList<() -> Unit>()
-    private var paused = false
     private var ended = false
-    private val watching = listOf(
-        watch(UIApplicationDidEnterBackgroundNotification) { lock.hold { paused = true } },
-        watch(UIApplicationWillEnterForegroundNotification) {
-            lock.hold {
-                paused = false
-                held.forEach(::run)
-                held.clear()
-            }
-        },
-    )
-
-    private fun watch(name: String?, work: () -> Unit) =
-        NSNotificationCenter.defaultCenter.addObserverForName(name, null, NSOperationQueue.mainQueue) { work() }
 
     private fun run(work: () -> Unit) = worker.executeAfter(0L) { autoreleasepool { work() } }
 
-    fun post(work: () -> Unit) = lock.hold {
-        if (ended) return@hold
-        if (paused) held += work else run(work)
-    }
+    fun post(work: () -> Unit) = lock.hold { if (!ended) run(work) }
 
     fun end(last: () -> Unit) = lock.hold {
         if (ended) return@hold
         ended = true
-        held.clear()
-        watching.forEach { NSNotificationCenter.defaultCenter.removeObserver(it) }
         run(last)
         worker.requestTermination(processScheduledJobs = true)
         Unit

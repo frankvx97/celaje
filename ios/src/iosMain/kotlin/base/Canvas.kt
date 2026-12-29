@@ -42,7 +42,6 @@ object Color {
     const val WHITE = -1
     const val RED = -0x10000
     const val BLUE = -0xFFFF01
-    const val TRANSPARENT = 0
 }
 
 object PorterDuff {

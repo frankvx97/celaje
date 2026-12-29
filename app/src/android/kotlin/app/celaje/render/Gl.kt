@@ -145,11 +145,6 @@ class TexStack(private val side: Int, val count: Int, private val pixels: Pixels
     fun delete() = tex.delete()
 }
 
-/** Donde se dibuja: una textura o la pantalla. */
-interface Surface {
-    fun bind(w: Int, h: Int)
-}
-
 object Screen : Surface {
     override fun bind(w: Int, h: Int) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
@@ -184,9 +179,6 @@ class Target(private val pixels: Pixels) : Surface {
         GLES30.glDeleteFramebuffers(1, intArrayOf(fbo), 0)
     }
 }
-
-fun floatBuffer(a: FloatArray): FloatBuffer =
-    ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(a).apply { position(0) }
 
 /** Contexto GL propio, para exportar sin tocar la pantalla. Úsese siempre desde un mismo hilo. */
 class OffscreenContext : AutoCloseable {

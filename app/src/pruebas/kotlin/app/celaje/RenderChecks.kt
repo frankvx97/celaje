@@ -211,6 +211,7 @@ class RenderChecks(private val app: ContraluzApp, private val out: File, private
 
     /** Todas, con su nombre. */
     val all: List<Pair<String, () -> Unit>> = listOf(
+        "withoutEditsThePhotoIsUntouched" to ::withoutEditsThePhotoIsUntouched,
         "cropAndSizeAreRespected" to ::cropAndSizeAreRespected,
         "aCropPastTheEdgeLeavesNoLine" to ::aCropPastTheEdgeLeavesNoLine,
         "sceneIsDetectedAndBackgroundBlurs" to ::sceneIsDetectedAndBackgroundBlurs,

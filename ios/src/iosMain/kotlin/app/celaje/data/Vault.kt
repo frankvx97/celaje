@@ -30,6 +30,7 @@ import platform.Security.kSecClass
 import platform.Security.kSecClassGenericPassword
 import platform.Security.kSecReturnData
 import platform.Security.kSecValueData
+import platform.UIKit.UIApplication
 
 /** Guarda la clave de OpenRouter en el llavero del teléfono, sin copias en otros equipos. */
 class Vault(context: Context) {
@@ -45,6 +46,7 @@ class Vault(context: Context) {
         }
         set(v) {
             query { SecItemDelete(it) }
+            prefs.edit().putBoolean(KNOWN, true).apply()
             if (v == null) return
             val status = query { q ->
                 val data = CFBridgingRetain(v.encodeToByteArray().toData())
@@ -57,10 +59,8 @@ class Vault(context: Context) {
 
     init {
         // El llavero sobrevive a desinstalar la app: una instalación nueva empieza sin clave, como en Android.
-        if (!prefs.getBoolean(KNOWN, false)) {
-            secret = null
-            prefs.edit().putBoolean(KNOWN, true).apply()
-        }
+        // Con el teléfono recién encendido y sin desbloquear no se puede leer nada: ahí no se decide.
+        if (!prefs.getBoolean(KNOWN, false) && UIApplication.sharedApplication.protectedDataAvailable) secret = null
     }
 
     private fun <T> query(work: (CFMutableDictionaryRef?) -> T): T {

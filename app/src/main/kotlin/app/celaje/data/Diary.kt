@@ -10,6 +10,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Una vez que la app terminó. [unexpected] distingue un fallo de un cierre normal. */
+class Exit(val at: Long, val unexpected: Boolean, val text: String)
+
 /**
  * Bitácora local de tiempos y fallos. No sale del teléfono: solo se comparte si la persona lo pide.
  * No guarda fotos, nombres de archivo ni claves.
