@@ -395,7 +395,11 @@ fun CropOverlay(m: EditorModel, ratio: Float?, modifier: Modifier = Modifier) {
                         c0.copy(l = c0.l + dx, r = c0.r + dx, t = c0.t + dy, b = c0.b + dy)
                     } else resize(c0, dx, dy, left, right, top, bottom, lock?.let { it * img.height / img.width })
                     // Si no cabe completo, se acerca lo más posible al borde.
-                    if (next != null) fitBetween(m, m.edit.crop, next)?.let(m::setCrop)
+                    if (next != null) {
+                        val (w, h) = m.srcSize
+                        val from = Geometry.settle(w, h, m.edit.crop)
+                        m.setCrop(Geometry.approach(w, h, from, next, slide = move || lock == null))
+                    }
                     if (!ev.changes.any { it.pressed }) break
                 }
                 dragging = false
@@ -462,22 +466,4 @@ private fun resize(c: Crop, dx: Float, dy: Float, left: Boolean, right: Boolean,
         }
     }
     return c.copy(l = l, t = t, r = r, b = b).takeIf { it.w >= small / 2 && it.h >= small / 2 }
-}
-
-private fun fitBetween(m: EditorModel, now: Crop, to: Crop): Crop? {
-    val (w, h) = m.srcSize
-    val from = Geometry.settle(w, h, now)
-    if (Geometry.fits(w, h, to)) return to
-    if (!Geometry.fits(w, h, from)) return null
-    fun mix(s: Float) = to.copy(
-        l = from.l + (to.l - from.l) * s, t = from.t + (to.t - from.t) * s,
-        r = from.r + (to.r - from.r) * s, b = from.b + (to.b - from.b) * s,
-    )
-    var lo = 0f
-    var hi = 1f
-    repeat(16) {
-        val mid = (lo + hi) / 2
-        if (Geometry.fits(w, h, mix(mid))) lo = mid else hi = mid
-    }
-    return if (lo > 1e-4f) mix(lo) else null
 }
