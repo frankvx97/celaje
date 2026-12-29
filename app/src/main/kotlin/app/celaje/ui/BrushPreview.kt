@@ -3,6 +3,7 @@ package app.celaje.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.runtime.Composable
@@ -58,8 +59,7 @@ private const val STOPS = 16
 
 private val SIZE = Param("brush.size", "Tamaño del pincel", 2f, 100f, default = 20f)
 private val SOFT = Param("brush.soft", "Difuminado", 0f, 100f, default = 70f)
-
-private val OPACITY = Param("brush.opacity", "Opacidad del pincel", 5f, 100f, default = 100f)
+private val OPACITY = Param("brush.opacity", "Opacidad", 5f, 100f, default = 100f)
 
 /** El trazo se hace más grueso al presionar más. Solo aparece si la pantalla tiene un lápiz que lo mide. */
 @Composable
@@ -83,6 +83,9 @@ fun BrushControls(m: EditorModel, opacity: Boolean = true) {
     val show = remember(m) { { m.brushShown = true } }
     val hide = remember(m) { { m.brushShown = false } }
     ParamSlider(SIZE, m.brushSize * 400f, show, { m.brushSize = it / 400f }, hide)
-    ParamSlider(SOFT, (1f - m.brushHard) * 100f, show, { m.brushHard = 1f - it / 100f }, hide)
-    if (opacity) ParamSlider(OPACITY, m.brushOpacity * 100f, show, { m.brushOpacity = it / 100f }, hide)
+    // Lado a lado, para que todo el pincel quepa en el panel sin desplazarlo.
+    Row {
+        ParamSlider(SOFT, (1f - m.brushHard) * 100f, show, { m.brushHard = 1f - it / 100f }, hide, Modifier.weight(1f))
+        if (opacity) ParamSlider(OPACITY, m.brushOpacity * 100f, show, { m.brushOpacity = it / 100f }, hide, Modifier.weight(1f))
+    }
 }

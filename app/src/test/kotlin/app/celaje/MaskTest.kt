@@ -164,6 +164,7 @@ class MaskTest {
         // El trazo vuelve sobre sí mismo y crece punto a punto: no se acumula.
         for (n in 1..3) r.update(listOf(line(0.5f, n = n)))
         assertEquals(0.5f, r.seen(0.5f, 0.5f), 0.01f)
+        assertEquals("donde empezó", 0.5f, r.seen(0.3f, 0.5f), 0.01f)
         assertEquals(1f, r.seen(0.5f, 0.5f, shape = 1f), 0.01f)
         // Otro trazo encima sí.
         r.update(listOf(line(0.5f), line(0.5f)))
@@ -239,6 +240,32 @@ class MaskTest {
             assertTrue("rama $x,$y: ${at(x - x % 24 + 3, y)}", at(x - x % 24 + 3, y) < 0.1f)
         }
         assertTrue((0 until w).all { at(it, 350) < 0.05f })
+    }
+
+    /** Una rama de 2 píxeles en una foto de 3072 no llega a uno en el mapa; el detalle del borde la recupera. */
+    @Test
+    fun thinBranchesSurviveAtFullSize() {
+        val k = 3
+        val w = 256
+        val h = 256
+        val sky = floatArrayOf(90 / 255f, 160 / 255f, 235 / 255f)
+        val branch = floatArrayOf(44 / 255f, 51 / 255f, 32 / 255f)
+        // En tamaño completo hay 2 columnas de rama cada 60: el mapa promedia de a tres.
+        fun full(x: Int) = if (x % 60 in 30..31) branch else sky
+        fun small(x: Int, c: Int) = (0 until k).map { full(x * k + it)[c] }.average().toFloat()
+        val px = IntArray(w * h) { i -> (0..2).fold(255) { v, c -> (v shl 8) or (small(i % w, c) * 255f + 0.5f).toInt() } }
+        val matte = SkyMatte(px, w, h)
+        val found = matte.refine(Plane(w, h, FloatArray(w * h) { 1f }), Plane(w, h))
+        val edge = SkyMatte.edge(matte.guide, found)
+        // Lo mismo que outlineValue en common.glsl.
+        fun value(x: Int): Float {
+            val i = 128 * w + x / k
+            val exact = full(x).let { SkyMatte.weigh(it[0], it[1], it[2]) }
+            return (found.d[i] + edge.d[i] * (exact - matte.guide.d[i])).coerceIn(0f, 1f)
+        }
+        assertTrue("rama ${value(390)} ${value(391)}", value(390) < 0.2f && value(391) < 0.2f)
+        assertTrue("al lado ${value(389)} ${value(392)}", value(389) > 0.85f && value(392) > 0.85f)
+        assertTrue("cielo ${value(420)}", value(420) > 0.95f)
     }
 
     @Test

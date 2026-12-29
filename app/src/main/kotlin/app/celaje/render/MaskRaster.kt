@@ -29,12 +29,12 @@ class MaskRaster(private val aspect: Float) {
         if (done == s) return false
         val last = done.lastOrNull()
         if (s.size > done.size && s.subList(0, done.size) == done) {
-            for (i in done.size until s.size) paint(s[i], 0)
+            for (i in done.size until s.size) paint(s[i])
         } else if (last != null && s.size == done.size && s.last().extends(last) && s.subList(0, s.size - 1) == done.subList(0, done.size - 1)) {
-            paint(s.last(), max(last.pts.size - 1, 0))
+            paint(s.last(), max(last.pts.size - 1, 0), fresh = false)
         } else {
             px.fill(0)
-            for (st in s) paint(st, 0)
+            for (st in s) paint(st)
         }
         // Una copia: la lista recibida puede ser una vista de otra.
         done = s.toList()
@@ -45,9 +45,10 @@ class MaskRaster(private val aspect: Float) {
         pts.size > o.pts.size && copy(pts = o.pts, press = o.press) == o &&
             pts.subList(0, o.pts.size) == o.pts && press.take(o.press.size) == o.press
 
-    private fun paint(s: Stroke, from: Int) {
+    /** Pinta desde el punto [from]; [fresh] es falso si continúa el trazo que ya se estaba pintando. */
+    private fun paint(s: Stroke, from: Int = 0, fresh: Boolean = true) {
         if (s.pts.isEmpty()) return
-        if (s.opacity < 1f && from == 0) {
+        if (s.opacity < 1f && fresh) {
             under = under?.also { px.copyInto(it) } ?: px.copyOf()
             cover = cover?.also { it.fill(0) } ?: ByteArray(SIZE * SIZE)
         }
