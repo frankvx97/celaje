@@ -33,7 +33,20 @@ object RegionEdit {
         val photo: Bitmap, val marked: Bitmap?, val mask: Bitmap?, val ratio: String, val window: Rect, val inner: Rect,
         /** Tamaño de la foto completa. */
         val fullW: Int, val fullH: Int,
-    )
+    ) {
+        /** Las imágenes que ocupan un lugar entre las que admite el modelo. */
+        val sent get() = listOfNotNull(photo, marked)
+    }
+
+    /** Las imágenes adjuntas que caben en lo que admite el modelo, empezando por las más importantes. */
+    fun room(model: Recommended, frame: Frame, extras: List<Extra>): List<Extra> =
+        extras.sortedBy { it.role }.take(max(model.info.references - frame.sent.size, 0))
+
+    /** El pedido, o lo que se entiende cuando no se escribió nada. */
+    fun wish(text: String, extras: List<Extra>) = text.ifBlank {
+        if (extras.any { it.role == Extra.Role.Notes || it.marked }) "do what the user's hand-drawn notes ask for"
+        else "remove what is marked and fill in the natural background"
+    }
 
     /** Cuánto puede salirse el cambio de la zona. */
     enum class Reach {
@@ -126,23 +139,23 @@ object RegionEdit {
     })
 
     /** [detail] es el pedido ya interpretado; con [reach] distinto de exacto, el área es una pista. */
-    fun prompt(wish: String, frame: Frame, reach: Reach = Reach.Exact, detail: String = ""): String {
+    fun prompt(wish: String, frame: Frame, reach: Reach = Reach.Exact, detail: String = "", extras: List<Extra> = emptyList()): String {
         val same = "Keep the framing, perspective, scale and everything not mentioned exactly as they are. The result must be " +
             "indistinguishable from a real photograph taken with the same camera, matching light, texture and grain. Match the sharpness " +
             "of the immediate surroundings: whatever you add to an out-of-focus part of the photo must be just as blurred, and areas " +
             "that are blurred now must stay blurred."
-        val ask = wish.ifBlank { "remove what is there and fill in the natural background" } +
-            if (detail.isBlank()) "" else "\nIn detail: $detail"
+        val ask = wish(wish, extras) + if (detail.isBlank()) "" else "\nIn detail: $detail"
         val rough = reach != Reach.Exact
+        val more = if (extras.isEmpty()) "" else " " + Extra.explain(extras, frame.sent.size)
         return when {
             frame.marked != null -> "The first image is the photo to edit. The second image is the same photo with the target area " +
                 "tinted red, only to show where to work. " +
                 (if (rough) "The tint is a rough hint, not a border: change the whole object or area it points at, up to its natural " +
                     "edges, and leave alone anything else it happens to cover. Return the first image with this change applied, "
                 else "Return the first image with this change applied only inside that area, ") +
-                "with no trace of red. $same Requested change: $ask"
-            frame.mask != null -> "Edit only the masked area of this photo. $same Requested change: $ask"
-            else -> "Edit this photo. $same Requested change: $ask"
+                "with no trace of red. $same$more Requested change: $ask"
+            frame.mask != null -> "Edit only the masked area of ${if (extras.isEmpty()) "this photo" else "the first image, the photo to edit"}. $same$more Requested change: $ask"
+            else -> "Edit ${if (extras.isEmpty()) "this photo" else "the first image, the photo to edit"}. $same$more Requested change: $ask"
         }
     }
 

@@ -74,8 +74,8 @@ open class OpenRouter(private val key: String) {
         Thread { list.forEach { runCatching { it.disconnect() } } }.start()
     }
 
-    /** Edita una imagen con el modelo indicado y devuelve el resultado con su costo. */
-    fun editImage(model: Recommended, prompt: String, frame: RegionEdit.Frame): Generated {
+    /** Edita una imagen con el modelo indicado y devuelve el resultado con su costo. [extras] son las que caben: ver [RegionEdit.room]. */
+    fun editImage(model: Recommended, prompt: String, frame: RegionEdit.Frame, extras: List<Extra> = emptyList()): Generated {
         val body = buildJsonObject {
             put("model", model.id)
             put("prompt", prompt)
@@ -83,7 +83,7 @@ open class OpenRouter(private val key: String) {
             for ((k, v) in model.params) put(k, v)
             resolution(model, max(frame.photo.width, frame.photo.height))?.let { put("resolution", it) }
             putJsonArray("input_references") {
-                for (b in listOfNotNull(frame.photo, frame.marked)) addJsonObject {
+                for (b in frame.sent + extras.map { it.image }) addJsonObject {
                     put("type", "image_url")
                     putJsonObject("image_url") { put("url", dataUrl(b)) }
                 }
@@ -105,9 +105,10 @@ open class OpenRouter(private val key: String) {
 
     /**
      * Encuentra la zona de la foto a la que se refiere un pedido. Con [guided], [photo] trae en rojo
-     * lo que el usuario pintó a mano, como pista de dónde hacer el cambio.
+     * lo que el usuario pintó a mano, como pista de dónde hacer el cambio. [extras] son las imágenes que
+     * acompañan al pedido.
      */
-    fun locate(model: String, wish: String, photo: Bitmap, guided: Boolean = false): Target {
+    fun locate(model: String, wish: String, photo: Bitmap, guided: Boolean = false, extras: List<Extra> = emptyList()): Target {
         val system = """
             You locate the region of a photo that an edit request affects, so that only that region is regenerated.
             Reply with a single JSON object and nothing else:
@@ -129,8 +130,12 @@ open class OpenRouter(private val key: String) {
             what they mean, not the exact border. Work out which object or area they are pointing at, and return the boxes (or the
             target) that cover it completely, even where the paint falls short. Leave out other things the paint covers by accident.
             Never mention the red tint in "instruction".
+        """.trimIndent() + if (extras.isEmpty()) "" else "\n" + """
+            The first image is the photo to edit: "boxes" always refer to it. ${Extra.explain(extras, 1)}
+            Work out what the notes mean and put it in words in "instruction", as well as what to take from each reference image and
+            what it looks like there, because the image editor may not receive them all.
         """.trimIndent()
-        return parseTarget(chat(model, system, "Edit request: " + wish.ifBlank { "remove what is marked and fill in the natural background" }, photo, 0.0))
+        return parseTarget(chat(model, system, "Edit request: " + RegionEdit.wish(wish, extras), listOf(photo) + extras.map { it.image }, 0.0))
     }
 
     /** Interpreta qué parte de la foto se quiere seleccionar y da pistas para trazar su contorno. */
@@ -147,11 +152,11 @@ open class OpenRouter(private val key: String) {
             and away from its edges, at least one in each part that differs in color or lighting. "outside" has 0 to 3 points inside the box that belong to something else that could be confused with the region.
             "label" names the selection in Spanish, in at most three words, in lowercase and without an article.
         """.trimIndent()
-        return parseSelection(chat(model, system, "Select: $wish", photo, 0.0, effort = "low"))
+        return parseSelection(chat(model, system, "Select: $wish", listOf(photo), 0.0, effort = "low"))
     }
 
     /** Pide ajustes de revelado para lograr el estilo descrito. No modifica píxeles. */
-    fun suggest(model: String, wish: String, photo: Bitmap, edit: Edit): Edit {
+    fun suggest(model: String, wish: String, photo: Bitmap, edit: Edit, extras: List<Extra> = emptyList()): Edit {
         val keys = SUGGESTABLE.joinToString("\n") { "- ${it.key}: ${it.min.toInt()}..${it.max.toInt()} (${it.label})" }
         val system = """
             Eres un colorista experto. Recibes una foto y un deseo, y respondes con los ajustes de revelado que lo logran.
@@ -159,12 +164,15 @@ open class OpenRouter(private val key: String) {
             $keys
             Las claves grade.*.h son tonos en grados (0 rojo, 60 amarillo, 120 verde, 180 cian, 240 azul, 300 magenta).
             Usa valores moderados y naturales: casi siempre entre -45 y 45, y exposure entre -1 y 1. Cuida los tonos de piel.
+        """.trimIndent() + if (extras.isEmpty()) "" else "\n" + """
+            La primera imagen es la foto que hay que revelar. Las demás las adjuntó la persona: toma de ellas la luz, el contraste y el color
+            que debe tener la foto. Si alguna tiene dibujos o notas a mano, son indicaciones sobre qué corregir.
         """.trimIndent()
-        val text = chat(model, system, "Deseo: " + wish.ifBlank { "que la foto se vea lo mejor posible, con un acabado natural" }, photo, 0.4)
+        val text = chat(model, system, "Deseo: " + wish.ifBlank { "que la foto se vea lo mejor posible, con un acabado natural" }, listOf(photo) + extras.map { it.image }, 0.4)
         return parseSuggestion(text, edit)
     }
 
-    private fun chat(model: String, system: String, ask: String, photo: Bitmap, temperature: Double, effort: String? = null): String {
+    private fun chat(model: String, system: String, ask: String, images: List<Bitmap>, temperature: Double, effort: String? = null): String {
         val body = buildJsonObject {
             put("model", model)
             put("temperature", temperature)
@@ -182,9 +190,9 @@ open class OpenRouter(private val key: String) {
                             put("type", "text")
                             put("text", ask)
                         }
-                        addJsonObject {
+                        for (b in images) addJsonObject {
                             put("type", "image_url")
-                            putJsonObject("image_url") { put("url", dataUrl(photo)) }
+                            putJsonObject("image_url") { put("url", dataUrl(b)) }
                         }
                     }
                 }
