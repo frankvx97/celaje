@@ -96,6 +96,8 @@ object Changes {
             y.parts.size > x.parts.size -> y.parts.last().let { "${it.op.word} ${it.shape.name}" }
             y.parts.size < x.parts.size -> str(R.string.step_uncombined)
             y.strokes != x.strokes -> str(R.string.step_brush)
+            y.grow != x.grow -> if (y.grow > x.grow != y.flipped) str(R.string.step_grow) else str(R.string.step_shrink)
+            y.smooth != x.smooth -> str(R.string.step_smooth)
             else -> values(x.values, y.values)?.replaceFirstChar(Char::lowercase) ?: str(R.string.step_shape)
         }
         return "${y.name}: $what"

@@ -22,7 +22,10 @@ When there is a new version, the app tells you in the gallery and shows what cha
 - **Light and color**: exposure, highlights, shadows, curves, an 8-color mixer, grading, and black and white.
 - **Presets**: 30 included, with adjustable strength, plus the ones you save.
 - **Effects and detail**: texture, clarity, dehaze, glow, vignette, grain, sharpening and noise reduction.
-- **Masks**: adjust only the subject, the background, the sky, a light or color range, or what you paint. You can combine them, for example the sky minus the subject.
+- **Masks**: adjust only the subject, the background, the sky, a light or color range, or what you paint.
+  - Combine them, for example the sky minus the subject.
+  - Blue sky is separated even between leaves and branches. You can expand, contract or smooth the edge of what was detected.
+  - The brush has size, feather and opacity. With a pressure-sensitive pen, pressing harder makes the stroke thicker.
 - **Blur**: your phone measures how far away everything is and blurs gradually, like a real lens. Choose what stays in focus and one of five lens shapes for the lights in the background.
 - **Light by depth**: brighten or darken the foreground and the background separately.
 - **Crop and fixes**: aspect ratios, straightening, perspective, and removing spots or wires.

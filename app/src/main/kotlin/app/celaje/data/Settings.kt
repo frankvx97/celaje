@@ -19,6 +19,11 @@ class Settings(context: Context) {
         get() = prefs.getString("image_models", null)?.split('\n')?.filter(String::isNotBlank).orEmpty()
         set(v) = prefs.edit().putString("image_models", v.joinToString("\n")).apply()
 
+    /** Al pintar con un lápiz, presionar más hace el trazo más grueso. */
+    var penPressure: Boolean
+        get() = prefs.getBoolean("pen_pressure", true)
+        set(v) = prefs.edit().putBoolean("pen_pressure", v).apply()
+
     var textModel: String
         get() = prefs.getString("text_model", null) ?: DEFAULT_TEXT_MODEL
         set(v) = prefs.edit().putString("text_model", v).apply()

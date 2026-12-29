@@ -69,7 +69,13 @@ data class Stroke(
     val pts: List<Pt>, val radius: Float, val hardness: Float, val erase: Boolean = false,
     /** Verdadero si el trazo rodea un área; se rellena por dentro. Solo lo usan las zonas de la IA. */
     val fill: Boolean = false,
-)
+    /** De 0 a 1. Los trazos a medias se acumulan unos sobre otros; dentro de un mismo trazo no. */
+    val opacity: Float = 1f,
+    /** Parte del radio que se usa en cada punto, según la presión del lápiz. Vacía si el grosor es parejo. */
+    val press: List<Float> = emptyList(),
+) {
+    fun radiusAt(i: Int) = radius * (press.getOrNull(i) ?: 1f)
+}
 
 @Serializable
 enum class MaskOp(@param:StringRes private val title: Int, @param:StringRes private val joint: Int) {
@@ -106,7 +112,17 @@ data class Mask(
     val parts: List<MaskPart> = emptyList(),
     /** Contorno ya trazado, comprimido con [app.celaje.render.AreaCodec]. */
     val area: String? = null,
+    /** Cuánto se expande el borde de lo detectado, o se contrae si es negativo: fracción del lado largo de la foto. */
+    val grow: Float = 0f,
+    /** Cuánto se suaviza ese borde, de 0 a 1. */
+    val smooth: Float = 0f,
 ) {
+    /** Tiene un contorno detectado, que se puede expandir, contraer y suavizar. */
+    val refinable: Boolean get() = kind.usesAi || kind == MaskKind.Prompt
+
+    /** Su propia forma se ve al revés: cuenta también las veces que se invirtió antes de combinarla. */
+    val flipped: Boolean get() = invert != (parts.count { it.flip } % 2 == 1)
+
     /** Necesita los mapas de la escena para poder dibujarse. */
     val usesScene: Boolean get() = kind.usesAi || parts.any { it.shape.usesScene }
 

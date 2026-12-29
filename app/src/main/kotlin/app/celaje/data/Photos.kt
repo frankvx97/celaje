@@ -4,6 +4,7 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -80,6 +81,13 @@ object Photos {
         if (b.config == Bitmap.Config.ARGB_8888) return b
         return b.copy(Bitmap.Config.ARGB_8888, false).also { b.recycle() }
     }
+
+    /** Lado largo de la foto guardada, sin abrirla entera; null si el formato no lo dice. */
+    fun longSide(context: Context, uri: Uri): Int? = runCatching {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o) }
+        max(o.outWidth, o.outHeight).takeIf { it > 0 }
+    }.getOrNull()
 
     fun thumbnail(context: Context, uri: Uri, side: Int): Bitmap =
         if (uri.scheme == "content" && uri.authority == MediaStore.AUTHORITY) {

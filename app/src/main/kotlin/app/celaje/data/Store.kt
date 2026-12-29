@@ -9,6 +9,7 @@ import app.celaje.model.Preset
 import app.celaje.model.Step
 import app.celaje.model.Timeline
 import app.celaje.render.AiMaps
+import app.celaje.render.PhotoRenderer
 import app.celaje.render.Plane
 import app.celaje.render.Relight
 import kotlinx.serialization.Serializable
@@ -34,9 +35,9 @@ class Store(private val context: Context) {
     val layers = File(context.filesDir, "layers").apply { mkdirs() }
     /** Un archivo por foto con sus pasos y puntos de restauración, y una carpeta al lado con sus miniaturas. */
     private val history = File(context.filesDir, "history").apply { mkdirs() }
-    private val maps = File(context.cacheDir, "maps-v3").apply {
+    private val maps = File(context.cacheDir, "maps-v4").apply {
         // Los mapas de versiones anteriores se detectaron peor: se recalculan.
-        for (old in listOf("maps", "maps-v2")) File(context.cacheDir, old).deleteRecursively()
+        for (old in listOf("maps", "maps-v2", "maps-v3")) File(context.cacheDir, old).deleteRecursively()
         mkdirs()
     }
     private val presets = File(context.filesDir, "presets.json")
@@ -157,7 +158,7 @@ class Store(private val context: Context) {
                 s.readFully(raw)
                 return Plane(w, h, FloatArray(w * h) { (raw[it].toInt() and 255) / 255f })
             }
-            AiMaps(w, h, plane(), plane(), plane())
+            AiMaps(w, h, plane(), plane(), plane(), plane().map { it * EDGE })
         }
     }.getOrNull()
 
@@ -166,7 +167,7 @@ class Store(private val context: Context) {
         DataOutputStream(tmp.outputStream().buffered()).use { s ->
             s.writeInt(m.w)
             s.writeInt(m.h)
-            for (p in listOf(m.depth, m.subject, m.sky)) {
+            for (p in listOf(m.depth, m.subject, m.sky, m.skyEdge.map { it / EDGE })) {
                 s.write(ByteArray(p.d.size) { (p.d[it].coerceIn(0f, 1f) * 255f + 0.5f).toInt().toByte() })
             }
         }
@@ -180,6 +181,8 @@ class Store(private val context: Context) {
     fun saveUserPresets(list: List<Preset>) = presets.writeText(json.encodeToString(ListSerializer(Preset.serializer()), list))
 
     private companion object {
+        /** Tope de skyEdge, que se guarda de 0 a 1. */
+        const val EDGE = PhotoRenderer.EDGE_MAX
         const val ABANDONED = 30L * 24 * 60 * 60 * 1000
     }
 }

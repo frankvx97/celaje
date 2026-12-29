@@ -74,6 +74,26 @@ class GeometryTest {
         }
     }
 
+    /** Un encuadre pegado al borde no se traba si el dedo se desvía un poco hacia afuera. */
+    @Test
+    fun theCropSlidesAlongTheEdge() {
+        val c = Crop(0.1f, 0f, 0.7f, 1f)
+        val moved = Geometry.approach(4000, 3000, c, c.copy(l = 0.3f, r = 0.9f, t = -0.0007f, b = 0.9993f), slide = true)
+        assertEquals(0.3f, moved.l, 1e-3f)
+        assertEquals(1f, moved.h, 1e-4f)
+        val past = Geometry.approach(4000, 3000, c, c.copy(l = 0.6f, r = 1.2f), slide = true)
+        assertEquals(1f, past.r, 1e-4f)
+        assertEquals(0.6f, past.w, 1e-4f)
+        val tilted = Geometry.shrinkToFit(4000, 3000, Crop(0.2f, 0.2f, 0.8f, 0.8f, angle = 6f))
+        for (d in listOf(-0.5f, 0.5f)) {
+            val far = Geometry.approach(4000, 3000, tilted, tilted.copy(l = tilted.l + d, r = tilted.r + d, t = tilted.t + d / 3, b = tilted.b + d / 3), slide = true)
+            assertTrue("$far", Geometry.fits(4000, 3000, far))
+            assertEquals(tilted.w, far.w, 1e-4f)
+        }
+        val locked = Geometry.approach(4000, 3000, Crop(0.1f, 0.1f, 0.5f, 0.5f), Crop(0.1f, 0.1f, 1.3f, 1.3f), slide = false)
+        assertEquals(locked.w, locked.h, 1e-4f)
+    }
+
     @Test
     fun ratioIsRespected() {
         for (q in 0..1) {

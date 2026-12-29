@@ -22,7 +22,10 @@ Cuando hay una versión nueva, la app te avisa en la galería y te cuenta qué c
 - **Luz y color**: exposición, luces, sombras, curvas, mezclador de 8 colores, gradación y blanco y negro.
 - **Presets**: 30 incluidos, con intensidad regulable, y los que tú guardes.
 - **Efectos y detalle**: textura, claridad, neblina, resplandor, viñeta, grano, enfoque y reducción de ruido.
-- **Máscaras**: ajusta solo el sujeto, el fondo, el cielo, un rango de luz o de color, o lo que pintes. Se pueden combinar, por ejemplo el cielo menos el sujeto.
+- **Máscaras**: ajusta solo el sujeto, el fondo, el cielo, un rango de luz o de color, o lo que pintes.
+  - Combínalas, por ejemplo el cielo menos el sujeto.
+  - El cielo azul se separa también entre hojas y ramas. Puedes expandir, contraer o suavizar el borde de lo que se detectó.
+  - El pincel tiene tamaño, difuminado y opacidad. Con un lápiz que mide la presión, presionar más hace el trazo más grueso.
 - **Desenfoque**: el teléfono mide a qué distancia está cada cosa y desenfoca de forma gradual, como un lente real. Elige qué queda nítido y una de cinco formas de lente para las luces del fondo.
 - **Luz por profundidad**: aclara u oscurece por separado el primer plano y el fondo.
 - **Encuadre y correcciones**: proporciones, enderezado, perspectiva y borrado de manchas o cables.

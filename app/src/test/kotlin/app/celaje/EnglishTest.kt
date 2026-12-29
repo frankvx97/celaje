@@ -90,6 +90,8 @@ class EnglishTest {
             ui.runOnUiThread { m.openModule(s) }
             check("mask_${s.name.lowercase()}")
         }
+        ui.runOnUiThread { m.openModule(MaskModule.Shape); m.brushing = true }
+        check("mask_brush")
         ui.runOnUiThread { m.leaveTool(); m.openHistory(true) }
         check("history")
     }

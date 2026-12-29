@@ -32,6 +32,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.sin
+import kotlin.random.Random
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -94,6 +95,27 @@ class RegionEditTest {
     private fun whole(b: Bitmap, answer: Bitmap, subject: Plane? = null, keep: Plane? = null) =
         RegionEdit.patch(null, RegionEdit.Reach.Guide, RegionEdit.frame(b, null, Recommended("a", "A"), light = true), answer, keep, subject)
 
+    /** Con poca presión el trazo es más fino, no más tenue, y su opacidad no se acumula en los tramos encimados. */
+    @Test
+    fun lightPressureIsThinNotFaint() {
+        fun row(vararg s: Stroke) = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888).let { b ->
+            Layers.paint(Canvas(b), s.toList(), RectF(0f, 0f, 1f, 1f), 400f, 400f, 1f)
+            (0 until 400).map { (b.getPixel(200, it) ushr 24) / 255f }
+        }
+        val pts = (0..20).map { Pt(0.2f + it * 0.03f, 0.5f) }
+        fun line(press: Float, opacity: Float = 1f, erase: Boolean = false) = Stroke(pts, 0.1f, 0.3f, erase, opacity = opacity, press = pts.map { press })
+        val light = row(line(0.2f))
+        val firm = row(line(1f))
+        assertEquals(1f, light[200], 0.02f)
+        assertEquals(1f, firm[200], 0.02f)
+        assertEquals(0.2f, light.sum() / firm.sum(), 0.04f)
+        // La caída es la del trazo parejo.
+        val even = row(Stroke(pts, 0.1f, 0.3f))
+        assertTrue(even.indices.all { kotlin.math.abs(even[it] - firm[it]) < 0.12f })
+        assertEquals(0.5f, row(line(1f, 0.5f))[200], 0.02f)
+        assertEquals(0.5f, row(line(1f), line(1f, 0.5f, erase = true))[200], 0.02f)
+    }
+
     /** Si solo cambia la luz, nada se reemplaza por la imagen del modelo, y a tamaño completo se conserva el detalle. */
     @Test
     fun aPureLightChangeKeepsAllTheDetail() {
@@ -149,6 +171,32 @@ class RegionEditTest {
                 for (i in 0 until w step 40) for (y in 0..20) assertEquals("arriba $d $light en $i, $y", 60f, Color.red(out.getPixel(i, y)).toFloat(), 14f)
                 for (y in 0 until 240 step 20) for (x in 0..20) assertEquals("izquierda $d $light en $x, $y", 60f, Color.red(out.getPixel(x, y)).toFloat(), 14f)
             }
+        }
+    }
+
+    /** Donde no cambió nada, el borde sigue siendo el de la foto y no la franja en espejo. */
+    @Test
+    fun aShiftedResultKeepsTheUntouchedEdges() {
+        // Ruido a varias escalas, como un follaje: no se repite, así que solo hay una forma de alinearlo.
+        val random = Random(7)
+        val noise = listOf(9 to 60f, 24 to 50f, 60 to 45f).map { (n, k) -> Plane(n, n, FloatArray(n * n) { (random.nextFloat() - 0.5f) * 2 * k }).resize(w, h) }
+        val busy = image { x, y -> (125 + noise.sumOf { it.d[y * w + x].toDouble() }).toInt().coerceIn(0, 255).let { Color.rgb(it, it, it) } }
+        val red = { x: Int, y: Int -> if (x in 450..750 && y < 250) Color.rgb(220, 30, 30) else busy.getPixel(x, y) }
+        val d = 18
+        val answer = image { x, y -> red((x + d).coerceAtMost(w - 1), (y + d).coerceAtMost(h - 1)) }
+        for (light in listOf(true, false)) {
+            val z = if (light) null else zone(Stroke(listOf(Pt(0.37f, 0f), Pt(0.63f, 0f), Pt(0.63f, 0.28f), Pt(0.37f, 0.28f)), 0.001f, 1f, fill = true))
+            val f = RegionEdit.frame(busy, z, Recommended("a", "A"), RegionEdit.Reach.Guide, light)
+            val part = Bitmap.createBitmap(answer, f.window.left, f.window.top, f.window.width(), f.window.height())
+            val out = placed(busy, RegionEdit.patch(z, RegionEdit.Reach.Guide, f, part))
+            assertTrue("el cambio llega al borde", Color.red(out.getPixel(600, 2)) - Color.green(out.getPixel(600, 2)) > 120)
+            var wrong = 0
+            var n = 0
+            for (i in 0 until 14) {
+                for (x in (0 until 330 step 5) + (870 until w step 5)) { n++; if (off(out, busy, x, i) > 30) wrong++ }
+                for (y in 0 until h step 5) { n++; if (off(out, busy, i, y) > 30) wrong++ }
+            }
+            assertTrue("con luz $light: $wrong de $n", wrong < n / 50)
         }
     }
 
