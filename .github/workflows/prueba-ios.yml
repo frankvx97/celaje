@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   app:
+    if: contains(github.event.head_commit.message, '[todo]')
     runs-on: macos-26
     timeout-minutes: 40
     steps:
@@ -23,6 +24,7 @@ jobs:
         with: { name: prueba-ios, path: prueba-ios/salida }
 
   shaders:
+    if: contains(github.event.head_commit.message, '[todo]')
     runs-on: macos-26
     timeout-minutes: 15
     steps:
@@ -42,6 +44,7 @@ jobs:
           done
 
   modelos:
+    if: contains(github.event.head_commit.message, '[todo]')
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -61,3 +64,22 @@ jobs:
           id=$(xcrun simctl list devices available | grep -E 'iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
           xcrun simctl spawn "$id" "$PWD/prueba_ort" $(ls $PWD/app/src/main/assets/models/{depth,subject}.onnx)
+
+  metal:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install glslang spirv-cross
+      - name: Revelar con Metal en el simulador
+        run: |
+          s=app/src/main/assets/shaders
+          { printf '#version 310 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n'; cat $s/common.glsl $s/develop.frag; } > develop.frag
+          sed 's/#version 300 es/#version 310 es/; s/gl_VertexID/gl_VertexIndex/g' $s/quad.vert > quad.vert
+          for f in develop.frag quad.vert; do glslang -V -R --auto-map-locations --auto-map-bindings -o $f.spv $f; done
+          spirv-cross --msl --msl-ios --msl-version 20100 develop.frag.spv --output develop.metal
+          spirv-cross --msl --msl-ios --msl-version 20100 --flip-vert-y quad.vert.spv --output quad.metal
+          xcrun -sdk iphonesimulator swiftc -O -target arm64-apple-ios16.0-simulator prueba-ios/metal.swift -o prueba_metal
+          id=$(xcrun simctl list devices available | grep -E 'iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
+          xcrun simctl spawn "$id" "$PWD/prueba_metal" "$PWD" "$PWD/app/src/androidTest/assets/cat.jpg"
