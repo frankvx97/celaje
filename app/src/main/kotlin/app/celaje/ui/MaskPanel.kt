@@ -274,8 +274,8 @@ private fun Refine(m: EditorModel, mask: Mask) {
     // Con la máscara invertida, expandir lo que se ve es contraer lo detectado.
     val way = if (mask.flipped) -side else side
     val px = mask.grow * way
-    ParamSlider(reach, px, start, { v -> m.updateMask { it.copy(grow = if (v == 0f) 0f else v / way) } }, end, text = "${reach.format(px)} px")
-    ParamSlider(SMOOTH, mask.smooth * 100f, start, { v -> m.updateMask { it.copy(smooth = v / 100f) } }, end)
+    ParamSlider(reach, px, start, { v -> m.refineMask { it.copy(grow = if (v == 0f) 0f else v / way) } }, end, text = "${reach.format(px)} px")
+    ParamSlider(SMOOTH, mask.smooth * 100f, start, { v -> m.refineMask { it.copy(smooth = v / 100f) } }, end)
 }
 
 /** Botones para combinar la máscara con otra y lista de lo que ya se combinó. */

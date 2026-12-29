@@ -57,8 +57,8 @@ class MaskProgram(masks: List<Mask>) {
         when (m.kind) {
             MaskKind.Subject -> steps += Step(LAYER, layer(MaskSource.Subject(m.grow, m.smooth)))
             MaskKind.Background -> {
-                // Expandir el fondo es contraer al sujeto.
-                steps += Step(LAYER, layer(MaskSource.Subject(-m.grow, m.smooth)))
+                // Expandir el fondo es contraer al sujeto. Restar de cero evita un -0, que contaría como otra capa.
+                steps += Step(LAYER, layer(MaskSource.Subject(0f - m.grow, m.smooth)))
                 steps += Step(INVERT)
             }
             MaskKind.Sky -> steps += Step(LAYER, layer(MaskSource.Sky(m.grow, m.smooth)))

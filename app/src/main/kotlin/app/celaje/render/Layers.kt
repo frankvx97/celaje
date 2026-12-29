@@ -117,11 +117,10 @@ object Layers {
             if (s.pts.isEmpty()) continue
             val r = s.radius * side
             val soft = r * (1f - s.hardness.coerceIn(0f, 0.98f)) * 0.5f
-            val shaped = s.fill || s.press.isNotEmpty()
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
                 alpha = (s.opacity * 255f + 0.5f).toInt().coerceIn(0, 255)
-                style = if (shaped) Paint.Style.FILL else Paint.Style.STROKE
+                style = if (s.fill) Paint.Style.FILL else Paint.Style.STROKE
                 strokeWidth = max(2f * (r - soft), 1f)
                 strokeCap = Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
@@ -130,7 +129,7 @@ object Layers {
             }
             fun place(q: Pt) = PointF((q.x - view.left) * kx, (q.y - view.top) * ky)
             if (s.press.isNotEmpty() && !s.fill) {
-                c.drawPath(ribbon(s.pts.map(::place)) { max((r - soft) * s.radiusAt(it) / s.radius, 0.5f) }, p)
+                pressed(c, s, s.pts.map(::place), side)
                 continue
             }
             val path = Path()
@@ -139,6 +138,28 @@ object Layers {
             c.drawPath(path, p)
         }
     }
+
+    /**
+     * Trazo que cambia de grosor. Su difuminado se afina junto con él, así que en lugar de desenfocar se apilan
+     * contornos cada vez más angostos y más opacos, con la misma caída que en MaskRaster.
+     */
+    private fun pressed(c: Canvas, s: Stroke, pts: List<PointF>, side: Float) {
+        val hard = s.hardness.coerceIn(0f, 0.98f)
+        val whole = Paint().apply {
+            alpha = (s.opacity * 255f + 0.5f).toInt().coerceIn(0, 255)
+            if (s.erase) xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+        }
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
+        c.saveLayer(null, whole)
+        for (k in 1..RINGS) {
+            val t = 1f - (1f - hard) * k / RINGS
+            ring.alpha = ((1f - Filters.smoothstep(hard, 1f, t)) * 255f + 0.5f).toInt()
+            c.drawPath(ribbon(pts) { max(s.radiusAt(it) * side * t, 0.5f) }, ring)
+        }
+        c.restore()
+    }
+
+    private const val RINGS = 24
 
     /** Contorno de un trazo que cambia de grosor: un círculo en cada punto y un tramo recto entre cada par. */
     fun ribbon(pts: List<PointF>, radius: (Int) -> Float): Path {

@@ -5,7 +5,7 @@
 
 uniform sampler2D uSrc;          // foto original (sRGB codificado, con mipmaps)
 uniform sampler2D uAi;           // R: cercanía (0 lejos, 1 cerca)  G: sujeto
-uniform highp sampler2DArray uMaskTex; // R: valor o suma  G: resta, o detalle del borde si es un contorno
+uniform highp sampler2DArray uMaskTex; // Contorno: valor y detalle del borde. Pincel: ver MaskRaster.kt
 uniform float uAspect;           // ancho / alto de la foto original
 uniform int uMaskCount;
 uniform int uMaskEnd[MAX_MASKS];   // paso en el que termina cada máscara; ver MaskProgram.kt
@@ -105,7 +105,7 @@ float maskValue(int i, vec2 uv, vec3 srcEnc) {
         else if (code < 10) st = vec4(shapeValue(code, uStepA[k], uStep[k].zw, uv, srcEnc), st.xyz);
         else if (code == 10) {
             vec2 r = textureLod(uMaskTex, vec3(uv, uStep[k].y), 0.0).rg;
-            st.x = max(st.x, r.r) * (1.0 - r.g);
+            st.x = mix(r.r, 1.0 - r.g, st.x);
         }
         else if (code == 11) st.x = 1.0 - st.x;
         else {

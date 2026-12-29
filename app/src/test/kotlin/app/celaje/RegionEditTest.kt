@@ -95,6 +95,27 @@ class RegionEditTest {
         RegionEdit.patch(null, RegionEdit.Reach.Guide, RegionEdit.frame(b, null, Recommended("a", "A"), light = true), answer, keep, subject)
 
     /** Si solo cambia la luz, nada se reemplaza por la imagen del modelo, y a tamaño completo se conserva el detalle. */
+    /** Con poca presión el trazo es más fino, no más tenue, y su opacidad no se acumula en los tramos encimados. */
+    @Test
+    fun lightPressureIsThinNotFaint() {
+        fun row(vararg s: Stroke) = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888).let { b ->
+            Layers.paint(Canvas(b), s.toList(), RectF(0f, 0f, 1f, 1f), 400f, 400f, 1f)
+            (0 until 400).map { (b.getPixel(200, it) ushr 24) / 255f }
+        }
+        val pts = (0..20).map { Pt(0.2f + it * 0.03f, 0.5f) }
+        fun line(press: Float, opacity: Float = 1f, erase: Boolean = false) = Stroke(pts, 0.1f, 0.3f, erase, opacity = opacity, press = pts.map { press })
+        val light = row(line(0.2f))
+        val firm = row(line(1f))
+        assertEquals(1f, light[200], 0.02f)
+        assertEquals(1f, firm[200], 0.02f)
+        assertEquals(0.2f, light.sum() / firm.sum(), 0.04f)
+        // La caída es la del trazo parejo.
+        val even = row(Stroke(pts, 0.1f, 0.3f))
+        assertTrue(even.indices.all { kotlin.math.abs(even[it] - firm[it]) < 0.12f })
+        assertEquals(0.5f, row(line(1f, 0.5f))[200], 0.02f)
+        assertEquals(0.5f, row(line(1f), line(1f, 0.5f, erase = true))[200], 0.02f)
+    }
+
     @Test
     fun aPureLightChangeKeepsAllTheDetail() {
         val warm = { c: Int -> Color.rgb((Color.red(c) * 1.1f + 8).toInt().coerceAtMost(255), Color.green(c), (Color.blue(c) * 0.8f).toInt()) }

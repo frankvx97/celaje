@@ -13,11 +13,12 @@ class AiMaps(
 )
 
 /**
- * Trazos de pincel en SIZE x SIZE con dos canales: lo que se suma y lo que se resta.
+ * Trazos de pincel en SIZE x SIZE con dos canales: cuánto queda seleccionado donde la forma no llegaba, y
+ * cuánto se quitó donde llegaba del todo. El shader mezcla los dos según lo que valga la forma en ese punto.
  * Guarda los trazos ya pintados para no repetirlos mientras se dibuja.
  */
 class MaskRaster(private val aspect: Float) {
-    /** Pares (suma, resta) de 0 a 255. */
+    /** Pares (seleccionado fuera de la forma, quitado dentro de ella) de 0 a 255. */
     val px = ByteArray(SIZE * SIZE * 2)
     private var done: List<Stroke> = emptyList()
     /** Cómo estaba todo antes del último trazo a medias, y lo que ese trazo lleva cubierto. */
@@ -87,8 +88,8 @@ class MaskRaster(private val aspect: Float) {
                 val n = ((1f - Filters.smoothstep(r * hard, r, sqrt(d2))) * 255f + 0.5f).toInt()
                 val i = y * SIZE + x
                 if (s.opacity < 1f) blend(i, n, s) else {
-                    val up = if (s.erase) i * 2 + 1 else i * 2
-                    val down = if (s.erase) i * 2 else i * 2 + 1
+                    val up = i * 2 + (if (s.erase) 1 else 0)
+                    val down = i * 2 + (if (s.erase) 0 else 1)
                     px[up] = max(px[up].toInt() and 255, n).toByte()
                     px[down] = min(px[down].toInt() and 255, 255 - n).toByte()
                 }
@@ -96,22 +97,19 @@ class MaskRaster(private val aspect: Float) {
         }
     }
 
-    /**
-     * Un trazo a medias se mezcla con lo que había debajo, no consigo mismo. El shader calcula
-     * max(forma, suma) * (1 - resta): los dos canales se eligen para que ese resultado avance [n] hacia
-     * todo o hacia nada, tanto dentro como fuera de la forma.
-     */
+    /** Un trazo a medias se mezcla con lo que había debajo, no consigo mismo. */
     private fun blend(i: Int, n: Int, s: Stroke) {
-        val c = cover!!
-        if (n <= c[i].toInt() and 255) return
-        c[i] = n.toByte()
+        val covered = cover!!
+        val below = under!!
+        if (n <= covered[i].toInt() and 255) return
+        covered[i] = n.toByte()
         val k = n / 255f * s.opacity
-        val add = (under!![i * 2].toInt() and 255) / 255f
-        val cut = (under!![i * 2 + 1].toInt() and 255) / 255f
-        val less = if (s.erase) 1f - (1f - cut) * (1f - k) else cut * (1f - k)
-        val more = if (s.erase) add else (add * (1f - cut) * (1f - k) + k) / max(1f - less, 1e-3f)
-        px[i * 2] = (more.coerceIn(0f, 1f) * 255f + 0.5f).toInt().toByte()
-        px[i * 2 + 1] = (less.coerceIn(0f, 1f) * 255f + 0.5f).toInt().toByte()
+        fun mix(j: Int, to: Float) {
+            val v = (below[j].toInt() and 255).toFloat()
+            px[j] = (v + (to - v) * k + 0.5f).toInt().toByte()
+        }
+        mix(i * 2, if (s.erase) 0f else 255f)
+        mix(i * 2 + 1, if (s.erase) 255f else 0f)
     }
 
     companion object {

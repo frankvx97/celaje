@@ -140,7 +140,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     var brushOpacity by mutableFloatStateOf(1f)
     /** Hay un lápiz que mide cuánto se presiona. */
     val penPressure = InputDevice.getDeviceIds().any { id ->
-        InputDevice.getDevice(id)?.let { it.supportsSource(InputDevice.SOURCE_STYLUS) && it.getMotionRange(MotionEvent.AXIS_PRESSURE, InputDevice.SOURCE_STYLUS) != null } == true
+        // Muchas pantallas declaran el dedo y el lápiz como una sola fuente combinada.
+        InputDevice.getDevice(id)?.motionRanges?.any { it.axis == MotionEvent.AXIS_PRESSURE && it.isFromSource(InputDevice.SOURCE_STYLUS) } == true
     }
     /** La presión del lápiz cambia el grosor del trazo. */
     var pressing by mutableStateOf(host.settings.penPressure)
@@ -836,6 +837,12 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     fun updateMask(f: (Mask) -> Mask) {
         val id = maskId ?: return
         change(edit.withMask(id, f))
+    }
+
+    /** Mueve el borde de lo detectado. Deja de compartir el contorno con otras máscaras, así que puede no caber. */
+    fun refineMask(f: (Mask) -> Mask) {
+        val id = maskId ?: return
+        if (MaskProgram.fits(edit.withMask(id, f).masks)) updateMask(f) else message = warning(CROWDED)
     }
 
     fun changeMask(id: Long, f: (Mask) -> Mask) = apply(edit.withMask(id, f))

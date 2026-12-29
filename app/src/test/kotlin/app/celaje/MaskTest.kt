@@ -153,7 +153,7 @@ class MaskTest {
     /** Lo que da el shader con esa capa: dentro de una forma ([shape] 1) o fuera de ella. */
     private fun MaskRaster.seen(x: Float, y: Float, shape: Float = 0f): Float {
         val i = ((y * 1024).toInt() * 1024 + (x * 1024).toInt()) * 2
-        return maxOf(shape, (px[i].toInt() and 255) / 255f) * (1f - (px[i + 1].toInt() and 255) / 255f)
+        return (px[i].toInt() and 255) / 255f * (1f - shape) + (1f - (px[i + 1].toInt() and 255) / 255f) * shape
     }
 
     @Test
@@ -166,6 +166,8 @@ class MaskTest {
         assertEquals(0.5f, r.seen(0.5f, 0.5f), 0.01f)
         assertEquals("donde empezó", 0.5f, r.seen(0.3f, 0.5f), 0.01f)
         assertEquals(1f, r.seen(0.5f, 0.5f, shape = 1f), 0.01f)
+        // Donde la forma ya está a medias, avanza la mitad de lo que falta.
+        assertEquals(0.75f, r.seen(0.5f, 0.5f, shape = 0.5f), 0.01f)
         // Otro trazo encima sí.
         r.update(listOf(line(0.5f), line(0.5f)))
         assertEquals(0.75f, r.seen(0.5f, 0.5f), 0.01f)
@@ -211,6 +213,7 @@ class MaskTest {
         // El fondo crece hacia el sujeto, y las ediciones guardadas sin estos campos siguen igual.
         val bg = Mask(1, MaskKind.Background, "Fondo", grow = 0.01f)
         assertEquals(listOf<MaskSource>(MaskSource.Subject(-0.01f)), MaskProgram(listOf(bg)).sources)
+        assertEquals(1, MaskProgram(listOf(subject, bg.copy(grow = 0f))).sources.size)
         assertEquals(sky, json.decodeFromString(Mask.serializer(), """{"id":1,"kind":"Sky","name":"Cielo"}"""))
         assertTrue(bg.copy(invert = true).flipped)
         assertFalse(bg.copy(invert = true).combine(MaskOp.Add, sky, id).copy(invert = true).flipped)
