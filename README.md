@@ -13,7 +13,10 @@
   - Combínalas: a una máscara se le resta, se le suma o se le cruza otra, por ejemplo el cielo menos el sujeto.
   - El pincel se ve sobre la foto, con su tamaño y su difuminado, mientras lo ajustas.
 - **Historial**: cada cambio queda en una lista con su miniatura. Guarda puntos con nombre y vuelve a ellos cuando quieras, aunque cierres la foto.
-- **Fondo**: desenfoque con profundidad real y luz independiente para el primer plano y el fondo.
+- **Desenfoque**: la IA del teléfono mide a qué distancia está cada cosa y desenfoca de forma gradual, como un lente real.
+  - Elige qué queda nítido sobre un gráfico de cerca a lejos, tocando la foto o dejando que detecte a la persona.
+  - Cinco formas de lente para las luces del fondo: círculo, burbuja, cinco hojas, aro y óvalo.
+- **Luz por profundidad**: aclara u oscurece por separado el primer plano y el fondo.
 - **Encuadre**: proporciones, enderezado y perspectiva.
 - **Corregir**: parches que igualan el color y la textura de alrededor.
 - **IA opcional**, con tu propia clave de [OpenRouter](https://openrouter.ai):

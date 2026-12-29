@@ -34,9 +34,9 @@ class Store(private val context: Context) {
     val layers = File(context.filesDir, "layers").apply { mkdirs() }
     /** Un archivo por foto con sus pasos y puntos de restauración, y una carpeta al lado con sus miniaturas. */
     private val history = File(context.filesDir, "history").apply { mkdirs() }
-    private val maps = File(context.cacheDir, "maps-v2").apply {
+    private val maps = File(context.cacheDir, "maps-v3").apply {
         // Los mapas de versiones anteriores se detectaron peor: se recalculan.
-        File(context.cacheDir, "maps").deleteRecursively()
+        for (old in listOf("maps", "maps-v2")) File(context.cacheDir, old).deleteRecursively()
         mkdirs()
     }
     private val presets = File(context.filesDir, "presets.json")
@@ -152,13 +152,12 @@ class Store(private val context: Context) {
         DataInputStream(File(maps, id(source)).inputStream().buffered()).use { s ->
             val w = s.readInt()
             val h = s.readInt()
-            val focus = s.readFloat()
             fun plane(): Plane {
                 val raw = ByteArray(w * h)
                 s.readFully(raw)
                 return Plane(w, h, FloatArray(w * h) { (raw[it].toInt() and 255) / 255f })
             }
-            AiMaps(w, h, plane(), plane(), plane(), focus)
+            AiMaps(w, h, plane(), plane(), plane())
         }
     }.getOrNull()
 
@@ -167,7 +166,6 @@ class Store(private val context: Context) {
         DataOutputStream(tmp.outputStream().buffered()).use { s ->
             s.writeInt(m.w)
             s.writeInt(m.h)
-            s.writeFloat(m.focus)
             for (p in listOf(m.depth, m.subject, m.sky)) {
                 s.write(ByteArray(p.d.size) { (p.d[it].coerceIn(0f, 1f) * 255f + 0.5f).toInt().toByte() })
             }

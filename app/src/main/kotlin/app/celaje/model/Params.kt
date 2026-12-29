@@ -34,12 +34,15 @@ class Param(
     }
 }
 
+/** Forma que toman las luces desenfocadas. El orden coincide con uLens en blur_gather.frag. */
+enum class Lens(val label: String) { Circle("Círculo"), Bubble("Burbuja"), Blades("5 hojas"), Ring("Aro"), Oval("Óvalo") }
+
 enum class Track { Plain, Temperature, Tint, Saturation, Hue }
 
 object Params {
     /**
      * Los primeros lugares de uGlobal existen también por máscara. Tiene que coincidir con LOCALS en common.glsl,
-     * con los índices de develop.frag y L_BLUR en blur_prepare.frag, y ser múltiplo de 4.
+     * con los índices de develop.frag y L_BLUR en blur_coc.frag, y ser múltiplo de 4.
      */
     const val LOCAL_SLOTS = 24
 
@@ -87,8 +90,12 @@ object Params {
     val far = Param("far", "Luz en el fondo", slot = 34)
     val depthSplit = Param("depth_split", "Separación", 0f, default = 50f, slot = 35)
     val lensBlur = Param("lens_blur", "Desenfoque", 0f)
-    val focus = Param("focus", "Punto de enfoque", 0f, default = -1f)
+    /** Centro de la zona nítida: 0 es lo más lejano y 100 lo más cercano. En -1 sigue al sujeto. */
+    val focus = Param("focus", "Zona nítida", 0f, default = -1f)
+    /** Mitad del ancho de la zona nítida. */
     val focusRange = Param("focus_range", "Zona nítida", 0f, default = 8f)
+    /** Forma del diafragma: posición en [Lens]. */
+    val lens = Param("lens", "Lente", 0f, 4f, scale = 1f)
     val protectSubject = Param("protect_subject", "Proteger sujeto", 0f, 1f, default = 1f, scale = 1f)
 
     // Color avanzado
@@ -132,7 +139,7 @@ object Params {
     val detail = listOf(sharpen, sharpRadius, sharpMask, noise, noiseColor)
     val optics = listOf(distort, fringe, lensVig)
     val relight = listOf(near, far, depthSplit)
-    val blurGroup = listOf(lensBlur, focus, focusRange)
+    val blurGroup = listOf(lensBlur, focus, focusRange, lens)
     val grading = zones.flatMap { listOf(it.hue, it.sat, it.lum) } + gradeBalance + gradeBlend
 
     /** Ajustes disponibles dentro de una máscara, en los mismos módulos que la foto completa. */

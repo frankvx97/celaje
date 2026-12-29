@@ -35,7 +35,7 @@ adb shell am start -W -n $REL/app.celaje.MainActivity; sleep 8; snap 1_galeria
 tap "Foto"; sleep 12; snap 2_editor
 tap "Auto"; sleep 4
 adb shell input swipe 640 1440 200 1440 600; sleep 2   # la pestaña queda fuera de la pantalla
-tap "Fondo"; sleep 45; snap 3_fondo
+tap "Desenfoque"; sleep 45; snap 3_desenfoque
 tap "Volver"; sleep 6; snap 4_guardada
 tap "Editadas"; sleep 3; snap 5_editadas
 adb shell pidof $REL >/dev/null || { echo "La versión final se cerró"; fail=1; }

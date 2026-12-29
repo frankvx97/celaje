@@ -199,8 +199,8 @@ fun SettingsScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             Text("Acerca de", style = MaterialTheme.typography.titleMedium, color = Ink.text)
             Text(
-                "Contraluz ${BuildConfig.VERSION_NAME}. Software libre con licencia MIT.\n\nUsa IS-Net para detectar sujetos y MiDaS para estimar " +
-                    "profundidad, ONNX Runtime para ejecutarlos y la tipografía Manrope.",
+                "Contraluz ${BuildConfig.VERSION_NAME}. Software libre con licencia MIT.\n\nUsa IS-Net para detectar sujetos y Depth Anything V2 para medir " +
+                    "la profundidad, ONNX Runtime para ejecutarlos y la tipografía Manrope.",
                 style = MaterialTheme.typography.bodyMedium, color = Ink.soft,
             )
         }
