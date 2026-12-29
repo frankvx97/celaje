@@ -318,11 +318,13 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
                 var kind = base
                 var marks = strokes
                 var detail = ""
+                var spare = false
                 name = prompt.ifBlank { if (drawn) "Según tu boceto" else "Quitar" }
                 if (kind == null && marks.isEmpty()) {
                     status = "Buscando la zona…"
                     val t = locate(client, prompt, null, extras) ?: return@launch
                     detail = t.instruction
+                    spare = t.keepSubject
                     if (t.label.isNotBlank()) name = t.label
                     kind = baseOf(t.kind)
                     if (kind == null) marks = t.boxes.map { it.stroke() }
@@ -337,6 +339,7 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
                     }
                     if (t != null) {
                         detail = t.instruction
+                        spare = t.keepSubject
                         if (t.label.isNotBlank()) name = t.label
                         if (kind == null && !exact) {
                             // Sin el mapa de esa parte, lo pintado alcanza como guía.
@@ -353,8 +356,13 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
                 }
                 val area = if (kind == ZoneBase.All) null else zone(kind, marks)
                 overlay = area
-                // Con otro cielo o fondo, la persona se queda como está.
-                val keep = if (!exact && (kind == ZoneBase.Sky || kind == ZoneBase.Background)) m.sceneMaps()?.subject else null
+                // Si el cambio es del cielo, del fondo o de otra cosa, la persona se queda como está.
+                val keep = when {
+                    exact || area == null -> null
+                    kind == ZoneBase.Sky || kind == ZoneBase.Background -> m.sceneMaps()?.subject
+                    kind == null && spare -> m.sceneMaps()?.subject?.takeIf { withContext(Dispatchers.Default) { RegionEdit.apart(area, it) } }
+                    else -> null
+                }
                 val frames = m.withComposed { frames(it, area, chosen, reach) } ?: return@launch
                 candidates.addAll(chosen.map(::Candidate))
                 warnImages(chosen.zip(frames).associate { (c, f) -> c.name to RegionEdit.fitting(c, f, extras).size }, extras.size)

@@ -50,6 +50,17 @@ object RegionEdit {
         else "remove what is marked and fill in the natural background"
     }
 
+    /**
+     * Si la zona señala algo distinto del sujeto y solo lo roza. Un mapa puede tomar por sujeto justo lo que
+     * se quiere cambiar, como un poste en un paisaje: entonces no hay que protegerlo.
+     */
+    fun apart(zone: Bitmap, subject: Plane): Boolean {
+        val z = zonePlane(zone, RectF(0f, 0f, zone.width.toFloat(), zone.height.toFloat()), subject.w, subject.h)
+        var both = 0f
+        for (i in z.d.indices) both += min(z.d[i], subject.d[i])
+        return both < 0.5f * min(z.d.sum(), subject.d.sum())
+    }
+
     /** Cuánto puede salirse el cambio de la zona. */
     enum class Reach {
         /** Nada: la zona es el borde. */
@@ -218,9 +229,15 @@ object RegionEdit {
             Reach.Guide -> inside(frame, mw, mh)
         }
         if (limit != null && keep != null) {
-            // Se protege el interior; el contorno queda libre para que el pelo se integre con lo nuevo.
-            val core = Filters.gauss(Filters.extreme(sample(keep, size, mw, mh), max(mw, mh) / 48, false), feather * 1.5f)
-            for (i in limit.d.indices) limit.d[i] *= 1f - core.d[i].coerceIn(0f, 1f)
+            // Se protege el interior; el contorno queda libre para que el pelo se integre con lo nuevo. Ese margen
+            // es más angosto donde no asoma un fondo quemado, para que una cara pequeña no quede a medias.
+            val whole = sample(keep, size, mw, mh)
+            val core = Filters.extreme(whole, max(mw, mh) / 48, false)
+            val slim = Filters.extreme(whole, max(mw, mh) / 128, false)
+            val bright = Filters.extreme(before.luma(), 1, true)
+            for (i in core.d.indices) core.d[i] = max(core.d[i], slim.d[i] * (1f - Filters.smoothstep(215f, 240f, bright.d[i])))
+            val safe = Filters.gauss(core, feather)
+            for (i in limit.d.indices) limit.d[i] *= 1f - safe.d[i].coerceIn(0f, 1f)
         }
         val mask = if (limit == null) soft else Blend.follow(before, after, field, soft, limit)
         return Patch(image, alpha(mask), size)

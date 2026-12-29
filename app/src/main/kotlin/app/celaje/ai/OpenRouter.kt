@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -43,6 +44,8 @@ data class Target(
     val kind: Kind, val boxes: List<Box>, val label: String,
     /** El pedido, aclarado para el modelo que edita: qué cambia, dónde está y qué debe conservarse. */
     val instruction: String = "",
+    /** El cambio es de otra cosa: la persona u objeto principal debe quedar igual. */
+    val keepSubject: Boolean = false,
 ) {
     enum class Kind { Area, Subject, Background, Sky, All }
     data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
@@ -112,7 +115,7 @@ open class OpenRouter(private val key: String) {
         val system = """
             You locate the region of a photo that an edit request affects, so that only that region is regenerated.
             Reply with a single JSON object and nothing else:
-            {"target": "area" | "subject" | "background" | "sky" | "all", "boxes": [[ymin, xmin, ymax, xmax], ...], "label": "...", "instruction": "..."}
+            {"target": "area" | "subject" | "background" | "sky" | "all", "boxes": [[ymin, xmin, ymax, xmax], ...], "label": "...", "instruction": "...", "keep_subject": true | false}
             - "subject": the edit changes the main subject as a whole. "background": everything behind the main subject. "sky": only the sky.
             - "all": the edit truly affects the entire photo (weather, time of day, overall style).
             - "area": anything else. Give one box per affected object, normalized to 0-1000, at most 12. Each box must contain
@@ -121,6 +124,8 @@ open class OpenRouter(private val key: String) {
               including tiny, distant, blurred or partly hidden ones. Use one box for instances that touch. When something is added, give the box it will occupy.
             Prefer the smallest target that satisfies the request. "boxes" is empty unless target is "area".
             "label" names the change in Spanish, in at most four words.
+            "keep_subject" is true when the main subject must stay exactly as it is because the edit is about something else, even if a
+            box overlaps it. It is false when the edit changes, removes, adds to or uncovers any part of the subject.
             "instruction" restates the request in English for an image editor, in at most 60 words: what to change, where it is in
             the photo (in words, never coordinates), and which neighbouring elements must stay as they are. Do not add changes
             that were not requested. When a sky or background is burnt out, only the white, featureless parts are missing: mountains,
@@ -325,7 +330,8 @@ open class OpenRouter(private val key: String) {
                 if (v == null || v.size != 4 || v[2] - v[0] < 0.004f || v[3] - v[1] < 0.004f) null else Target.Box(v[1], v[0], v[3], v[2])
             }
             if (kind == Target.Kind.Area && boxes.isEmpty()) throw AiException("No encontré esa zona en la foto. Píntala sobre la foto.")
-            return Target(kind, boxes, o["label"].text().orEmpty().take(40), o["instruction"].text().orEmpty().trim().take(600))
+            return Target(kind, boxes, o["label"].text().orEmpty().take(40), o["instruction"].text().orEmpty().trim().take(600),
+                (o["keep_subject"] as? JsonPrimitive)?.booleanOrNull ?: false)
         }
 
         fun parseSelection(text: String): Selection {

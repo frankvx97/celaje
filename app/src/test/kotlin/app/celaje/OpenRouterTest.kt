@@ -42,6 +42,8 @@ class OpenRouterTest {
         assertEquals(Target.Kind.Area, t.kind)
         assertEquals(listOf(Target.Box(0.2f, 0.1f, 1f, 0.3f)), t.boxes)
         assertEquals("Quitar poste", t.label)
+        assertEquals(false, t.keepSubject)
+        assertEquals(true, OpenRouter.parseTarget("{\"target\":\"area\",\"boxes\":[[0,0,430,735]],\"keep_subject\":true}").keepSubject)
         assertEquals(Target.Kind.Sky, OpenRouter.parseTarget("{\"target\":\"sky\",\"boxes\":[]}").kind)
         assertThrows(AiException::class.java) { OpenRouter.parseTarget("{\"target\":\"area\",\"boxes\":[]}") }
     }

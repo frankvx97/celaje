@@ -20,6 +20,7 @@ import app.celaje.render.Layers
 import app.celaje.render.Plane
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -133,6 +134,16 @@ class RegionEditTest {
         val out = Layers.apply(photo, Edit(layers = listOf(layer(RegionEdit.patch(z, RegionEdit.Reach.Guide, f, red, keep)))), tmp.root)
         assertTrue(off(out, photo, w / 2, h / 2) <= 2)
         assertTrue(Color.red(out.getPixel(100, 100)) - Color.green(out.getPixel(100, 100)) > 150)
+    }
+
+    /** Se protege a la persona que la zona roza, pero no a lo que la zona señala. */
+    @Test
+    fun onlyABystanderIsSpared() {
+        val person = Plane(100, 75, FloatArray(7500) { if (it % 100 in 40..60 && it / 100 in 25..74) 1f else 0f })
+        fun box(l: Float, t: Float, r: Float, b: Float) = zone(Stroke(listOf(Pt(l, t), Pt(r, t), Pt(r, b), Pt(l, b)), 0.001f, 1f, fill = true))
+        assertTrue(RegionEdit.apart(box(0f, 0f, 0.8f, 0.5f), person))
+        assertFalse(RegionEdit.apart(box(0.35f, 0.3f, 0.65f, 1f), person))
+        assertFalse(RegionEdit.apart(box(0.42f, 0.4f, 0.58f, 0.6f), person))
     }
 
     /** Los puntos de partida para refinar: todo el resultado, o sin la persona. */
