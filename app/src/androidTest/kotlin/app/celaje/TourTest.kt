@@ -382,15 +382,21 @@ class TourTest {
 
     /** Aparece una versión nueva: aviso en la galería y detalle con sus novedades. */
     private fun update() {
-        app.updates.fetch = {
-            """{"tag_name":"v99.0.0","html_url":"https://github.com/a/b/releases/tag/v99.0.0","body":"- Pinceles más rápidos\n- Máscaras que se combinan",
-                "assets":[{"name":"contraluz.apk","size":181000000,"browser_download_url":"https://github.com/a/b/releases/download/v99.0.0/contraluz.apk"}]}"""
+        fun publish(version: String) {
+            app.updates.fetch = {
+                """{"tag_name":"v$version","html_url":"https://github.com/a/b/releases/tag/v$version","body":"- Pinceles más rápidos\n- Máscaras que se combinan",
+                    "assets":[{"name":"contraluz.apk","size":181000000}]}"""
+            }
         }
+        publish("99.0.0")
         app.updates.check(force = true)
         ui.waitUntilAtLeastOneExists(hasText("Contraluz 99.0.0 está lista"), 10_000)
         shot("23_aviso")
+        // Salió otra versión después de mostrar el aviso: al abrirlo ya aparece esa.
+        publish("99.1.0")
         tap("Contraluz 99.0.0 está lista")
-        ui.waitUntilAtLeastOneExists(hasText("Descarga de 181 MB", substring = true), 10_000)
+        ui.waitUntilAtLeastOneExists(hasText("Contraluz 99.1.0"), 10_000)
+        ui.onNodeWithText("Descarga de 181 MB", substring = true).assertExists()
         shot("23b_novedades", 1500)
         // Activa el aviso con la programación real de Android y fuerza la búsqueda diaria.
         tap("Avisarme de versiones nuevas")

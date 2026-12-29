@@ -5,11 +5,13 @@ import android.app.NotificationManager
 import android.app.job.JobScheduler
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.SystemClock
 import app.celaje.data.Release
 import app.celaje.data.Updates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -18,6 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -27,9 +30,9 @@ class UpdatesTest {
     @Before
     fun texts() = Texts.init(app)
 
-    private fun release(v: String, apk: String = "https://github.com/a/b/releases/download/v$v/contraluz.apk") =
-        """{"tag_name":"v$v","html_url":"https://github.com/a/b/releases/tag/v$v","body":"## Novedades\n\n- Uno\n- Dos\n\n## Instalar\n\nTexto",
-            "assets":[{"name":"contraluz.apk","size":181000000,"browser_download_url":"$apk"}]}"""
+    private fun release(v: String, page: String = "https://github.com/a/b/releases/tag/v$v") =
+        """{"tag_name":"v$v","html_url":"$page","body":"## Novedades\n\n- Uno\n- Dos\n\n## Instalar\n\nTexto",
+            "assets":[{"name":"contraluz.apk","size":181000000}]}"""
 
     @Test
     fun versionsCompareByNumber() {
@@ -46,12 +49,12 @@ class UpdatesTest {
         assertEquals(listOf("Uno", "Dos"), r.notes)
         assertEquals(181_000_000L, r.bytes)
         assertNull(Release.parse("""{"tag_name":"v9.0.0","html_url":"https://github.com/a","assets":[]}"""))
-        assertNull(Release.parse(release("9.0.0", "https://example.com/contraluz.apk")))
+        assertNull(Release.parse(release("9.0.0", "https://example.com/v9.0.0")))
         assertNull(Release.parse("<html>"))
     }
 
     @Test
-    fun checksAtMostOncePerHourAndRemembersTheResult() {
+    fun repeatedChecksAreSpacedAndTheResultIsRemembered() {
         var calls = 0
         val u = Updates(app).apply { fetch = { calls++; release("99.0.0") } }
         u.check()
@@ -65,6 +68,26 @@ class UpdatesTest {
         u.fetch = { release("0.0.1") }
         u.check(force = true)
         assertNull(u.available)
+    }
+
+    /** La tarjeta se quedó en la 0.6.2 con la 0.7.0 ya publicada: el resultado guardado valía una hora, también al reabrir. */
+    @Test
+    fun theLatestReleaseReplacesTheKnownOne() {
+        Updates(app).apply { fetch = { release("98.0.0") } }.check()
+        val reopened = Updates(app)
+        assertEquals("98.0.0", reopened.available?.version)
+        reopened.fetch = { release("99.0.0") }
+        reopened.check()
+        assertEquals("99.0.0", reopened.available?.version)
+        // Al volver a la app un rato después también se busca.
+        reopened.fetch = { release("99.0.1") }
+        SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + 3 * 60_000)
+        reopened.check()
+        assertEquals("99.0.1", reopened.available?.version)
+        // Sin conexión se conserva lo último que se supo.
+        reopened.fetch = { throw IOException("sin conexión") }
+        assertThrows(IOException::class.java) { reopened.check(force = true) }
+        assertEquals("99.0.1", reopened.available?.version)
     }
 
     /** La 0.5.0 se cerraba al activar el aviso y después en cada inicio. */
