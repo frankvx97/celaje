@@ -92,6 +92,13 @@ class RegionEditTest {
         return Bitmap.createScaledBitmap(Bitmap.createBitmap(IntArray(small.width * small.height) { color(small.getPixel(it % small.width, it / small.width)) }, small.width, small.height, Bitmap.Config.ARGB_8888), w, h, true)
     }
 
+    /** La foto con la parte de [answer] que habría devuelto el modelo. */
+    private fun answered(on: Bitmap, zone: Bitmap?, answer: Bitmap, light: Boolean): Bitmap {
+        val f = RegionEdit.frame(on, zone, Recommended("a", "A"), RegionEdit.Reach.Guide, light)
+        val part = Bitmap.createBitmap(answer, f.window.left, f.window.top, f.window.width(), f.window.height())
+        return placed(on, RegionEdit.patch(zone, RegionEdit.Reach.Guide, f, part))
+    }
+
     private fun whole(b: Bitmap, answer: Bitmap, subject: Plane? = null, keep: Plane? = null) =
         RegionEdit.patch(null, RegionEdit.Reach.Guide, RegionEdit.frame(b, null, Recommended("a", "A"), light = true), answer, keep, subject)
 
@@ -143,10 +150,7 @@ class RegionEditTest {
             val answer = image { x, y -> sky((x + d).coerceAtMost(w - 1), (y + d).coerceAtMost(h - 1)) }
             for (light in listOf(true, false)) {
                 val z = if (light) null else zone(Stroke(listOf(Pt(0f, 0f), Pt(1f, 0f), Pt(1f, 0.25f), Pt(0f, 0.25f)), 0.001f, 1f, fill = true))
-                val f = RegionEdit.frame(pale, z, Recommended("a", "A"), RegionEdit.Reach.Guide, light)
-                val part = Bitmap.createBitmap(answer, f.window.left, f.window.top, f.window.width(), f.window.height())
-                val p = RegionEdit.patch(z, RegionEdit.Reach.Guide, f, part)
-                val out = placed(pale, p)
+                val out = answered(pale, z, answer, light)
                 for (i in 0 until w step 40) for (y in 0..20) assertEquals("arriba $d $light en $i, $y", 60f, Color.red(out.getPixel(i, y)).toFloat(), 14f)
                 for (y in 0 until 240 step 20) for (x in 0..20) assertEquals("izquierda $d $light en $x, $y", 60f, Color.red(out.getPixel(x, y)).toFloat(), 14f)
             }
@@ -165,9 +169,7 @@ class RegionEditTest {
         val answer = image { x, y -> red((x + d).coerceAtMost(w - 1), (y + d).coerceAtMost(h - 1)) }
         for (light in listOf(true, false)) {
             val z = if (light) null else zone(Stroke(listOf(Pt(0.37f, 0f), Pt(0.63f, 0f), Pt(0.63f, 0.28f), Pt(0.37f, 0.28f)), 0.001f, 1f, fill = true))
-            val f = RegionEdit.frame(busy, z, Recommended("a", "A"), RegionEdit.Reach.Guide, light)
-            val part = Bitmap.createBitmap(answer, f.window.left, f.window.top, f.window.width(), f.window.height())
-            val out = placed(busy, RegionEdit.patch(z, RegionEdit.Reach.Guide, f, part))
+            val out = answered(busy, z, answer, light)
             assertTrue("el cambio llega al borde", Color.red(out.getPixel(600, 2)) - Color.green(out.getPixel(600, 2)) > 120)
             var wrong = 0
             var n = 0

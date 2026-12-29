@@ -369,7 +369,8 @@ fun CropOverlay(m: EditorModel, ratio: Float?, modifier: Modifier = Modifier) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 val img = m.imageRect()
-                val c0 = Geometry.settle(m.srcSize.first, m.srcSize.second, m.edit.crop)
+                val (w, h) = m.srcSize
+                val c0 = Geometry.settle(w, h, m.edit.crop)
                 fun sx(v: Float) = img.left + v * img.width
                 fun sy(v: Float) = img.top + v * img.height
                 val reach = 32.dp.toPx()
@@ -396,7 +397,7 @@ fun CropOverlay(m: EditorModel, ratio: Float?, modifier: Modifier = Modifier) {
                     } else resize(c0, dx, dy, left, right, top, bottom, lock?.let { it * img.height / img.width })
                     // Si no cabe completo, se acerca lo más posible al borde.
                     if (next != null) {
-                        val (w, h) = m.srcSize
+                        // Se parte de lo que hay ahora, que pudo cambiar al deshacer con otro dedo.
                         val from = Geometry.settle(w, h, m.edit.crop)
                         m.setCrop(Geometry.approach(w, h, from, next, slide = move || lock == null))
                     }
