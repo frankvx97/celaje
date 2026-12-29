@@ -3,6 +3,8 @@ package app.celaje
 import android.app.Application
 import android.app.NotificationManager
 import android.app.job.JobScheduler
+import android.content.Context
+import android.content.ContextWrapper
 import app.celaje.data.Release
 import app.celaje.data.Updates
 import org.junit.Assert.assertEquals
@@ -59,6 +61,24 @@ class UpdatesTest {
         u.fetch = { release("0.0.1") }
         u.check(force = true)
         assertNull(u.available)
+    }
+
+    /** La 0.5.0 se cerraba al activar el aviso y después en cada inicio. */
+    @Test
+    fun aRejectedJobNeverStopsTheApp() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val strict = object : ContextWrapper(app) {
+            override fun getSystemService(name: String): Any? =
+                if (name == Context.JOB_SCHEDULER_SERVICE) throw SecurityException("Sin permiso") else super.getSystemService(name)
+        }
+        val u = Updates(strict)
+        u.notices = true
+        assertFalse(u.notices)
+        // Así quedó guardado en los teléfonos que lo activaron.
+        app.getSharedPreferences("updates", Context.MODE_PRIVATE).edit().putBoolean("notices", true).commit()
+        assertFalse(Updates(strict).schedule())
+        assertTrue(Updates(app).schedule())
+        assertEquals(1, app.getSystemService(JobScheduler::class.java).allPendingJobs.size)
     }
 
     @Test

@@ -39,6 +39,15 @@ tap "Fondo"; sleep 45; snap 3_fondo
 tap "Volver"; sleep 6; snap 4_guardada
 tap "Editadas"; sleep 3; snap 5_editadas
 adb shell pidof $REL >/dev/null || { echo "La versión final se cerró"; fail=1; }
+
+# Con el aviso de versiones activado, la app debe volver a abrir: el trabajo se programa en cada inicio.
+tap "Ajustes"; sleep 3
+adb shell input swipe 360 1000 360 600 600; sleep 2
+tap "Avisarme de versiones nuevas"; sleep 3; snap 6_aviso
+adb shell am force-stop $REL
+adb shell am start -W -n $REL/app.celaje.MainActivity; sleep 8; snap 7_reabierta
+adb shell pidof $REL >/dev/null || { echo "La versión final no reabre con el aviso activado"; fail=1; }
+adb shell dumpsys jobscheduler | grep -q "$REL/.data.UpdateJob" || { echo "La búsqueda diaria no quedó programada"; fail=1; }
 adb logcat -d > shots/logcat.txt
 grep -A12 "FATAL EXCEPTION" shots/logcat.txt && fail=1
 exit $fail

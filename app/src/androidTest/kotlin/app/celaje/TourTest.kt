@@ -1,5 +1,7 @@
 package app.celaje
 
+import android.app.NotificationManager
+import android.app.job.JobScheduler
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -42,6 +44,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import org.junit.Assert.assertNotNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -357,5 +360,12 @@ class TourTest {
         tap("Contraluz 99.0.0 está lista")
         ui.waitUntilAtLeastOneExists(hasText("Descarga de 181 MB", substring = true), 10_000)
         shot("23b_novedades", 1500)
+        // Activa el aviso con la programación real de Android y fuerza la búsqueda diaria.
+        tap("Avisarme de versiones nuevas")
+        ui.waitUntil(10_000) { app.updates.notices }
+        app.getSystemService(JobScheduler::class.java).let { assertNotNull(it.getPendingJob(1)) }
+        inst.uiAutomation.executeShellCommand("cmd jobscheduler run -f ${app.packageName} 1").close()
+        ui.waitUntil(30_000) { app.getSystemService(NotificationManager::class.java).activeNotifications.isNotEmpty() }
+        shot("23c_aviso_activado")
     }
 }
