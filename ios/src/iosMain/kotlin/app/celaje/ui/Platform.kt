@@ -321,6 +321,10 @@ fun Menu(open: Boolean, onClose: () -> Unit, options: List<MenuOption>) {
     }
 }
 
+/** Los controles de iOS van encima de lo que dibuja Compose. Debajo, sus esquinas transparentes dejan ver un recuadro negro. */
+@OptIn(ExperimentalComposeUiApi::class)
+private val CONTROL = UIKitInteropProperties(isNativeAccessibilityEnabled = true, placedAsOverlay = true)
+
 /** Campo de texto de una línea, con el teclado, la selección y el autocompletado de iOS. */
 @Composable
 fun Field(value: String, label: String, modifier: Modifier = Modifier, placeholder: String? = null, secret: Boolean = false, onChange: (String) -> Unit) {
@@ -360,7 +364,7 @@ fun Field(value: String, label: String, modifier: Modifier = Modifier, placehold
                 if (it.text != value) it.text = value
                 it.placeholder = placeholder ?: label
             },
-            properties = UIKitInteropProperties(isNativeAccessibilityEnabled = true),
+            properties = CONTROL,
         )
     }
 }
@@ -384,7 +388,7 @@ fun Toggle(on: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Un
         },
         modifier.size(SWITCH.first, SWITCH.second),
         update = { if (it.isOn() != on) it.setOn(on, true) },
-        properties = UIKitInteropProperties(isNativeAccessibilityEnabled = true),
+        properties = CONTROL,
     )
 }
 
