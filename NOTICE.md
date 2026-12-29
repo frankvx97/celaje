@@ -3,7 +3,7 @@
 | Componente | Uso | Licencia |
 | --- | --- | --- |
 | [IS-Net / DIS](https://github.com/xuebinqin/DIS) (exportado por [rembg](https://github.com/danielgatis/rembg)) | Detección de sujeto | Apache-2.0 |
-| [MiDaS v2.1 small](https://github.com/isl-org/MiDaS) | Estimación de profundidad | MIT |
+| [Depth Anything V2 Small](https://github.com/DepthAnything/Depth-Anything-V2) ([conversión a ONNX](https://huggingface.co/onnx-community/depth-anything-v2-small)) | Estimación de profundidad | Apache-2.0 |
 | [MobileSAM](https://github.com/ChaoningZhang/MobileSAM) ([conversión a ONNX](https://huggingface.co/Acly/MobileSAM) con licencia MIT) | Trazado de contornos | Apache-2.0 |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Ejecución de los modelos | MIT |
 | [Manrope](https://github.com/googlefonts/manrope) | Tipografía | SIL OFL 1.1 |

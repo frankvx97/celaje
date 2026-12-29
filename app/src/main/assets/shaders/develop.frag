@@ -167,7 +167,7 @@ void main() {
 
     if (uBlurOn > 0.5) {
         vec4 b = texture(uBlur, uv);
-        float w = smoothstep(0.0, 0.12, b.a);
+        float w = b.a;
         enc = mix(enc, b.rgb, w);
         detail *= 1.0 - w;
         float lb = lumaEnc(enc);

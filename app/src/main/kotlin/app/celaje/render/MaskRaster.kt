@@ -1,5 +1,8 @@
 package app.celaje.render
 
+import app.celaje.model.Edit
+import app.celaje.model.Params
+import app.celaje.model.Pt
 import app.celaje.model.Stroke
 import kotlin.math.max
 import kotlin.math.min
@@ -7,10 +10,44 @@ import kotlin.math.sqrt
 
 /** Mapas que produce la IA local para una foto, todos de 0 a 1 y con el mismo tamaño. */
 class AiMaps(
-    val w: Int, val h: Int, val depth: Plane, val subject: Plane, val sky: Plane, val focus: Float,
+    val w: Int, val h: Int, val depth: Plane, val subject: Plane, val sky: Plane,
     /** Cuánto sigue el borde del cielo al brillo de la foto; ver SkyMatte.edge. */
     val skyEdge: Plane = Plane(w, h),
-)
+) {
+    /** Cercanía que abarca el sujeto, o null si la foto no tiene uno claro. */
+    val subjectZone: ClosedFloatingPointRange<Float>? by lazy {
+        val d = FloatArray(subject.d.count { it > 0.7f })
+        var n = 0
+        for (i in subject.d.indices) if (subject.d[i] > 0.7f) d[n++] = depth.d[i]
+        if (n < subject.d.size * 0.004f) null else Filters.percentile(d, 0.05f)..Filters.percentile(d, 0.95f)
+    }
+
+    /** Lo que queda nítido si nadie elige otra cosa: el sujeto o, si no hay, lo que está más cerca. */
+    val zone: ClosedFloatingPointRange<Float> by lazy {
+        subjectZone?.let { (it.start - 0.03f).coerceAtLeast(0f)..(it.endInclusive + 0.05f).coerceAtMost(1f) }
+            ?: ((Filters.percentile(depth.d, 0.75f) - 0.05f).coerceIn(0f, 0.9f)..1f)
+    }
+
+    /** Qué parte de la foto está a cada distancia, de lejos a cerca, de 0 a 1. */
+    val distances: FloatArray by lazy {
+        val n = FloatArray(DISTANCES)
+        for (v in depth.d) n[(v * DISTANCES).toInt().coerceIn(0, DISTANCES - 1)]++
+        // Un cielo liso cae entero en una barra: la raíz deja ver también las demás.
+        val peak = n.max().coerceAtLeast(1f)
+        FloatArray(DISTANCES) { sqrt(n[it] / peak) }
+    }
+
+    companion object {
+        const val DISTANCES = 40
+
+        /** Zona nítida de una edición; [auto] es la de la foto. */
+        fun zone(e: Edit, auto: ClosedFloatingPointRange<Float>): ClosedFloatingPointRange<Float> {
+            val at = e[Params.focus]
+            if (at < 0f) return auto
+            return ((at - e[Params.focusRange]) / 100f).coerceIn(0f, 1f)..((at + e[Params.focusRange]) / 100f).coerceIn(0f, 1f)
+        }
+    }
+}
 
 /**
  * Trazos de pincel en SIZE x SIZE con dos canales: cuánto queda seleccionado donde la forma no llegaba, y

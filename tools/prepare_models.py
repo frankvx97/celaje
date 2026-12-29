@@ -27,10 +27,10 @@ MODELS = {
         "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
         "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a",
     ),
-    # Profundidad: MiDaS v2.1 small, licencia MIT
+    # Profundidad: Depth Anything V2 Small, licencia Apache-2.0
     "depth.onnx": (
-        "https://github.com/isl-org/MiDaS/releases/download/v2_1/model-small.onnx",
-        "2d8c6cb8f415229daf1eb041024208e2608c9f98e17c81cc7c6ecb449c56fd58",
+        "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model.onnx",
+        "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c",
     ),
     # Contorno de un objeto a partir de puntos o cajas: MobileSAM, licencia Apache-2.0 (conversión a ONNX: MIT)
     "trace-encoder.onnx": (

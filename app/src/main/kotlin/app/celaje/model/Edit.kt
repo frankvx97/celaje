@@ -202,7 +202,7 @@ data class Edit(
         val EMPTY = Edit()
         private val PHOTO_ONLY = setOf(
             Params.distort, Params.fringe, Params.lensVig, Params.focus, Params.lensBlur, Params.focusRange,
-            Params.protectSubject,
+            Params.protectSubject, Params.lens,
         ).map { it.key }.toSet()
     }
 }

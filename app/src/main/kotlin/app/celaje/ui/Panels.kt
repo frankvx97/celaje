@@ -26,11 +26,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Flip
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -89,7 +87,7 @@ internal fun Scroll(content: @Composable () -> Unit) =
 private fun Sliders(m: EditorModel, list: List<Param>) = list.forEach { Slide(m, it) }
 
 @Composable
-private fun Slide(m: EditorModel, p: Param, label: String = p.label, brush: Brush? = null, text: String? = null) = ParamSlider(
+internal fun Slide(m: EditorModel, p: Param, label: String = p.label, brush: Brush? = null, text: String? = null) = ParamSlider(
     p, m.edit[p], { m.begin() }, { m.change(m.edit.set(p, it)) }, { m.commit() }, label = label, trackBrush = brush, text = text,
 )
 
@@ -187,7 +185,11 @@ private fun LightPanel(m: EditorModel) {
             Chip("Ajustes", !curves) { curves = false }
             Chip("Curvas", curves) { curves = true }
         }
-        if (curves) CurvePanel(m) else Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) { Sliders(m, Params.light) }
+        if (curves) CurvePanel(m) else Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
+            Sliders(m, Params.light)
+            Section("Por profundidad")
+            Sliders(m, Params.relight)
+        }
     }
 }
 
@@ -256,29 +258,6 @@ private fun Dot(color: Color, label: String, selected: Boolean, used: Boolean, o
     Box(Modifier.size(26.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
         if (used) Box(Modifier.size(6.dp).background(Color.White, CircleShape))
     }
-}
-
-// --- Fondo ---
-
-@Composable
-private fun BlurPanel(m: EditorModel) = Scroll {
-    val e = m.edit
-    val protect = e[Params.protectSubject] > 0.5f
-    ChipRow {
-        Chip("Elegir enfoque", m.picking, icon = Icons.Rounded.CenterFocusStrong) { m.picking = !m.picking }
-        Chip("Proteger sujeto", protect, icon = Icons.Rounded.Person) { m.apply(e.set(Params.protectSubject, if (protect) 0f else 1f)) }
-    }
-    Slide(m, Params.lensBlur, "Desenfoque del fondo")
-    if (e[Params.lensBlur] > 0f) {
-        val f = e[Params.focus].let { if (it < 0f) m.autoFocus() else it }
-        ParamSlider(
-            Params.focus, f, { m.begin() }, { m.change(m.edit.set(Params.focus, it)) }, { m.commit() }, neutral = m.autoFocus(),
-            text = if (e[Params.focus] < 0f) "Auto" else null,
-        )
-        Slide(m, Params.focusRange)
-    }
-    Section("Iluminar por profundidad")
-    Sliders(m, Params.relight)
 }
 
 // --- Correcciones ---

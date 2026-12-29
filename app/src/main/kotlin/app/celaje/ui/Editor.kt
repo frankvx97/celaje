@@ -277,10 +277,10 @@ private fun Tool.touched(e: Edit): Boolean {
     return when (this) {
         Tool.Presets -> e.preset != null
         Tool.Crop -> e.crop != app.celaje.model.Crop()
-        Tool.Light -> any(p.light) || !e.curves.isIdentity
+        Tool.Light -> any(p.light + p.relight) || !e.curves.isIdentity
         Tool.Color -> any(p.color + p.mixHue + p.mixSat + p.mixLum + p.grading + p.mono)
         Tool.Effects -> any(p.effects + p.vignetteGroup + p.grainGroup)
-        Tool.Blur -> any(p.blurGroup + p.relight)
+        Tool.Blur -> any(p.blurGroup)
         Tool.Masks -> e.masks.isNotEmpty()
         Tool.Heal -> e.heals.isNotEmpty()
         Tool.Detail -> any(p.detail)
