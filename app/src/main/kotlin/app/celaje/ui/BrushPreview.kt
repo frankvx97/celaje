@@ -64,7 +64,7 @@ private val OPACITY = Param("brush.opacity", "Opacidad", 5f, 100f, default = 100
 /** El trazo se hace más grueso al presionar más. Solo aparece si la pantalla tiene un lápiz que lo mide. */
 @Composable
 fun PressureChip(m: EditorModel) {
-    if (m.penPressure) Chip("Presión del lápiz", m.pressing, icon = Icons.Rounded.Edit) { m.setPressure(!m.pressing) }
+    if (m.hasPressurePen) Chip("Presión del lápiz", m.pressing, icon = Icons.Rounded.Edit) { m.setPressure(!m.pressing) }
 }
 
 /**

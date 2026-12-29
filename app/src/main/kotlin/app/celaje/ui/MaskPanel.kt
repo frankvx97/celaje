@@ -266,7 +266,7 @@ private fun ShapeModule(m: EditorModel, mask: Mask) {
 /** Ajusta el borde de lo que se detectó. Mientras se mueve, la máscara se ve en rojo. */
 @Composable
 private fun Refine(m: EditorModel, mask: Mask) {
-    val side = max(m.srcSize.first, m.srcSize.second).toFloat()
+    val side = m.fullSide.toFloat()
     // En píxeles de la foto, hasta el 1,5 % de su lado largo.
     val reach = remember(side) { Param("mask.grow", "Expandir o contraer", -round(side * 0.015f), round(side * 0.015f)) }
     val start = { m.begin(); m.refining = true }

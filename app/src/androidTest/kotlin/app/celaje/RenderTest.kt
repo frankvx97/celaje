@@ -147,7 +147,7 @@ class RenderTest {
         val px = IntArray(mw * mh).also { Bitmap.createScaledBitmap(photo, mw, mh, true).getPixels(it, 0, mw, 0, 0, mw, mh) }
         val matte = SkyMatte(px, mw, mh)
         val found = matte.refine(Plane(mw, mh, FloatArray(mw * mh) { 1f }), Plane(mw, mh))
-        val ai = AiMaps(mw, mh, Plane(mw, mh), Plane(mw, mh), found, 1f, SkyMatte.edge(matte.guide, found))
+        val ai = AiMaps(mw, mh, Plane(mw, mh), Plane(mw, mh), found, 1f, matte.edge(found))
         val dark = mapOf("exposure" to -4f)
         val r = Exporter.render(app.assets, photo, Edit(masks = listOf(Mask(1, MaskKind.Sky, "Cielo", values = dark))), ai, null)
         keep("render_ramas", Bitmap.createBitmap(r, 1500, 400, 300, 200))

@@ -6,6 +6,7 @@ import app.celaje.ai.Segmenter
 import app.celaje.ai.SkyMatte
 import app.celaje.ai.Target
 import app.celaje.data.json
+import app.celaje.model.Changes
 import app.celaje.model.Edit
 import app.celaje.model.Mask
 import app.celaje.model.MaskKind
@@ -194,7 +195,7 @@ class MaskTest {
         // Más presión, más grueso; sin medida (siempre 1), el grosor completo.
         val widths = listOf(0f, 0.1f, 0.3f, 0.5f, 0.85f, 1f).map(EditorModel::pressWidth)
         assertEquals(widths.sorted(), widths)
-        assertEquals(0.2f, widths.first(), 0f)
+        assertEquals(0.4f, widths.first(), 0f)
         assertEquals(1f, widths.last(), 0f)
         assertEquals(1f, widths[4], 0f)
     }
@@ -216,6 +217,10 @@ class MaskTest {
         assertEquals(1, MaskProgram(listOf(subject, bg.copy(grow = 0f))).sources.size)
         assertEquals(sky, json.decodeFromString(Mask.serializer(), """{"id":1,"kind":"Sky","name":"Cielo"}"""))
         assertTrue(bg.copy(invert = true).flipped)
+        fun step(a: Mask, b: Mask) = Changes.describe(Edit(masks = listOf(a)), Edit(masks = listOf(b)))
+        assertEquals("Cielo: expandir", step(sky, sky.copy(grow = 0.01f)))
+        assertEquals("Cielo: contraer", step(sky.copy(invert = true), sky.copy(invert = true, grow = 0.01f)))
+        assertEquals("Cielo: suavizar", step(sky, sky.copy(smooth = 0.5f)))
         assertFalse(bg.copy(invert = true).combine(MaskOp.Add, sky, id).copy(invert = true).flipped)
     }
 
@@ -245,6 +250,29 @@ class MaskTest {
         assertTrue((0 until w).all { at(it, 350) < 0.05f })
     }
 
+    /** El agua y una pared pueden tener el color del cielo: están debajo de él y no entre hojas. */
+    @Test
+    fun skyDoesNotSpillOverWaterOrWalls() {
+        val w = 400
+        val h = 300
+        fun rgb(r: Float, g: Float, b: Float) = (255 shl 24) or ((r * 255).toInt() shl 16) or ((g * 255).toInt() shl 8) or (b * 255).toInt()
+        fun above(y: Int) = rgb(0.3f + y * 0.001f, 0.55f + y * 0.0007f, 0.9f)
+        val scenes = mapOf<String, (Int, Int) -> Int>(
+            "lago con orilla de árboles" to { _, y -> if (y < 156) rgb(0.12f, 0.2f, 0.1f) else above(300 - y) },
+            "mar turquesa" to { _, _ -> rgb(0.45f, 0.75f, 0.85f) },
+            "mar con olas" to { x, y -> if ((x + y * 7) % 11 < 3) rgb(0.3f, 0.5f, 0.72f) else rgb(0.37f, 0.6f, 0.82f) },
+            "pared azul" to { _, _ -> rgb(0.4f, 0.6f, 0.85f) },
+        )
+        val outline = Plane(w, h, FloatArray(w * h) { if (it / w < 150) 1f else 0f })
+        for ((name, below) in scenes) {
+            val px = IntArray(w * h) { val y = it / w; if (y < 150) above(y) else below(it % w, y) }
+            val sky = SkyMatte(px, w, h).refine(outline, Plane(w, h))
+            val spill = (160 * w until w * h).map { sky.d[it] }.average()
+            assertTrue("$name: $spill", spill < 0.02)
+            assertTrue("$name: el cielo se conserva", (0 until 140 * w).map { sky.d[it] }.average() > 0.97)
+        }
+    }
+
     /** Una rama de 2 píxeles en una foto de 3072 no llega a uno en el mapa; el detalle del borde la recupera. */
     @Test
     fun thinBranchesSurviveAtFullSize() {
@@ -259,7 +287,7 @@ class MaskTest {
         val px = IntArray(w * h) { i -> (0..2).fold(255) { v, c -> (v shl 8) or (small(i % w, c) * 255f + 0.5f).toInt() } }
         val matte = SkyMatte(px, w, h)
         val found = matte.refine(Plane(w, h, FloatArray(w * h) { 1f }), Plane(w, h))
-        val edge = SkyMatte.edge(matte.guide, found)
+        val edge = matte.edge(found)
         // Lo mismo que outlineValue en common.glsl.
         fun value(x: Int): Float {
             val i = 128 * w + x / k

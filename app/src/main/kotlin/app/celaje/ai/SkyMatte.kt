@@ -52,13 +52,17 @@ class SkyMatte(private val px: IntArray, private val w: Int, private val h: Int)
         val gh = (h + STEP - 1) / STEP
         var region = cells(gw, gh) { inside.d[it] > 0f }
         var known = sure
+        val lowest = IntArray(gw) { x -> (gh - 1 downTo 0).firstOrNull { region.d[it * gw + x] > 0f } ?: -1 }
+        var among = region
         val open = FloatArray(n)
+        val drop = FloatArray(n)
         val trust = FloatArray(n)
         for (round in 1..ROUNDS) {
-            measure(known, open, trust)
+            measure(known, open, trust, drop)
+            among = amongLeaves(cells(gw, gh) { drop[it] > 0.18f && subject.d[it] < 0.3f }, lowest)
             val found = cells(gw, gh) { open[it] > 0.8f && trust[it] > 0.5f && blue(it) > 0.05f && body.d[it] < 0.3f }
             for (i in 0 until REACH) {
-                val next = Filters.extreme(region, 4, true).zip(found) { a, b -> min(a, b) }.zip(region) { a, b -> max(a, b) }
+                val next = Filters.extreme(region, 4, true).zip(found) { a, b -> min(a, b) }.zip(among) { a, b -> min(a, b) }.zip(region) { a, b -> max(a, b) }
                 if (next.d.contentEquals(region.d)) break
                 region = next
             }
@@ -69,7 +73,7 @@ class SkyMatte(private val px: IntArray, private val w: Int, private val h: Int)
         }
 
         // Un cielo blanco no se distingue por color de una roca al sol: solo se acepta cerca del contorno y entre hojas oscuras.
-        val reach = Filters.gauss(Filters.extreme(region, 1, true).resize(w, h), 2f)
+        val reach = Filters.gauss(Filters.extreme(region, 1, true).zip(among) { a, b -> min(a, b) }.resize(w, h), 2f)
         val around = Filters.gauss(Filters.extreme(region, 2, true).resize(w, h), 4f)
         val near = Filters.gauss(Filters.extreme(inside, max(side / 40, 1), true), side / 200f)
         val dark = Filters.box(guide.zip(subject) { g, s -> if (g < 0.62f && s < 0.3f) 1f else 0f }, max(side / 32, 1))
@@ -77,7 +81,7 @@ class SkyMatte(private val px: IntArray, private val w: Int, private val h: Int)
             val b = blue(it)
             val white = max(near.d[it], around.d[it]) * smoothstep(0.05f, 0.15f, dark.d[it]) * smoothstep(-0.04f, 0f, b) * smoothstep(0.8f, 0.93f, c[2].d[it])
             val k = contour.d[it]
-            val t = trust[it] * max(max(reach.d[it] * max(smoothstep(0.04f, 0.13f, b), white), white), k)
+            val t = trust[it] * max(max(reach.d[it] * smoothstep(0.04f, 0.13f, b), white), k)
             // Cielo muy claro alrededor de algo delgado que se tomó por sujeto.
             val thin = open[it] * t * smoothstep(0.2f, 0.35f, b) * (1f - smoothstep(0.1f, 0.4f, body.d[it]))
             val out = open[it] * t * max(1f - smoothstep(0.1f, 0.4f, rim.d[it]), thin)
@@ -87,10 +91,38 @@ class SkyMatte(private val px: IntArray, private val w: Int, private val h: Int)
     }
 
     /**
-     * Cuánto cielo se ve en cada píxel ([open]) y cuánto se puede confiar en ese cálculo ([trust]), partiendo de
-     * los píxeles que ya se sabe que son cielo.
+     * Dónde puede haber cielo que el contorno no vio. El mar, un lago o una pared azul tienen su mismo color, pero
+     * quedan debajo de él y despejados; el cielo que falta está más arriba que el borde del contorno ([lowest], en
+     * cada columna) o rodeado por tres lados de hojas ([leaves])
+     * o de los bordes de la foto, menos el de abajo.
      */
-    private fun measure(known: Plane, open: FloatArray, trust: FloatArray) {
+    private fun amongLeaves(leaves: Plane, lowest: IntArray): Plane {
+        val gw = leaves.w
+        val gh = leaves.h
+        val look = max(r(96) / STEP, 1)
+        val sides = IntArray(gw * gh)
+        fun sweep(count: Int, length: Int, border: Boolean = true, at: (Int, Int) -> Int) {
+            for (line in 0 until count) {
+                var since = if (border) 0 else look + 1
+                for (k in 0 until length) {
+                    val i = at(line, k)
+                    since = if (leaves.d[i] > 0f) 0 else since + 1
+                    if (since <= look) sides[i]++
+                }
+            }
+        }
+        sweep(gh, gw) { y, x -> y * gw + x }
+        sweep(gh, gw) { y, x -> y * gw + gw - 1 - x }
+        sweep(gw, gh) { x, y -> y * gw + x }
+        sweep(gw, gh, border = false) { x, y -> (gh - 1 - y) * gw + x }
+        return Plane(gw, gh, FloatArray(gw * gh) { if (sides[it] >= 3 || it / gw < lowest[it % gw]) 1f else 0f })
+    }
+
+    /**
+     * Cuánto cielo se ve en cada píxel ([open]) y cuánto se puede confiar en ese cálculo ([trust]), partiendo de
+     * los píxeles que ya se sabe que son cielo. [drop] es cuánto más oscuro es cada uno que ese cielo.
+     */
+    private fun measure(known: Plane, open: FloatArray, trust: FloatArray, drop: FloatArray) {
         val (sky, _) = spread(known, 4, intArrayOf(3, 10, 28, 75, 200), 12f)
         val gap = FloatArray(n)
         val front = Plane(w, h, FloatArray(n) {
@@ -99,11 +131,11 @@ class SkyMatte(private val px: IntArray, private val w: Int, private val h: Int)
             val pr = c[0].d[it]
             val pg = c[1].d[it]
             val pb = c[2].d[it]
-            val drop = weigh(sr, sky[1].d[it], sb) - guide.d[it]
+            drop[it] = weigh(sr, sky[1].d[it], sb) - guide.d[it]
             // Más cálido que el cielo es hoja o rama, salvo si sigue siendo muy azul o si está quemado en un cielo claro.
             val warm = ((sb - sr) - (pb - pr)) * (1f - 0.8f * smoothstep(0.25f, 0.45f, pb - pr)) *
                 (1f - smoothstep(0.86f, 0.95f, min(pr, min(pg, pb))) * smoothstep(0.3f, 0.55f, sr))
-            gap[it] = max(drop, warm * 0.8f)
+            gap[it] = max(drop[it], warm * 0.8f)
             val f = ((gap[it] - 0.2f) / 0.3f).coerceIn(0f, 1f)
             f * f * (1f - known.d[it])
         })
@@ -184,6 +216,12 @@ class SkyMatte(private val px: IntArray, private val w: Int, private val h: Int)
 
     private fun blue(i: Int) = c[2].d[i] - c[0].d[i]
 
+    /**
+     * Cuánto cambia la máscara [sky] cuando cambia el brillo de la foto. Con eso el shader recupera, a tamaño
+     * completo, las ramas más finas que un píxel de la máscara.
+     */
+    fun edge(sky: Plane): Plane = Filters.guided(guide, sky, 2, 0.002f).first.map { max(it, 0f) }
+
     companion object {
         private const val STEP = 4
         private const val ROUNDS = 4
@@ -191,11 +229,5 @@ class SkyMatte(private val px: IntArray, private val w: Int, private val h: Int)
 
         /** Tiene que coincidir con SKY_GUIDE en common.glsl. */
         fun weigh(r: Float, g: Float, b: Float) = 0.1f * r + 0.3f * g + 0.6f * b
-
-        /**
-         * Cuánto cambia la máscara cuando cambia el brillo de la foto. Con eso el shader recupera, a tamaño
-         * completo, las ramas más finas que un píxel de la máscara.
-         */
-        fun edge(guide: Plane, sky: Plane): Plane = Filters.guided(guide, sky, 2, 0.002f).first.map { max(it, 0f) }
     }
 }

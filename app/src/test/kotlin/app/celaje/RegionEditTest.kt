@@ -94,7 +94,6 @@ class RegionEditTest {
     private fun whole(b: Bitmap, answer: Bitmap, subject: Plane? = null, keep: Plane? = null) =
         RegionEdit.patch(null, RegionEdit.Reach.Guide, RegionEdit.frame(b, null, Recommended("a", "A"), light = true), answer, keep, subject)
 
-    /** Si solo cambia la luz, nada se reemplaza por la imagen del modelo, y a tamaño completo se conserva el detalle. */
     /** Con poca presión el trazo es más fino, no más tenue, y su opacidad no se acumula en los tramos encimados. */
     @Test
     fun lightPressureIsThinNotFaint() {
@@ -116,6 +115,7 @@ class RegionEditTest {
         assertEquals(0.5f, row(line(1f), line(1f, 0.5f, erase = true))[200], 0.02f)
     }
 
+    /** Si solo cambia la luz, nada se reemplaza por la imagen del modelo, y a tamaño completo se conserva el detalle. */
     @Test
     fun aPureLightChangeKeepsAllTheDetail() {
         val warm = { c: Int -> Color.rgb((Color.red(c) * 1.1f + 8).toInt().coerceAtMost(255), Color.green(c), (Color.blue(c) * 0.8f).toInt()) }

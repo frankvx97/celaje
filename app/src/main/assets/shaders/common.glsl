@@ -15,8 +15,9 @@ uniform vec4 uLocal[MAX_MASKS * LOCALS / 4];
 
 float localValue(int mask, int k) { return uLocal[mask * (LOCALS / 4) + k / 4][k % 4]; }
 
-// Los mismos valores que en PhotoRenderer.kt y SkyMatte.kt.
+// Los mismos valores que en PhotoRenderer.kt, SceneAnalyzer.kt y SkyMatte.kt.
 const float EDGE_MAX = 8.0;
+const float MAP_SIDE = 1024.0;
 const vec3 SKY_GUIDE = vec3(0.1, 0.3, 0.6);
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
@@ -91,7 +92,7 @@ float outlineValue(float layer, vec2 uv, vec3 srcEnc) {
     vec2 m = textureLod(uMaskTex, vec3(uv, layer), 0.0).rg;
     if (m.g < 0.004) return m.r;
     vec2 size = vec2(textureSize(uSrc, 0));
-    float lod = max(log2(max(size.x, size.y) / 1024.0), 0.0);
+    float lod = max(log2(max(size.x, size.y) / MAP_SIDE), 0.0);
     float detail = dot(srcEnc - textureLod(uSrc, uv, lod).rgb, SKY_GUIDE);
     return clamp(m.r + m.g * EDGE_MAX * detail, 0.0, 1.0);
 }

@@ -11,7 +11,7 @@
 - **Presets**: 30 incluidos, con intensidad regulable, y los que tú guardes.
 - **Máscaras**: sujeto, fondo, cielo, pincel, degradados y rangos de luz o de color, cada una con sus propios ajustes de luz, color, efectos, detalle y óptica.
   - Combínalas: a una máscara se le resta, se le suma o se le cruza otra, por ejemplo el cielo menos el sujeto.
-  - El cielo se separa también entre hojas y ramas, aunque estén algo desenfocadas.
+  - El cielo azul se separa también entre hojas y ramas, aunque estén algo desenfocadas.
   - Expande, contrae o suaviza el borde de lo que se detectó.
   - El pincel tiene tamaño, difuminado y opacidad, y se ve sobre la foto mientras lo ajustas. Con un lápiz que mide la presión, presionar más hace el trazo más grueso.
 - **Historial**: cada cambio queda en una lista con su miniatura. Guarda puntos con nombre y vuelve a ellos cuando quieras, aunque cierres la foto.

@@ -89,7 +89,7 @@ class SceneAnalyzer(context: Context, private val diary: Diary) {
         val depth = separate(rawDepth, subject, guide)
         val matte = SkyMatte(px, w, h)
         val sky = sky(reading, small, matte, rawDepth, subject)
-        return AiMaps(w, h, depth, subject, sky, if (hasSubject) focus / total else 1f, SkyMatte.edge(matte.guide, sky))
+        return AiMaps(w, h, depth, subject, sky, if (hasSubject) focus / total else 1f, matte.edge(sky))
     }
 
     private fun infer(name: String, photo: Bitmap, side: Int, norm: (Int, Float) -> Float): Plane {
@@ -229,6 +229,7 @@ class SceneAnalyzer(context: Context, private val diary: Diary) {
     }
 
     private companion object {
+        /** Lado largo de los mapas. Tiene que coincidir con MAP_SIDE en common.glsl. */
         const val SIDE = 1024
         const val JOB = "analisis"
     }

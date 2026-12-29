@@ -11,6 +11,7 @@ import app.celaje.model.Params
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.cos
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sin
 
@@ -252,9 +253,10 @@ class PhotoRenderer(assets: AssetManager) {
                         is MaskSource.Sky -> ai?.sky
                         is MaskSource.Area -> area(s.data)
                     }
-                    // Al mover el borde, el detalle fino del cielo ya no coincide con la foto.
-                    val exact = s is MaskSource.Sky && s.grow == 0f && s.smooth == 0f
-                    fill(raw?.let { refine(it, s) }, ai?.skyEdge?.takeIf { exact })
+                    // Al mover el borde, el detalle fino del cielo deja de coincidir con la foto: se retira poco a poco.
+                    val moved = max(abs(s.grow), s.smooth * SMOOTH_REACH) * max(raw?.w ?: 0, raw?.h ?: 0)
+                    val exact = if (s is MaskSource.Sky) 1f - moved / 2f else 0f
+                    fill(raw?.let { refine(it, s) }, ai?.skyEdge?.takeIf { exact > 0f }?.map { it * exact })
                 }
             }
             layerOwner[i] = s

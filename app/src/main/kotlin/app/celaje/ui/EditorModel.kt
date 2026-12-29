@@ -116,6 +116,9 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         private set
     var srcSize by mutableStateOf(1 to 1)
         private set
+    /** Lado largo de la foto a tamaño completo, que puede ser mayor que el de trabajo. */
+    var fullSide by mutableStateOf(1)
+        private set
 
     // Vista
     var canvas by mutableStateOf(Size.Zero)
@@ -139,7 +142,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     var brushHard by mutableFloatStateOf(0.3f)
     var brushOpacity by mutableFloatStateOf(1f)
     /** Hay un lápiz que mide cuánto se presiona. */
-    val penPressure = InputDevice.getDeviceIds().any { id ->
+    val hasPressurePen = InputDevice.getDeviceIds().any { id ->
         // Muchas pantallas declaran el dedo y el lápiz como una sola fuente combinada.
         InputDevice.getDevice(id)?.motionRanges?.any { it.axis == MotionEvent.AXIS_PRESSURE && it.isFromSource(InputDevice.SOURCE_STYLUS) } == true
     }
@@ -147,7 +150,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     var pressing by mutableStateOf(host.settings.penPressure)
         private set
     /** Grosor del trazo en curso según la presión, de 0 a 1. */
-    private var press = 1f
+    private var penWidth = 1f
     var overlay by mutableStateOf(false)
     /** Se está moviendo el borde de la máscara y hay que ver qué abarca. */
     var refining by mutableStateOf(false)
@@ -236,7 +239,9 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadBase(e: Edit) {
         val source = store.source(uri!!, e)
         val key = store.mapsKey(uri!!, e)
+        var full: Int? = null
         withContext(Dispatchers.Default) {
+            full = Photos.longSide(getApplication(), source)
             val b = host.diary.time("Abrir foto") { Photos.decode(getApplication(), source, Device.limits.previewSide) }
             host.diary.note("Vista previa de ${b.width} x ${b.height}")
             val healed = Layers.apply(b, e, store.layers)
@@ -249,6 +254,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
             mapsFor = key
         }
         srcSize = photo!!.width to photo!!.height
+        fullSide = max(full ?: 0, max(srcSize.first, srcSize.second))
         hasAi = maps != null
         upload()
         if (e.needsAi) detect(auto = true)
@@ -884,7 +890,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     fun brushOnScreen() = screenRadius(brushRadius())
 
     /** Lo mismo para el trazo en curso, que puede ser más fino por la presión del lápiz. */
-    fun strokeOnScreen() = brushOnScreen() * press
+    fun strokeOnScreen() = brushOnScreen() * penWidth
 
     /** La zona para la IA solo indica dónde, así que siempre se marca entera. */
     val strokeOpacity get() = if (tool == Tool.Ai && studio.retouching == null) 1f else brushOpacity
@@ -899,10 +905,10 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         // En una máscara invertida, pintar debe seguir agregando a lo que se ve seleccionado.
         val flip = tool == Tool.Masks && mask?.invert == true
         val varies = pressure != null && pressing && !(tool == Tool.Ai && studio.lasso)
-        press = if (varies) pressWidth(pressure!!) else 1f
+        penWidth = if (varies) pressWidth(pressure!!) else 1f
         val s = Stroke(
             listOf(toSource(at)), brushRadius(), brushHard, erasing != flip, opacity = strokeOpacity,
-            press = if (varies) listOf(press) else emptyList(),
+            press = if (varies) listOf(penWidth) else emptyList(),
         )
         if (tool == Tool.Ai) {
             studio.live = s.copy(fill = studio.lasso, erase = studio.erasing)
@@ -914,10 +920,10 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     fun strokeMove(at: Offset, pressure: Float? = null) {
         val p = toSource(at)
-        fun Stroke.plus() = copy(pts = pts + p, press = if (press.isEmpty()) press else press + this@EditorModel.press)
+        fun Stroke.plus() = copy(pts = pts + p, press = if (press.isEmpty()) press else press + penWidth)
         val drawing = if (tool == Tool.Ai) studio.live else mask?.strokes?.lastOrNull()
         // Se acerca poco a poco a la presión medida, para que el borde no tiemble.
-        if (pressure != null && drawing?.press?.isNotEmpty() == true) press = round((press + (pressWidth(pressure) - press) * 0.4f) * 100f) / 100f
+        if (pressure != null && drawing?.press?.isNotEmpty() == true) penWidth = round((penWidth + (pressWidth(pressure) - penWidth) * 0.4f) * 100f) / 100f
         if (tool == Tool.Ai) {
             studio.live = studio.live?.plus()
             return
@@ -1261,7 +1267,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
          * Parte del grosor del pincel que se usa con una presión de 0 a 1. Se llega al total antes del tope, que
          * es incómodo de alcanzar, y un lápiz que no mide la presión informa siempre 1: pinta con el grosor completo.
          */
-        fun pressWidth(pressure: Float) = round((0.2f + 0.8f * (pressure / 0.85f).coerceIn(0f, 1f).pow(0.8f)) * 100f) / 100f
+        fun pressWidth(pressure: Float) = round((0.4f + 0.6f * (pressure / 0.85f).coerceIn(0f, 1f).pow(0.8f)) * 100f) / 100f
     }
 }
 
