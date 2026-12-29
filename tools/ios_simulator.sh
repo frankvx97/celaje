@@ -27,8 +27,10 @@ if ! xcodebuild build -project ios/Contraluz.xcodeproj -scheme Contraluz -config
   echo "No compiló. El detalle está en $log"; exit 1
 fi
 xcrun simctl boot "$id" 2>/dev/null || true
-open -a Simulator --args -CurrentDeviceUDID "$id"
+# Desde Xcode 27 la ventana es de Device Hub. Si ninguna de las dos abre, la app se instala igual.
+open -a Simulator --args -CurrentDeviceUDID "$id" 2>/dev/null || open -a DeviceHub 2>/dev/null ||
+  echo "No pude abrir la ventana del simulador. Ábrela desde Xcode > Open Developer Tool."
 xcrun simctl bootstatus "$id" -b >/dev/null
 xcrun simctl install "$id" ios/build/xcode/Build/Products/Release-iphonesimulator/Contraluz.app
 xcrun simctl launch "$id" app.celaje >/dev/null
-echo "Listo: Contraluz está abierta en el simulador. Para darle fotos, arrástralas a la ventana del iPhone."
+echo "Listo: Contraluz está abierta en el simulador. Para darle fotos: xcrun simctl addmedia $id foto.jpg"

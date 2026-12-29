@@ -7,12 +7,13 @@ out="$PWD/shots-ios"
 mkdir -p "$out/motor"
 what=${1:-todo}
 
-# Un iPhone propio para las pruebas, así no toca los simuladores que ya se usan.
-name="Contraluz pruebas"
+# Un iPhone solo para esto: cada corrida desinstala la app, con su clave y sus ediciones.
+# No le pongas el nombre de un simulador que alguien use a mano.
+name="Contraluz CI"
 id=$(xcrun simctl list devices | grep -F "$name (" | grep -oE '[0-9A-F-]{36}' | head -1)
 if [ -z "$id" ]; then
   runtime=$(xcrun simctl list runtimes | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]+' | sort -t- -k2,2n -k3,3n | tail -1)
-  type=$(xcrun simctl list devicetypes | grep -oE 'com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-1[0-9]\b' | sort | tail -1)
+  type=$(xcrun simctl list devicetypes | grep -oE 'com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-1[0-9]\)' | tr -d ')' | sort | tail -1)
   id=$(xcrun simctl create "$name" "$type" "$runtime")
 fi
 echo "Simulador $id"
