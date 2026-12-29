@@ -136,6 +136,38 @@ class RegionEditTest {
         assertTrue(Color.red(out.getPixel(100, 100)) - Color.green(out.getPixel(100, 100)) > 150)
     }
 
+    /** Con un cambio de luz, lo que no cambió de contenido toma la luz nueva y conserva su detalle. */
+    @Test
+    fun theLightChangesEvenly() {
+        val z = zone(Stroke(listOf(Pt(0f, 0f), Pt(1f, 0f), Pt(1f, 0.4f), Pt(0f, 0.4f)), 0.001f, 1f, fill = true))
+        val keep = Plane(100, 75, FloatArray(7500) { if (it % 100 in 40..60 && it / 100 in 20..70) 1f else 0f })
+        val f = RegionEdit.frame(photo, z, Recommended("a", "A"), RegionEdit.Reach.Guide, light = true)
+        assertEquals(Rect(0, 0, w, h), f.window)
+        fun dim(v: Int) = (v * 0.8f - 10).toInt().coerceIn(0, 255)
+        val person = { x: Int, y: Int -> x in w * 40 / 100..w * 60 / 100 && y >= h * 20 / 75 }
+        // El modelo pone un cielo azul, oscurece el resto y desdibuja a la persona.
+        val answer = Bitmap.createBitmap(
+            IntArray(w * h) {
+                val x = it % w
+                val y = it / w
+                val v = dim(Color.red(photo.getPixel(x, y)))
+                if (y < h * 0.4f && !person(x, y)) Color.rgb(40, 90, 220) else if (person(x, y)) Color.rgb(v + (x / 4 % 2) * 12, v, v) else Color.rgb(v, v, v)
+            },
+            w, h, Bitmap.Config.ARGB_8888,
+        )
+        val out = Layers.apply(photo, Edit(layers = listOf(layer(RegionEdit.patch(z, RegionEdit.Reach.Guide, f, answer, keep, photo, keep)))), tmp.root)
+        assertTrue(Color.blue(out.getPixel(150, 100)) - Color.red(out.getPixel(150, 100)) > 150)
+        // Lo que sí cambió en la persona se respeta.
+        val dressed = answer.copy(Bitmap.Config.ARGB_8888, true).also { Canvas(it).drawCircle(w / 2f, 500f, 90f, Paint().apply { color = Color.RED }) }
+        val worn = RegionEdit.patch(null, RegionEdit.Reach.Guide, f, dressed, null, photo, keep).image
+        val seen = worn.getPixel(w / 2, 500)
+        assertTrue("r ${Color.red(seen)} g ${Color.green(seen)}", Color.red(seen) - Color.green(seen) > 150)
+        for (p in listOf(100 to 800, 1100 to 600, w / 2 to 450, w / 2 to 800)) {
+            val want = dim(Color.red(photo.getPixel(p.first, p.second)))
+            assertTrue("en $p", abs(Color.green(out.getPixel(p.first, p.second)) - want) <= 8)
+        }
+    }
+
     /** Se protege a la persona que la zona roza, pero no a lo que la zona señala. */
     @Test
     fun onlyABystanderIsSpared() {

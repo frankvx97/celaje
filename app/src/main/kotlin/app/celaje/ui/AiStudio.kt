@@ -319,12 +319,15 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
                 var marks = strokes
                 var detail = ""
                 var spare = false
+                // La luz cambia pareja en toda la foto solo si nadie marcó una zona.
+                var light = false
                 name = prompt.ifBlank { if (drawn) "Según tu boceto" else "Quitar" }
                 if (kind == null && marks.isEmpty()) {
                     status = "Buscando la zona…"
                     val t = locate(client, prompt, null, extras) ?: return@launch
                     detail = t.instruction
                     spare = t.keepSubject
+                    light = t.light
                     if (t.label.isNotBlank()) name = t.label
                     kind = baseOf(t.kind)
                     if (kind == null) marks = t.boxes.map { it.stroke() }
@@ -356,18 +359,21 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
                 }
                 val area = if (kind == ZoneBase.All) null else zone(kind, marks)
                 overlay = area
-                // Si el cambio es del cielo, del fondo o de otra cosa, la persona se queda como está.
+                // Si el cambio es del cielo, del fondo o de otra cosa, no se redibuja a la persona.
                 val keep = when {
-                    exact || area == null -> null
+                    exact -> null
+                    area == null -> if (spare && light) m.sceneMaps()?.subject else null
                     kind == ZoneBase.Sky || kind == ZoneBase.Background -> m.sceneMaps()?.subject
                     kind == null && spare -> m.sceneMaps()?.subject?.takeIf { withContext(Dispatchers.Default) { RegionEdit.apart(area, it) } }
                     else -> null
                 }
-                val frames = m.withComposed { frames(it, area, chosen, reach) } ?: return@launch
+                val source = if (light) m.withComposed { withContext(Dispatchers.Default) { it.copy(Bitmap.Config.ARGB_8888, false) } } ?: return@launch else null
+                val subject = if (light) m.sceneMaps()?.subject else null
+                val frames = m.withComposed { frames(source ?: it, area, chosen, reach, source != null) } ?: return@launch
                 candidates.addAll(chosen.map(::Candidate))
                 warnImages(chosen.zip(frames).associate { (c, f) -> c.name to RegionEdit.fitting(c, f, extras).size }, extras.size)
                 status = if (chosen.size == 1) "Creando con ${chosen[0].name}…" else "Creando con ${chosen.size} modelos…"
-                val runs = candidates.toList().zip(frames).map { (c, f) -> launch { run(client, c, f, area, reach, prompt, detail, extras, keep) } }
+                val runs = candidates.toList().zip(frames).map { (c, f) -> launch { run(client, c, f, area, reach, prompt, detail, extras, keep, source, subject) } }
                 runs.forEach { it.join() }
                 if (candidates.none { it.layer != null } && candidates.size == 1) {
                     m.message = candidates[0].error?.let(::failure)
@@ -422,22 +428,22 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
         withContext(Dispatchers.IO) { client.locate(app.settings.textModel, prompt, small, guide != null, extras) }
     }
 
-    private suspend fun frames(shown: Bitmap, area: Bitmap?, chosen: List<Recommended>, reach: RegionEdit.Reach) = withContext(Dispatchers.Default) {
-        val need = area?.let { RegionEdit.context(it, shown.width, shown.height, reach) }
+    private suspend fun frames(shown: Bitmap, area: Bitmap?, chosen: List<Recommended>, reach: RegionEdit.Reach, light: Boolean) = withContext(Dispatchers.Default) {
+        val need = area?.takeIf { !light }?.let { RegionEdit.context(it, shown.width, shown.height, reach) }
         val side = need?.let { max(it.width(), it.height()) } ?: max(shown.width, shown.height)
         // La vista previa basta salvo que la zona sea pequeña y la foto tenga más detalle que ella.
         val reduced = max(shown.width, shown.height) >= Device.limits.previewSide
         val photo = (if (reduced && side < RegionEdit.SEND) m.composedFull() else null) ?: shown
-        chosen.map { RegionEdit.frame(photo, area, it, reach) }
+        chosen.map { RegionEdit.frame(photo, area, it, reach, light) }
     }
 
-    private suspend fun run(client: OpenRouter, c: Candidate, f: RegionEdit.Frame, area: Bitmap?, reach: RegionEdit.Reach, prompt: String, detail: String, extras: List<Extra>, keep: Plane?) {
+    private suspend fun run(client: OpenRouter, c: Candidate, f: RegionEdit.Frame, area: Bitmap?, reach: RegionEdit.Reach, prompt: String, detail: String, extras: List<Extra>, keep: Plane?, source: Bitmap?, subject: Plane?) {
         try {
             val id = System.nanoTime()
             val layer = withContext(Dispatchers.IO) {
                 val g = RegionEdit.fitting(c.model, f, extras).let { client.editImage(c.model, RegionEdit.prompt(RegionEdit.wish(prompt, extras), f, reach, detail, it), f, it) }
                 c.cost = g.cost
-                val p = RegionEdit.patch(area, reach, f, g.image, keep)
+                val p = RegionEdit.patch(area, reach, f, g.image, keep, source, subject)
                 val (image, mask) = app.store.saveLayer(id, p.image, p.mask)
                 c.preview = preview(f, p)
                 Layer(id, name.trim().replaceFirstChar(Char::uppercase).take(40), c.model.name, image, mask, p.window.left, p.window.top, p.window.right, p.window.bottom)

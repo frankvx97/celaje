@@ -121,6 +121,99 @@ object Blend {
         }
     }
 
+    /** Un cambio de luz suave en el espacio: cada canal (R, G, B) pasa a ser a * valor + b. */
+    class Light(val a: Array<Plane>, val b: Array<Plane>) {
+        fun on(p: Pixels): Pixels {
+            val out = IntArray(p.px.size) { 255 shl 24 }
+            for (c in 0..2) {
+                val s = 16 - 8 * c
+                for (i in out.indices) out[i] = out[i] or ((a[c].d[i] * (p.px[i] shr s and 255) + b[c].d[i] + 0.5f).toInt().coerceIn(0, 255) shl s)
+            }
+            return Pixels(p.w, p.h, out)
+        }
+    }
+
+    /**
+     * Qué luz le dio el modelo a la escena, medida donde el contenido es el mismo. Sirve para aplicársela
+     * a la foto original sin perder su detalle. [part] es el mapa de la persona: su luz se mide aparte, para
+     * que un cambio en ella o en el fondo no deje un halo en el contorno.
+     */
+    fun light(photo: Pixels, result: Pixels, part: Plane? = null): Light {
+        val x = Array(3) { photo.plane(16 - 8 * it) }
+        val y = Array(3) { result.plane(16 - 8 * it) }
+        // Lo quemado no dice nada de la luz.
+        val base = photo.luma().map { 1f - Filters.smoothstep(235f, 252f, it) }
+        val whole = steadyLight(x, y, base)
+        if (part == null) return whole ?: Light(Array(3) { base.map { 1f } }, Array(3) { Plane(photo.w, photo.h) })
+        val inside = steadyLight(x, y, base.zip(part) { b, k -> b * k * k })
+        val outside = steadyLight(x, y, base.zip(part) { b, k -> b * (1f - k) * (1f - k) })
+        if (inside == null || outside == null) return light(photo, result)
+        fun mix(p: Plane, q: Plane) = Plane(p.w, p.h, FloatArray(p.d.size) { p.d[it] * part.d[it] + q.d[it] * (1f - part.d[it]) })
+        return Light(Array(3) { mix(inside.a[it], outside.a[it]) }, Array(3) { mix(inside.b[it], outside.b[it]) })
+    }
+
+    /** Cuánto difieren en tono, sin contar la textura. */
+    fun tone(photo: Pixels, result: Pixels): Plane {
+        val out = Plane(photo.w, photo.h)
+        for (c in 0..2) {
+            val d = Filters.box(photo.plane(16 - 8 * c).zip(result.plane(16 - 8 * c)) { p, r -> r - p }, max(max(photo.w, photo.h) / 64, 1))
+            for (i in out.d.indices) out.d[i] = max(out.d[i], abs(d.d[i]))
+        }
+        return out
+    }
+
+    /**
+     * Descarta de a poco lo que ningún cambio de luz explica: primero lo que se aparta mucho de sus alrededores,
+     * como un objeto nuevo, y después lo que no calza de cerca. Null si no hay de dónde medir.
+     */
+    private fun steadyLight(x: Array<Plane>, y: Array<Plane>, base: Plane): Light? {
+        val side = max(base.w, base.h)
+        val least = base.d.size * 0.004f
+        if (base.d.sum() < least) return null
+        fun without(weight: Plane, l: Light, from: Float, to: Float): Plane {
+            val off = Plane(base.w, base.h)
+            for (c in 0..2) for (i in off.d.indices) off.d[i] = max(off.d[i], abs(l.a[c].d[i] * x[c].d[i] + l.b[c].d[i] - y[c].d[i]))
+            return weight.zip(Filters.box(off, 1)) { k, d -> k * (1f - Filters.smoothstep(from, to, d)) }
+        }
+        val wide = fitLight(x, y, base, max(side / 6, 4))
+        val same = without(base, wide, 45f, 90f)
+        if (same.d.sum() < least) return wide
+        val r = max(side / 32, 2)
+        val first = fitLight(x, y, same, r)
+        val weight = without(same, first, 22f, 55f)
+        return if (weight.d.sum() < least) first else fitLight(x, y, weight, r)
+    }
+
+    /** Ajuste lineal por vecindades de radio [r]. Lejos de lo que se puede medir vale el de toda la foto. */
+    private fun fitLight(x: Array<Plane>, y: Array<Plane>, weight: Plane, r: Int): Light {
+        val far = 0.02f
+        val total = weight.d.sum()
+        val near = Filters.box(weight, r)
+        fun mean(p: Plane): Plane {
+            val k = p.zip(weight) { v, m -> v * m }
+            val all = k.d.sum() / total
+            return Filters.box(k, r).zip(near) { v, n -> (v + far * all) / (n + far) }
+        }
+        val a = arrayOfNulls<Plane>(3)
+        val b = arrayOfNulls<Plane>(3)
+        for (c in 0..2) {
+            val mx = mean(x[c])
+            val my = mean(y[c])
+            val xy = mean(x[c].zip(y[c]) { p, q -> p * q })
+            val xx = mean(x[c].map { it * it })
+            val slope = Plane(mx.w, mx.h, FloatArray(mx.d.size) {
+                ((xy.d[it] - mx.d[it] * my.d[it] + 60f) / (xx.d[it] - mx.d[it] * mx.d[it] + 60f)).coerceIn(0.4f, 2f)
+            })
+            val rise = Plane(mx.w, mx.h, FloatArray(mx.d.size) { my.d[it] - slope.d[it] * mx.d[it] })
+            val sure = near.map { it + far }
+            val even = Filters.box(sure, r)
+            fun smooth(p: Plane) = Filters.box(p.zip(sure) { v, n -> v * n }, r).zip(even) { v, n -> v / n }
+            a[c] = smooth(slope)
+            b[c] = smooth(rise)
+        }
+        return Light(a.requireNoNulls(), b.requireNoNulls())
+    }
+
     /**
      * Máscara de lo que el modelo cambió a partir de una guía aproximada. Toma los cambios que tocan
      * la guía y los sigue hasta donde lleguen, para que el borde caiga donde la foto y el resultado

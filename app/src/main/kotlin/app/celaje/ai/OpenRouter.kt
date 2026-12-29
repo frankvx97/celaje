@@ -46,6 +46,8 @@ data class Target(
     val instruction: String = "",
     /** El cambio es de otra cosa: la persona u objeto principal debe quedar igual. */
     val keepSubject: Boolean = false,
+    /** El cambio altera la luz de la escena: lo demás tiene que acompañarlo. */
+    val light: Boolean = false,
 ) {
     enum class Kind { Area, Subject, Background, Sky, All }
     data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
@@ -113,23 +115,41 @@ open class OpenRouter(private val key: String) {
      */
     fun locate(model: String, wish: String, photo: Bitmap, guided: Boolean = false, extras: List<Extra> = emptyList()): Target {
         val system = """
-            You locate the region of a photo that an edit request affects, so that only that region is regenerated.
-            Reply with a single JSON object and nothing else:
-            {"target": "area" | "subject" | "background" | "sky" | "all", "boxes": [[ymin, xmin, ymax, xmax], ...], "label": "...", "instruction": "...", "keep_subject": true | false}
-            - "subject": the edit changes the main subject as a whole. "background": everything behind the main subject. "sky": only the sky.
-            - "all": the edit truly affects the entire photo (weather, time of day, overall style).
-            - "area": anything else. Give one box per affected object, normalized to 0-1000, at most 12. Each box must contain
-              the whole object, with its shadow and reflection when they must change too.
-              When the request names a group (people, cars, cables...), look over the entire photo and list every instance,
-              including tiny, distant, blurred or partly hidden ones. Use one box for instances that touch. When something is added, give the box it will occupy.
-            Prefer the smallest target that satisfies the request. "boxes" is empty unless target is "area".
-            "label" names the change in Spanish, in at most four words.
-            "keep_subject" is true when the main subject must stay exactly as it is because the edit is about something else, even if a
-            box overlaps it. It is false when the edit changes, removes, adds to or uncovers any part of the subject.
-            "instruction" restates the request in English for an image editor, in at most 60 words: what to change, where it is in
-            the photo (in words, never coordinates), and which neighbouring elements must stay as they are. Do not add changes
-            that were not requested. When a sky or background is burnt out, only the white, featureless parts are missing: mountains,
-            trees, buildings and hair that are still visible stay in place.
+            You are a senior photo retoucher. You get one photo and what its owner asks for, often in a few casual words. Study this
+            particular photo, work out what the owner wants to see, and write the brief that will get the best result out of an image
+            editing model. You also say which part of the photo changes, so that the rest is left alone.
+            Reply with a single JSON object and nothing else, with its keys in this order:
+            {"scene": "...", "contacts": ["..."], "target": "area" | "subject" | "background" | "sky" | "all", "boxes": [[ymin, xmin, ymax, xmax], ...], "label": "...", "instruction": "...", "keep_subject": true | false, "relight": true | false}
+            - "scene": think here, in at most 120 words, about what matters for this request in this photo: what is in it and at what
+              depth, where the light comes from and how it falls on each thing, exposure problems and where they are, sharpness and
+              blur, and how what will change relates to its surroundings: what touches it, holds it, hangs from it, rests on it, hides
+              it, is reflected in it or shaded by it. Follow each of those to where it ends, and decide what must become of it so that
+              the finished photo is believable to someone who never saw the original.
+            - "contacts": one short sentence per thing that touches or rests on what will change, hands and feet first: what holds it
+              now, and what will visibly hold it afterwards. A foot or hand that rested on something needs a real surface under it in
+              the result: either that thing stays, finished believably, or something natural to the place takes its position and
+              height. Empty when nothing does.
+            - "target": "subject" when the edit changes the main subject as a whole, "background" for everything behind it, "sky" for
+              only the sky, "all" when it truly affects the entire photo, and "area" for anything else.
+              Prefer the smallest target that satisfies the request.
+            - "boxes": only for "area", empty otherwise. One box per affected object, normalized to 0-1000, at most 12. Each contains the
+              whole object with its shadow and reflection. When the request names a group, look over the entire photo and list every
+              instance, including tiny, distant, blurred or partly hidden ones; use one box for those that touch. When something is
+              added, give the box it will occupy. Add boxes for whatever must change as a consequence.
+            - "label": names the change in Spanish, in at most four words.
+            - "instruction": the brief, in English, in at most 150 words, written for this photo and not in general terms. Say what to
+              change, where it is (in words, never coordinates) and how it should look when done: light, color, texture, sharpness.
+              Name every instance, even partly hidden ones, and what becomes of the things that depended on them, including each new
+              support decided in "contacts", described so that it can be drawn. Name what is
+              nearby and must stay as it is. When something is lost, such as burnt or black areas, distinguish what is really missing
+              from what is still visible, which stays in place. If the request is vague, choose what a good retoucher would do and
+              keep it natural. Never add anything else the owner did not ask for.
+            - "keep_subject": true when the main subject must stay exactly as it is because the edit is about something else, even if a
+              box overlaps it. False when the edit changes, removes, adds to or uncovers any part of it.
+            - "relight": true when the edit changes the light, exposure or color of the scene, or recovers areas lost to them, so that
+              everything else must be lit to match while its shapes and textures stay; also when that is only one part of the request.
+              False when it only adds, removes or alters
+              objects, and when it changes the texture of everything, as with rain, snow or a painted style.
         """.trimIndent() + if (!guided) "" else "\n" + """
             The user painted a rough hint over the photo, shown as a red tint. It was drawn by finger on a small screen: it tells you
             what they mean, not the exact border. Work out which object or area they are pointing at, and return the boxes (or the
@@ -330,8 +350,8 @@ open class OpenRouter(private val key: String) {
                 if (v == null || v.size != 4 || v[2] - v[0] < 0.004f || v[3] - v[1] < 0.004f) null else Target.Box(v[1], v[0], v[3], v[2])
             }
             if (kind == Target.Kind.Area && boxes.isEmpty()) throw AiException("No encontré esa zona en la foto. Píntala sobre la foto.")
-            return Target(kind, boxes, o["label"].text().orEmpty().take(40), o["instruction"].text().orEmpty().trim().take(600),
-                (o["keep_subject"] as? JsonPrimitive)?.booleanOrNull ?: false)
+            return Target(kind, boxes, o["label"].text().orEmpty().take(40), o["instruction"].text().orEmpty().trim().take(1400),
+                keepSubject = (o["keep_subject"] as? JsonPrimitive)?.booleanOrNull ?: false, light = (o["relight"] as? JsonPrimitive)?.booleanOrNull ?: false)
         }
 
         fun parseSelection(text: String): Selection {

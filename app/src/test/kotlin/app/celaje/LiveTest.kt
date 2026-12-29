@@ -102,6 +102,7 @@ class LiveTest {
         var strokes = hand
         var detail = ""
         var spare = false
+        var light = false
         var map: Bitmap? = null
         var kind = Target.Kind.Area
         var all = false
@@ -112,6 +113,7 @@ class LiveTest {
             println("Zona: $t")
             detail = t.instruction
             spare = t.keepSubject
+            light = t.light && hand.isEmpty() && !exact
             if (!exact) {
                 kind = t.kind
                 strokes = t.boxes.map { it.stroke() } + hand
@@ -126,7 +128,8 @@ class LiveTest {
             else -> RegionEdit.Reach.Guide
         }
         val untouched = when {
-            exact || zone == null -> null
+            exact -> null
+            zone == null -> if (spare && light) maps?.subject else null
             kind == Target.Kind.Sky || kind == Target.Kind.Background -> maps?.subject
             kind == Target.Kind.Area && spare -> maps?.subject?.takeIf { RegionEdit.apart(zone, it) }
             else -> null
@@ -136,7 +139,7 @@ class LiveTest {
             val name = m.id.substringAfter('/')
             fun keep(n: String, b: Bitmap) = File(out, "$name-$n").outputStream().use { b.compress(if (n.endsWith("png")) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 95, it) }
             runCatching {
-                val f = RegionEdit.frame(photo, zone, m, reach)
+                val f = RegionEdit.frame(photo, zone, m, reach, light)
                 keep("enviada.jpg", f.photo)
                 val t = System.currentTimeMillis()
                 val sent = RegionEdit.fitting(m, f, extras)
@@ -146,7 +149,7 @@ class LiveTest {
                     g.image
                 }
                 keep("respuesta.jpg", answer)
-                val p = RegionEdit.patch(zone, reach, f, answer, untouched)
+                val p = RegionEdit.patch(zone, reach, f, answer, untouched, photo.takeIf { light }, maps?.subject)
                 keep("capa.jpg", p.image)
                 keep("mascara.png", p.mask)
                 keep(
