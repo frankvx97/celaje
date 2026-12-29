@@ -10,8 +10,12 @@ internal object Trial {
 
     fun prepare(app: ContraluzApp) {
         when (env("CONTRALUZ_PRUEBA")) {
-            // Mide el motor y lo propio de iOS sin tocar la pantalla; el resultado sale por la consola.
-            "medidas" -> background { Checks(app, File(env("CONTRALUZ_FOTOS")!!), File(env("CONTRALUZ_SALIDA")!!)).run() }
+            // Mide el motor y lo propio de iOS sin tocar la pantalla.
+            "medidas" -> {
+                fresh(app)
+                app.updates.fetch = { null }
+                background { Checks(app, File(env("CONTRALUZ_FOTOS")!!), File(env("CONTRALUZ_SALIDA")!!)).run() }
+            }
             // Recorrido de la interfaz, sin red y en español.
             "recorrido" -> {
                 fresh(app)

@@ -37,6 +37,9 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.value
+import platform.Photos.PHAccessLevelReadWrite
+import platform.Photos.PHAuthorizationStatusNotDetermined
+import platform.Photos.PHPhotoLibrary
 import platform.darwin.KERN_SUCCESS
 import platform.darwin.TASK_VM_INFO
 import platform.darwin.mach_msg_type_number_tVar
@@ -44,12 +47,19 @@ import platform.darwin.mach_task_self_
 import platform.darwin.task_info
 import platform.darwin.task_vm_info_data_t
 import platform.posix.exit
+import platform.posix.sleep
 
 /** Corre RenderChecks y prueba lo que solo existe en iOS. Termina la app con 0 si todo salió bien. */
 internal class Checks(private val app: ContraluzApp, private val photos: File, private val out: File) {
-    private val shared = RenderChecks(app, out) { File(photos, it).inputStream() }
+    private val shared = RenderChecks(app, File(out, "motor").apply { mkdirs() }) { File(photos, it).inputStream() }
     private fun expect(ok: Boolean, what: () -> String = { "no se cumple" }) { if (!ok) throw AssertionError(what()) }
     private fun same(want: Any?, got: Any?) = expect(want == got) { "se esperaba $want y salió $got" }
+
+    /** El resultado queda en un archivo que leen las pruebas de la interfaz. */
+    private fun say(text: String) {
+        println(text)
+        File(out, "medidas.txt").appendText(text + "\n")
+    }
 
     fun run() {
         var bad = 0
@@ -57,9 +67,10 @@ internal class Checks(private val app: ContraluzApp, private val photos: File, p
             val t = TimeSource.Monotonic.markNow()
             val problem = runCatching(work).exceptionOrNull()
             if (problem != null) bad++
-            println("PRUEBA ${if (problem == null) "bien " else "FALLA"} $name, ${t.elapsedNow().inWholeMilliseconds} ms, ${memory()} MB${problem?.let { "\n" + it.stackTraceToString() }.orEmpty()}")
+            say("PRUEBA ${if (problem == null) "bien " else "FALLA"} $name, ${t.elapsedNow().inWholeMilliseconds} ms, ${memory()} MB${problem?.let { "\n" + it.stackTraceToString() }.orEmpty()}")
         }
-        out.mkdirs()
+        // Sin permiso, guardar una foto se quedaría esperando la respuesta.
+        while (PHPhotoLibrary.authorizationStatusForAccessLevel(PHAccessLevelReadWrite) == PHAuthorizationStatusNotDetermined) sleep(1u)
         listOf(::files, ::text, ::secret, ::settings, ::network, ::turnedPhoto, ::hugePhoto, ::savedPhotoKeepsItsData, ::library).forEach { one(it.name, it) }
         shared.all.forEach { (n, w) -> one(n, w) }
         one("analysisCanRepeatWithoutGrowing") {
@@ -67,7 +78,7 @@ internal class Checks(private val app: ContraluzApp, private val photos: File, p
             repeat(3) { app.scene.analyze(p) }
             expect(memory() < 900) { "${memory()} MB" }
         }
-        println(if (bad == 0) "PRUEBAS BIEN" else "PRUEBAS CON $bad FALLAS")
+        say(if (bad == 0) "PRUEBAS BIEN" else "PRUEBAS CON $bad FALLAS")
         exit(if (bad == 0) 0 else 1)
     }
 
@@ -146,7 +157,7 @@ internal class Checks(private val app: ContraluzApp, private val photos: File, p
         for (ask in listOf({ o.checkKey() }, { o.select("google/gemini-3-flash", "el gato", shared.photo("cat.jpg")); Unit })) {
             val e = runCatching(ask).exceptionOrNull()
             expect(e is AiException) { "OpenRouter: $e" }
-            println("OpenRouter rechaza la clave falsa: ${e?.message}")
+            say("OpenRouter rechaza la clave falsa: ${e?.message}")
         }
     }
 
@@ -189,7 +200,7 @@ internal class Checks(private val app: ContraluzApp, private val photos: File, p
 
     private fun library() {
         val all = Photos.gallery(app)
-        println("Fototeca: ${all.size} fotos, álbumes ${all.map { it.album }.distinct()}")
+        say("Fototeca: ${all.size} fotos, álbumes ${all.map { it.album }.distinct()}")
         expect(all.any { it.album == Photos.ALBUM })
         val t = Photos.thumbnail(app, all.first().uri, 300)
         expect(minOf(t.width, t.height) in 200..400) { "${t.width} x ${t.height}" }

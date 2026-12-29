@@ -26,19 +26,21 @@ if [ "$(cat "$out/.build")" != 0 ]; then
   exit 1
 fi
 
-fail=0
+# Cada corrida empieza como recién instalada. El permiso de la fototeca lo piden y lo aceptan las propias pruebas:
+# `simctl privacy grant` no sirve en iOS 26.
+xcrun simctl uninstall "$id" app.celaje 2>/dev/null
+xcrun simctl privacy "$id" reset all app.celaje 2>/dev/null
 xcrun simctl addmedia "$id" app/src/androidTest/assets/{cat,landscape,portrait}.jpg
-if [ "$what" != recorrido ]; then
-  xcrun simctl install "$id" ios/build/xcode/Build/Products/Debug-iphonesimulator/Contraluz.app
-  xcrun simctl privacy "$id" grant photos app.celaje
-  SIMCTL_CHILD_CONTRALUZ_PRUEBA=medidas SIMCTL_CHILD_CONTRALUZ_FOTOS="$PWD/app/src/androidTest/assets" SIMCTL_CHILD_CONTRALUZ_SALIDA="$out/motor" \
-    xcrun simctl launch --console-pty "$id" app.celaje 2>&1 | tee "$out/medidas.txt" | grep -E "^PRUEBA|Error|error|^  *at " | cut -c1-300
-  grep -q "PRUEBAS BIEN" "$out/medidas.txt" || fail=1
-fi
-if [ "$what" != medidas ]; then
-  xcrun simctl privacy "$id" grant photos app.celaje
-  TEST_RUNNER_CAPTURAS="$out" xcodebuild test-without-building -project ios/Contraluz.xcodeproj -scheme Contraluz -configuration Debug -destination "id=$id" \
-    -derivedDataPath ios/build/xcode > "$out/recorrido.txt" 2>&1 || fail=1
-  grep -E "error:|Test Case.*(passed|failed)|No aparece" "$out/recorrido.txt" | cut -c1-300
-fi
+case $what in
+  medidas) only=(-only-testing:ContraluzUITests/TourTests/testWholeEngine) ;;
+  recorrido) only=(-skip-testing:ContraluzUITests/TourTests/testWholeEngine) ;;
+  *) only=() ;;
+esac
+rm -f "$out/medidas.txt"
+TEST_RUNNER_CAPTURAS="$out" TEST_RUNNER_FOTOS="$PWD/app/src/androidTest/assets" \
+  xcodebuild test-without-building -project ios/Contraluz.xcodeproj -scheme Contraluz -configuration Debug -destination "id=$id" \
+  -derivedDataPath ios/build/xcode ${only[@]+"${only[@]}"} > "$out/pruebas.txt" 2>&1
+fail=$?
+[ -f "$out/medidas.txt" ] && cut -c1-300 "$out/medidas.txt"
+grep -E "error:|Test Case.*(passed|failed)|No aparece" "$out/pruebas.txt" | cut -c1-300
 exit $fail

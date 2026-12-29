@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if [ ! -f app/src/main/assets/models/depth.onnx ]; then
-  echo "error: Faltan los modelos de IA. Corre una vez: pip3 install onnx numpy && python3 tools/prepare_models.py"
+if ! python3 tools/prepare_models.py --check; then
+  echo "error: Los modelos de IA faltan o son de otra versión. Corre: pip3 install onnx numpy && python3 tools/prepare_models.py"
   exit 1
 fi
 python3 tools/metal_shaders.py --check || { echo "error: Los shaders de Metal no están al día."; exit 1; }

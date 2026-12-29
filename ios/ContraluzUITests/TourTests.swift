@@ -8,8 +8,9 @@ final class TourTests: XCTestCase {
 
     override func setUp() { continueAfterFailure = false }
 
-    private func open(_ trial: String) {
+    private func open(_ trial: String, _ more: [String: String] = [:]) {
         app = XCUIApplication()
+        app.launchEnvironment = more
         app.launchEnvironment["CONTRALUZ_PRUEBA"] = trial
         app.launch()
     }
@@ -100,9 +101,36 @@ final class TourTests: XCTestCase {
         app.typeText(text)
     }
 
+    /// Llega a la galería. La primera vez, dando permiso como lo haría una persona.
+    private func enter(line: UInt = #line) {
+        let ask = any("Permitir acceso").firstMatch, photo = any("Foto").firstMatch
+        let end = Date().addingTimeInterval(30)
+        while !ask.exists && !photo.exists && Date() < end { Thread.sleep(forTimeInterval: 0.5) }
+        if ask.exists {
+            shot("00_bienvenida")
+            tap("Permitir acceso", line: line)
+            allowPhotos()
+        }
+        see("Foto", 30, line: line)
+    }
+
+    /// Mide el motor y lo propio de iOS (Checks.kt), que corre dentro de la app y la cierra al terminar.
+    /// Va al final (Xcode sigue el orden alfabético) porque deja fotos nuevas en la galería.
+    func testWholeEngine() throws {
+        let env = ProcessInfo.processInfo.environment
+        let out = try XCTUnwrap(env["CAPTURAS"])
+        open("medidas", ["CONTRALUZ_FOTOS": try XCTUnwrap(env["FOTOS"]), "CONTRALUZ_SALIDA": out])
+        enter()
+        let ended = app.wait(for: .notRunning, timeout: 1500)
+        let said = (try? String(contentsOfFile: out + "/medidas.txt", encoding: .utf8)) ?? "sin resultados"
+        if !ended { shot("falla_medidas") }
+        XCTAssertTrue(ended, "Las medidas no terminaron")
+        XCTAssertTrue(said.contains("PRUEBAS BIEN"), said)
+    }
+
     func testTour() {
         open("recorrido")
-        see("Foto", 30)
+        enter()
         shot("01_galeria", wait: 2.5)
         tap("Foto")
         see("Exposición", 40)
@@ -297,12 +325,13 @@ final class TourTests: XCTestCase {
     private func allowPhotos() {
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let button = system.alerts.buttons.element(boundBy: 1)
-        if button.waitForExistence(timeout: 2) { button.tap() }
+        if button.waitForExistence(timeout: 5) { button.tap() }
     }
 
     /// Aparece una versión nueva: aviso en la galería, detalle con sus novedades y el aviso diario.
     func testUpdate() {
         open("aviso")
+        enter()
         see("Contraluz 99.0.0 está lista", 20)
         shot("23_aviso")
         tap("Contraluz 99.0.0 está lista")

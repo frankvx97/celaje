@@ -8,8 +8,8 @@ cd "$(dirname "$0")/.."
 if ! xcodebuild -version >/dev/null 2>&1; then
   echo "Falta Xcode. Si ya está instalado: sudo xcode-select -s /Applications/Xcode.app"; exit 1
 fi
-if [ ! -f app/src/main/assets/models/depth.onnx ]; then
-  echo "Preparando los modelos de IA (solo la primera vez)…"
+if ! python3 tools/prepare_models.py --check; then
+  echo "Preparando los modelos de IA (la primera vez, y si cambia alguno)…"
   [ -d build/python ] || python3 -m venv build/python
   build/python/bin/pip install --quiet onnx numpy
   build/python/bin/python tools/prepare_models.py
