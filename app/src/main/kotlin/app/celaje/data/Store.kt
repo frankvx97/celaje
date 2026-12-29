@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import app.celaje.Lock
+import app.celaje.hold
 import app.celaje.model.Edit
 import app.celaje.model.Preset
 import app.celaje.model.Step
@@ -40,17 +42,17 @@ class Store(private val context: Context) {
         for (old in listOf("maps", "maps-v2", "maps-v3")) File(context.cacheDir, old).deleteRecursively()
         mkdirs()
     }
+    private val lock = Lock()
     private val presets = File(context.filesDir, "presets.json")
 
     private fun id(uri: Uri) = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray())
-        .take(12).joinToString("") { "%02x".format(it) }
+        .take(12).toByteArray().toHexString()
 
     fun load(uri: Uri): Edit = runCatching {
         json.decodeFromString(EditRecord.serializer(), File(edits, id(uri) + ".json").readText()).edit
     }.getOrDefault(Edit.EMPTY)
 
-    @Synchronized
-    fun save(uri: Uri, edit: Edit, thumb: Bitmap?) {
+    fun save(uri: Uri, edit: Edit, thumb: Bitmap?): Unit = lock.hold {
         val f = File(edits, id(uri) + ".json")
         if (edit.isIdentity) {
             f.delete()
@@ -61,6 +63,7 @@ class Store(private val context: Context) {
         tmp.writeText(json.encodeToString(EditRecord.serializer(), EditRecord(uri.toString(), System.currentTimeMillis(), edit)))
         tmp.renameTo(f)
         thumb?.let { t -> File(thumbs, id(uri) + ".jpg").outputStream().use { t.compress(Bitmap.CompressFormat.JPEG, 88, it) } }
+        Unit
     }
 
     // --- Historial ---
@@ -69,8 +72,7 @@ class Store(private val context: Context) {
 
     private fun read(f: File) = runCatching { json.decodeFromString(Timeline.serializer(), f.readText()) }.getOrNull()
 
-    @Synchronized
-    fun saveTimeline(uri: Uri, t: Timeline) {
+    fun saveTimeline(uri: Uri, t: Timeline): Unit = lock.hold {
         val f = File(history, id(uri) + ".json")
         val dir = File(history, id(uri))
         if (t.steps.size < 2 && t.points.isEmpty()) {
@@ -88,10 +90,10 @@ class Store(private val context: Context) {
 
     fun stepThumb(uri: Uri, s: Step): Bitmap? = BitmapFactory.decodeFile(File(File(history, id(uri)), "${s.id}.jpg").path)
 
-    @Synchronized
-    fun saveStepThumb(uri: Uri, s: Step, b: Bitmap) {
+    fun saveStepThumb(uri: Uri, s: Step, b: Bitmap): Unit = lock.hold {
         val dir = File(history, id(uri)).apply { mkdirs() }
         File(dir, "${s.id}.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+        Unit
     }
 
     /** Fotos editadas, de la más reciente a la más antigua. */

@@ -1,8 +1,5 @@
 package app.celaje.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,16 +50,9 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,8 +75,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.celaje.ContraluzApp
 import app.celaje.R
 import app.celaje.ai.Extra
@@ -204,25 +192,17 @@ private fun AttachmentTile(a: Attachment, onDraw: () -> Unit, onRemove: () -> Un
 private fun AttachButton(s: AiStudio) = Box {
     val focus = LocalFocusManager.current
     var open by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(AiStudio.MAX_IMAGES)) { if (it.isNotEmpty()) s.addPhotos(it) }
+    val pick = rememberPhotosPicker(AiStudio.MAX_IMAGES) { s.addPhotos(it) }
     IconAction(Icons.Rounded.Add, str(R.string.attach), enabled = s.roomForImages > 0 && !s.attaching) { focus.clearFocus(); open = true }
-    DropdownMenu(open, { open = false }, containerColor = Ink.raised) {
-        @Composable
-        fun item(icon: ImageVector, title: String, note: String, f: () -> Unit) = DropdownMenuItem(
-            {
-                Column {
-                    Text(title, style = MaterialTheme.typography.bodyMedium, color = Ink.text)
-                    Text(note, style = MaterialTheme.typography.bodySmall, color = Ink.soft)
-                }
-            },
-            { open = false; f() }, leadingIcon = { Icon(icon, null, tint = Ink.accent) }, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        )
-        item(Icons.Rounded.PhotoLibrary, str(R.string.attach_reference), str(R.string.attach_reference_note)) {
-            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        }
-        item(Icons.Rounded.Draw, str(R.string.attach_draw), str(R.string.attach_draw_note)) { s.startSketch() }
-        if (s.attachments.none { it.role == Extra.Role.Original }) item(Icons.Rounded.Photo, str(R.string.attach_original), str(R.string.attach_original_note)) { s.addOriginal() }
-    }
+    Menu(
+        open, { open = false },
+        listOfNotNull(
+            MenuOption(str(R.string.attach_reference), note = str(R.string.attach_reference_note), icon = Icons.Rounded.PhotoLibrary, onClick = pick),
+            MenuOption(str(R.string.attach_draw), note = str(R.string.attach_draw_note), icon = Icons.Rounded.Draw) { s.startSketch() },
+            if (s.attachments.any { it.role == Extra.Role.Original }) null
+            else MenuOption(str(R.string.attach_original), note = str(R.string.attach_original_note), icon = Icons.Rounded.Photo) { s.addOriginal() },
+        ),
+    )
 }
 
 @Composable
@@ -394,7 +374,7 @@ private fun Tile(c: Candidate, selected: Boolean, modifier: Modifier, scale: Con
 
 /** Todos los resultados a la vez, en grande. Tocar uno lo elige. */
 @Composable
-private fun CompareGrid(s: AiStudio, onClose: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+private fun CompareGrid(s: AiStudio, onClose: () -> Unit) = FullScreen(onClose) {
     Column(Modifier.fillMaxSize().background(Ink.back).statusBarsPadding().navigationBarsPadding().padding(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(str(R.string.results_compare_title), Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium, color = Ink.text)
@@ -422,7 +402,6 @@ private fun CompareGrid(s: AiStudio, onClose: () -> Unit) = Dialog(onClose, Dial
 
 // --- Modelos ---
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ModelPicker(current: List<Recommended>, onClose: () -> Unit, onDone: (List<Recommended>) -> Unit) {
     val app = LocalContext.current.applicationContext as ContraluzApp
@@ -444,12 +423,10 @@ private fun ModelPicker(current: List<Recommended>, onClose: () -> Unit, onDone:
             else -> picked
         }
     }
-    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(true), containerColor = Ink.panel) {
+    Sheet(onClose) {
         Column(Modifier.fillMaxWidth().imePadding()) {
             Text(str(R.string.models), Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(
-                query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), label = { Text(str(R.string.models_search)) }, singleLine = true,
-            )
+            Field(query, str(R.string.models_search), Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) { query = it }
             LazyColumn(Modifier.height(380.dp)) {
                 val known = app.models.recommended.map { it.id }.toSet()
                 val listed = if (query.isBlank()) app.models.recommended + picked.filter { it.id !in known }
@@ -461,15 +438,11 @@ private fun ModelPicker(current: List<Recommended>, onClose: () -> Unit, onDone:
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Switch(
-                    several,
-                    { on ->
-                        several = on
-                        // Al comparar se parte de los mejores; se pueden quitar o cambiar.
-                        picked = if (on) (picked + app.models.recommended.filter { it.featured }).distinctBy { it.id }.take(ModelCatalog.MAX) else picked.take(1)
-                    },
-                    Modifier.semantics { contentDescription = str(R.string.models_use_several) },
-                )
+                Toggle(several, Modifier.semantics { contentDescription = str(R.string.models_use_several) }) { on ->
+                    several = on
+                    // Al comparar se parte de los mejores; se pueden quitar o cambiar.
+                    picked = if (on) (picked + app.models.recommended.filter { it.featured }).distinctBy { it.id }.take(ModelCatalog.MAX) else picked.take(1)
+                }
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(str(R.string.models_compare_several), style = MaterialTheme.typography.titleSmall)
                     val top = picked.sumOf { it.price.lastOrNull() ?: 0.0 }

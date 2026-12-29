@@ -3,7 +3,9 @@ package app.celaje.ai
 import ai.onnxruntime.OnnxTensor
 import android.content.Context
 import android.graphics.Bitmap
+import app.celaje.Lock
 import app.celaje.data.Diary
+import app.celaje.hold
 import app.celaje.render.AiMaps
 import app.celaje.render.Filters
 import app.celaje.render.Plane
@@ -19,35 +21,26 @@ import kotlin.math.sqrt
 class SceneAnalyzer(context: Context, private val diary: Diary) {
     private val onnx = Onnx(context)
     private val segmenter = Segmenter(onnx)
+    private val lock = Lock()
 
     /** Si un análisis anterior cerró la app no se repite solo; hay que pedirlo. */
     val risky get() = diary.failures(JOB) > 0
 
-    @Synchronized
-    fun analyze(photo: Bitmap): AiMaps {
-        diary.enter(JOB)
-        try {
-            return diary.time("Análisis de la escena") { run(photo) }.also { diary.forgive(JOB) }
-        } finally {
-            diary.leave()
-        }
-    }
+    fun analyze(photo: Bitmap): AiMaps = guarded("Análisis de la escena") { run(photo) }.also { diary.forgive(JOB) }
 
     /** Lee la foto para trazar después una selección. Es lo que más tarda, así que conviene adelantarlo. */
-    @Synchronized
     fun read(photo: Bitmap): Segmenter.Reading = guarded("Lectura de la foto") { segmenter.read(photo, risky) }
 
     /** Une en una sola máscara el contorno de todo lo que señalan las pistas; null si no se pudo trazar nada. */
-    @Synchronized
     fun select(r: Segmenter.Reading, hints: List<Hint>): Plane? = guarded("Selección") {
         val found = segmenter.trace(r, hints, risky).filterNotNull()
         if (found.isEmpty()) null else Segmenter.soft(found.reduce { a, b -> a.zip(b) { x, y -> max(x, y) } })
     }
 
-    private fun <T> guarded(label: String, work: () -> T): T {
+    private fun <T> guarded(label: String, work: () -> T): T = lock.hold {
         diary.enter(JOB)
         try {
-            return diary.time(label, work)
+            diary.time(label, work)
         } finally {
             diary.leave()
         }

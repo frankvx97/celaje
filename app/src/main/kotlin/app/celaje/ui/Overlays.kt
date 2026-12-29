@@ -40,7 +40,6 @@ import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -202,7 +201,7 @@ private fun DrawScope.zoneOverlay(m: EditorModel) {
             setPolyToPoly(floatArrayOf(0f, 0f, w, 0f, w, h, 0f, h), 0, corners.flatMap { listOf(it.x, it.y) }.toFloatArray(), 0, 4)
         }
         val r = m.imageRect()
-        clipRect(r.left, r.top, r.right, r.bottom) { drawContext.canvas.nativeCanvas.drawBitmap(b, matrix, ZONE_PAINT) }
+        clipRect(r.left, r.top, r.right, r.bottom) { drawContext.canvas.system().drawBitmap(b, matrix, ZONE_PAINT) }
     }
     val live = s.live ?: return
     val p = Path()

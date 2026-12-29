@@ -50,7 +50,6 @@ import androidx.compose.material.icons.rounded.Tonality
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -75,7 +74,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.celaje.ContraluzApp
 import app.celaje.R
@@ -144,7 +142,7 @@ fun EditorScreen(m: EditorModel, onClose: () -> Unit, onSettings: () -> Unit) {
                 MaskRail(m, Modifier.align(Alignment.CenterEnd).padding(vertical = 10.dp, horizontal = 8.dp))
             Status(m, Modifier.align(Alignment.TopCenter))
             // Por encima de los botones de la foto, para que se puedan usar mientras se lee.
-            ToastHost(m.message, Modifier.align(Alignment.BottomCenter).padding(bottom = if (m.ready && !writing) 50.dp else 0.dp)) { m.message = null }
+            ToastHost(m.message, toastPlace(if (m.ready && !writing) 50.dp else 0.dp)) { m.message = null }
         }
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(Ink.panel)
@@ -220,11 +218,11 @@ private fun Hint(text: String, modifier: Modifier, spin: Boolean = false) = Row(
 private fun PhotoCanvas(m: EditorModel) {
     var view by remember { mutableStateOf<PhotoView?>(null) }
     val frame = m.frame()
-    AndroidView(
-        factory = { c ->
+    PhotoSurface(
+        create = { c ->
             PhotoView(c, { m.onContext() }, { h -> view?.post { m.histogram = h } }, { e ->
                 android.util.Log.e("Contraluz", "Dibujar la foto", e)
-                (c.applicationContext as ContraluzApp).diary.note("Dibujar la foto: ${e.message ?: e.javaClass.simpleName}")
+                (c.applicationContext as ContraluzApp).diary.note("Dibujar la foto: ${e.message ?: e::class.simpleName}")
                 view?.post { m.message = failure(str(R.string.draw_failed)) }
             }).also {
                 view = it
@@ -255,14 +253,16 @@ private fun TopBar(m: EditorModel, onClose: () -> Unit, onExport: () -> Unit, on
     Box {
         var open by remember { mutableStateOf(false) }
         IconAction(Icons.Rounded.MoreVert, str(R.string.more_options)) { open = true }
-        DropdownMenu(open, { open = false }, containerColor = Ink.raised) {
-            @Composable
-            fun item(t: String, enabled: Boolean = true, f: () -> Unit) = MenuItem(t, enabled) { open = false; f() }
-            item(str(R.string.look_copy), !m.edit.look().isIdentity) { m.copyLook() }
-            item(str(R.string.look_paste), m.canPaste) { m.pasteLook() }
-            item(str(R.string.preset_save), !m.edit.look().isIdentity, onSavePreset)
-            item(str(R.string.reset_all), !m.edit.isIdentity) { m.reset() }
-        }
+        val plain = m.edit.look().isIdentity
+        Menu(
+            open, { open = false },
+            listOf(
+                MenuOption(str(R.string.look_copy), !plain) { m.copyLook() },
+                MenuOption(str(R.string.look_paste), m.canPaste) { m.pasteLook() },
+                MenuOption(str(R.string.preset_save), !plain, onClick = onSavePreset),
+                MenuOption(str(R.string.reset_all), !m.edit.isIdentity) { m.reset() },
+            ),
+        )
     }
     PrimaryButton(str(R.string.export), Modifier.padding(start = 4.dp, end = 8.dp), enabled = m.ready, onClick = onExport)
 }

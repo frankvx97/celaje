@@ -3,8 +3,6 @@ package app.celaje.ui
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
-import android.view.InputDevice
-import android.view.MotionEvent
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -17,6 +15,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.celaje.ContraluzApp
+import app.celaje.Lock
 import app.celaje.R
 import app.celaje.ai.AiException
 import app.celaje.ai.Extra
@@ -55,6 +54,7 @@ import app.celaje.render.MaskProgram
 import app.celaje.render.PhotoRenderer
 import app.celaje.render.PhotoView
 import app.celaje.render.downscale
+import app.celaje.hold
 import app.celaje.str
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -149,10 +149,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     var brushHard by mutableFloatStateOf(0.3f)
     var brushOpacity by mutableFloatStateOf(1f)
     /** Hay un lápiz que mide cuánto se presiona. */
-    val hasPressurePen = InputDevice.getDeviceIds().any { id ->
-        // Muchas pantallas declaran el dedo y el lápiz como una sola fuente combinada.
-        InputDevice.getDevice(id)?.motionRanges?.any { it.axis == MotionEvent.AXIS_PRESSURE && it.isFromSource(InputDevice.SOURCE_STYLUS) } == true
-    }
+    val hasPressurePen = hasPressurePen()
     /** La presión del lápiz cambia el grosor del trazo. */
     var pressing by mutableStateOf(host.settings.penPressure)
         private set
@@ -816,7 +813,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (t: Throwable) {
                 android.util.Log.e("Contraluz", "Selección con palabras", t)
-                host.diary.note("Selección con palabras: ${t.javaClass.simpleName}")
+                host.diary.note("Selección con palabras: ${t::class.simpleName}")
                 message = failure(
                     if (t is OutOfMemoryError) str(R.string.trace_memory)
                     else (t as? AiException)?.message ?: str(R.string.select_failed),
@@ -1238,7 +1235,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (t: Throwable) {
                 android.util.Log.e("Contraluz", "OpenRouter", t)
-                host.diary.note("IA en línea: ${t.javaClass.simpleName}")
+                host.diary.note("IA en línea: ${t::class.simpleName}")
                 message = failure(
                     if (t is OutOfMemoryError) str(R.string.memory_ai)
                     else (t as? AiException)?.message ?: str(R.string.edit_failed),
@@ -1304,9 +1301,9 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
 /** Exportación de una foto con sus ajustes; la usan el editor y la galería. */
 object Export {
-    private val lock = Any()
+    private val lock = Lock()
 
-    fun run(app: Application, uri: Uri, e: Edit, o: ExportOptions, progress: (Float) -> Unit = {}): Uri = synchronized(lock) {
+    fun run(app: Application, uri: Uri, e: Edit, o: ExportOptions, progress: (Float) -> Unit = {}): Uri = lock.hold {
         val c = app as ContraluzApp
         val source = c.store.source(uri, e)
         val full = Photos.decode(app, source, null)

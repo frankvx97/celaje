@@ -70,15 +70,17 @@ fun failure(text: String) = Toast(Tone.Error, text)
 @Composable
 fun ToastHost(toast: Toast?, modifier: Modifier = Modifier, onGone: () -> Unit) {
     var last by remember { mutableStateOf<Toast?>(null) }
+    val signal = toastSignal()
     LaunchedEffect(toast) {
         if (toast == null) return@LaunchedEffect
         last = toast
+        signal(toast.tone)
         delay(toast.tone.millis)
         onGone()
     }
     AnimatedVisibility(
         toast != null, modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-        enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 },
+        enter = fadeIn() + slideInVertically { if (TOAST_FROM_TOP) -it / 2 else it / 2 }, exit = fadeOut() + slideOutVertically { if (TOAST_FROM_TOP) -it / 2 else it / 2 },
     ) { (toast ?: last)?.let { ToastCard(it, onGone) } }
 }
 

@@ -2,26 +2,11 @@ package app.celaje.render
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Bitmap
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import app.celaje.model.Edit
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
-
-/** Lo que se dibuja en pantalla en un momento dado. */
-data class Frame(
-    val edit: Edit,
-    /** Posición y tamaño en píxeles del encuadre completo dentro de la vista. */
-    val left: Float,
-    val top: Float,
-    val width: Float,
-    val height: Float,
-    val showMask: Long? = null,
-    val original: Boolean = false,
-    /** Se está moviendo algo que cambia el desenfoque: mientras tanto se calcula con menos detalle. */
-    val draft: Boolean = false,
-)
 
 @SuppressLint("ViewConstructor")
 class PhotoView(
@@ -104,7 +89,7 @@ class PhotoView(
         if (!r.ready || f.width <= 0f) return
         r.draft = f.draft
         val v = View(-f.left / f.width, (h - f.top) / f.height, w / f.width, -h / f.height)
-        r.draw(f.edit, v, f.width, f.height, w, h, 0, f.showMask, f.original, BACK)
+        r.draw(f.edit, v, f.width, f.height, w, h, Screen, f.showMask, f.original, BACK)
 
         val now = android.os.SystemClock.uptimeMillis()
         if (histogramFor != f.edit) {
@@ -125,22 +110,5 @@ class PhotoView(
         /** Leer píxeles detiene la GPU, así que el histograma se refresca unas cinco veces por segundo. */
         private const val HISTOGRAM_MS = 200L
         val BACK = floatArrayOf(0x0D / 255f, 0x0D / 255f, 0x10 / 255f)
-    }
-}
-
-class Histogram(val r: FloatArray, val g: FloatArray, val b: FloatArray) {
-    companion object {
-        const val BINS = 64
-
-        fun of(bmp: Bitmap): Histogram {
-            val px = IntArray(bmp.width * bmp.height)
-            bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-            val out = Array(3) { FloatArray(BINS) }
-            for (c in px) for (k in 0..2) out[k][(c shr (16 - 8 * k) and 255) * BINS / 256]++
-            // Se recorta el pico para que un cielo liso no aplaste el resto.
-            val peak = out.maxOf { ch -> ch.sortedDescending()[3] }.coerceAtLeast(1f)
-            for (ch in out) for (i in ch.indices) ch[i] = (ch[i] / peak).coerceAtMost(1f)
-            return Histogram(out[0], out[1], out[2])
-        }
     }
 }

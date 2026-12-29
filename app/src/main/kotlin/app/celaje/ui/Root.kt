@@ -34,9 +34,9 @@ enum class Screen { Library, Editor, Settings }
 @Composable
 fun ContraluzRoot(incoming: Uri?, consumed: () -> Unit) = ContraluzTheme {
     val context = LocalContext.current
-    val editor: EditorModel = viewModel()
-    val library: LibraryModel = viewModel()
     val app = context.applicationContext as ContraluzApp
+    val editor = viewModel { EditorModel(app) }
+    val library = viewModel { LibraryModel(app) }
     val updates = app.updates
     val scope = rememberCoroutineScope()
     var screen by rememberSaveable { mutableStateOf(Screen.Library) }

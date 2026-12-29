@@ -1,8 +1,5 @@
 package app.celaje.ui
 
-import android.content.Intent
-import android.os.Build
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -22,23 +19,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.IosShare
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,8 +43,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.celaje.BuildConfig
 import app.celaje.ContraluzApp
@@ -74,7 +62,6 @@ import kotlin.math.roundToInt
 
 private val SIZES get() = listOf(str(R.string.original) to null, "4096 px" to 4096, "2048 px" to 2048, "1080 px" to 1080)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExportSheet(m: EditorModel, onClose: () -> Unit) {
     val context = LocalContext.current
@@ -85,15 +72,10 @@ fun ExportSheet(m: EditorModel, onClose: () -> Unit) {
     fun run(share: Boolean) {
         onClose()
         m.export(ExportOptions(format, quality.roundToInt(), size, location)) { u ->
-            if (share) context.startActivity(
-                Intent.createChooser(
-                    Intent(Intent.ACTION_SEND).setType(format.mime).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                    str(R.string.share_photo),
-                ),
-            ) else m.message = success(str(R.string.saved_in, Photos.ALBUM))
+            if (share) sharePhoto(context, u, format.mime) else m.message = success(str(R.string.saved_in, Photos.ALBUM))
         }
     }
-    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(true), containerColor = Ink.panel) {
+    Sheet(onClose) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
             Text(str(R.string.export), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp))
             Section(str(R.string.export_format))
@@ -112,7 +94,7 @@ fun ExportSheet(m: EditorModel, onClose: () -> Unit) {
                     Text(str(R.string.export_location), style = MaterialTheme.typography.bodyMedium)
                     Text(str(R.string.export_location_note), style = MaterialTheme.typography.bodySmall, color = Ink.soft)
                 }
-                Switch(location, { location = it })
+                Toggle(location) { location = it }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 QuietButton(str(R.string.share), Modifier.weight(1f), icon = Icons.Rounded.IosShare) { run(true) }
@@ -121,27 +103,6 @@ fun ExportSheet(m: EditorModel, onClose: () -> Unit) {
         }
     }
 }
-
-@Composable
-fun NameDialog(title: String, label: String, action: String, onClose: () -> Unit, initial: String = "", onDone: (String) -> Unit) {
-    var text by remember { mutableStateOf(initial) }
-    AlertDialog(
-        onClose, containerColor = Ink.raised,
-        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
-        text = { OutlinedTextField(text, { text = it.take(30) }, label = { Text(label) }, singleLine = true) },
-        confirmButton = { TextButton({ onDone(text) }, enabled = text.isNotBlank()) { Text(action) } },
-        dismissButton = { TextButton(onClose) { Text(str(R.string.cancel), color = Ink.soft) } },
-    )
-}
-
-@Composable
-fun ConfirmDialog(title: String, body: String, action: String, onClose: () -> Unit, onDone: () -> Unit) = AlertDialog(
-    onClose, containerColor = Ink.raised,
-    title = { Text(title, style = MaterialTheme.typography.titleMedium) },
-    text = { Text(body, style = MaterialTheme.typography.bodyMedium, color = Ink.soft) },
-    confirmButton = { TextButton(onDone) { Text(action) } },
-    dismissButton = { TextButton(onClose) { Text(str(R.string.cancel), color = Ink.soft) } },
-)
 
 @Composable
 fun SettingsScreen(askKey: Boolean = false, onAsked: () -> Unit = {}, onBack: () -> Unit) {
@@ -183,10 +144,7 @@ fun SettingsScreen(askKey: Boolean = false, onAsked: () -> Unit = {}, onBack: ()
                 Text(str(R.string.key_saved, saved!!.takeLast(4)), Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium, color = Ink.text)
                 TextButton({ settings.apiKey = null; saved = null; status = null }) { Text(str(R.string.remove)) }
             } else {
-                OutlinedTextField(
-                    key, { key = it; status = null }, Modifier.fillMaxWidth().focusRequester(field), label = { Text(str(R.string.key_label)) }, placeholder = { Text("sk-or-…") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                )
+                Field(key, str(R.string.key_label), Modifier.fillMaxWidth().focusRequester(field), "sk-or-…", secret = true) { key = it; status = null }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PrimaryButton(if (checking) str(R.string.key_checking) else str(R.string.save), enabled = key.isNotBlank() && !checking) {
                         checking = true
@@ -232,12 +190,11 @@ fun SettingsScreen(askKey: Boolean = false, onAsked: () -> Unit = {}, onBack: ()
 /** Idioma de la app: el del teléfono o uno fijo. */
 @Composable
 private fun LanguageSection() {
-    val activity = LocalActivity.current
+    val refresh = rememberLanguageRefresh()
     val chosen = Texts.language
     fun pick(v: String?) {
         Texts.language = v
-        // Desde Android 13 el sistema vuelve a abrir la pantalla por su cuenta.
-        if (Build.VERSION.SDK_INT < 33) activity?.recreate()
+        refresh()
     }
     Text(str(R.string.language), style = MaterialTheme.typography.titleMedium, color = Ink.text)
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -254,7 +211,6 @@ private fun ModelRow(label: String, value: String, enabled: Boolean, onClick: ()
     Text(value.removePrefix("~"), style = MaterialTheme.typography.titleSmall, color = if (enabled) Ink.text else Ink.faint)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ModelSheet(key: String, current: String, onClose: () -> Unit, onPick: (String) -> Unit) {
     var list by remember { mutableStateOf<List<ModelInfo>?>(null) }
@@ -264,10 +220,10 @@ private fun ModelSheet(key: String, current: String, onClose: () -> Unit, onPick
         runCatching { withContext(Dispatchers.IO) { OpenRouter(key).visionModels() } }
             .onSuccess { list = it }.onFailure { error = it.message }
     }
-    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(true), containerColor = Ink.panel) {
+    Sheet(onClose) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).imePadding()) {
             Text(str(R.string.text_models), style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), label = { Text(str(R.string.search)) }, singleLine = true)
+            Field(query, str(R.string.search), Modifier.fillMaxWidth().padding(vertical = 12.dp)) { query = it }
             val l = list
             when {
                 error != null -> Text(error!!, color = Ink.accent, modifier = Modifier.padding(vertical = 24.dp))

@@ -1,16 +1,10 @@
 package app.celaje.ui
 
-import android.Manifest
 import android.app.Application
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Build
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -64,7 +58,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewModelScope
@@ -162,35 +155,21 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-private val PERMISSIONS = when {
-    Build.VERSION.SDK_INT >= 34 -> arrayOf(
-        Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
-        Manifest.permission.ACCESS_MEDIA_LOCATION,
-    )
-    Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.ACCESS_MEDIA_LOCATION)
-    else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.ACCESS_MEDIA_LOCATION)
-}
-
 @Composable
 fun LibraryScreen(model: LibraryModel, onOpen: (Uri) -> Unit, onSettings: () -> Unit) {
     val context = LocalContext.current
-    fun granted() = PERMISSIONS.any {
-        it != Manifest.permission.ACCESS_MEDIA_LOCATION &&
-            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-    }
-    var allowed by remember { mutableStateOf(granted()) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        allowed = granted()
+    var allowed by remember { mutableStateOf(galleryAllowed(context)) }
+    val ask = rememberGalleryAsk {
+        allowed = galleryAllowed(context)
         model.refresh()
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
-        if (u != null) runCatching { Photos.import(context, u) }.onSuccess(onOpen)
+    val pick = rememberPhotoPicker { u ->
+        runCatching { Photos.import(context, u) }.onSuccess(onOpen)
             .onFailure { model.message = failure(str(R.string.photo_open_failed_short)) }
     }
-    fun pick() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
 
     LifecycleResumeEffect(Unit) {
-        allowed = granted()
+        allowed = galleryAllowed(context)
         model.refresh()
         onPauseOrDispose { }
     }
@@ -221,9 +200,9 @@ fun LibraryScreen(model: LibraryModel, onOpen: (Uri) -> Unit, onSettings: () -> 
                 model.visible.isNotEmpty() -> PhotoGrid(model, selecting, onOpen)
                 !allowed -> Welcome(
                     str(R.string.welcome_title), str(R.string.welcome_body),
-                    str(R.string.welcome_allow), { ask.launch(PERMISSIONS) }, str(R.string.welcome_pick), ::pick,
+                    str(R.string.welcome_allow), ask, str(R.string.welcome_pick), pick,
                 )
-                else -> Welcome(str(R.string.empty_title), str(R.string.empty_body), str(R.string.photo_pick), ::pick, null) {}
+                else -> Welcome(str(R.string.empty_title), str(R.string.empty_body), str(R.string.photo_pick), pick, null) {}
             }
         }
         if (selecting) Row(
@@ -235,7 +214,7 @@ fun LibraryScreen(model: LibraryModel, onOpen: (Uri) -> Unit, onSettings: () -> 
             ToolButton(Icons.Rounded.RestartAlt, str(R.string.reset)) { model.reset() }
         }
         Working(model.busy, -1f)
-        ToastHost(model.message, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { model.message = null }
+        ToastHost(model.message, toastPlace(0.dp).navigationBarsPadding()) { model.message = null }
     }
 }
 

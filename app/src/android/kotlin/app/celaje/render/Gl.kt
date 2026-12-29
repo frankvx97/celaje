@@ -1,5 +1,6 @@
 package app.celaje.render
 
+import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -9,9 +10,18 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 
-/** Programa GL con caché de uniforms. */
-class Program(vertex: String, fragment: String) {
-    val id: Int = GLES30.glCreateProgram()
+/** Formatos de textura que usa el motor: cómo la guarda la GPU y cómo se le entregan los datos. */
+enum class Pixels(val internal: Int, val format: Int, val type: Int) {
+    RGBA8(GLES30.GL_RGBA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE),
+    RGBA16F(GLES30.GL_RGBA16F, GLES30.GL_RGBA, GLES30.GL_FLOAT),
+    RG8(GLES30.GL_RG8, GLES30.GL_RG, GLES30.GL_UNSIGNED_BYTE),
+}
+
+/** Shader [name] de assets/shaders, con caché de uniforms. */
+class Program(assets: AssetManager, name: String) {
+    private val vertex = assets.read("quad.vert")
+    private val fragment = HEAD + assets.read("common.glsl") + assets.read("$name.frag")
+    private val id: Int = GLES30.glCreateProgram()
     private val locations = HashMap<String, Int>()
 
     init {
@@ -37,7 +47,7 @@ class Program(vertex: String, fragment: String) {
         return s
     }
 
-    fun loc(n: String) = locations.getOrPut(n) { GLES30.glGetUniformLocation(id, n) }
+    private fun loc(n: String) = locations.getOrPut(n) { GLES30.glGetUniformLocation(id, n) }
     fun use() = GLES30.glUseProgram(id)
     fun i(n: String, v: Int) = GLES30.glUniform1i(loc(n), v)
     fun f(n: String, v: Float) = GLES30.glUniform1f(loc(n), v)
@@ -48,11 +58,28 @@ class Program(vertex: String, fragment: String) {
     fun iv(n: String, v: IntArray) = GLES30.glUniform1iv(loc(n), v.size, v, 0)
     fun v4(n: String, v: FloatArray) = GLES30.glUniform4fv(loc(n), v.size / 4, v, 0)
     fun m3(n: String, v: FloatArray) = GLES30.glUniformMatrix3fv(loc(n), 1, false, v, 0)
+
+    private companion object {
+        const val HEAD = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
+        fun AssetManager.read(n: String) = open("shaders/$n").bufferedReader().use { it.readText() }
+    }
+}
+
+/** Dibuja el programa en uso sobre toda la superficie enlazada. */
+class Quad {
+    private val vao = IntArray(1).also { GLES30.glGenVertexArrays(1, it, 0) }[0]
+
+    fun draw() {
+        GLES30.glBindVertexArray(vao)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+    }
 }
 
 /** Textura con filtrado lineal y bordes fijos. */
 class Tex(private val target: Int = GLES30.GL_TEXTURE_2D) {
-    val id: Int = IntArray(1).also { GLES30.glGenTextures(1, it, 0) }[0]
+    internal val id: Int = IntArray(1).also { GLES30.glGenTextures(1, it, 0) }[0]
     var w = 0
         private set
     var h = 0
@@ -66,7 +93,7 @@ class Tex(private val target: Int = GLES30.GL_TEXTURE_2D) {
         GLES30.glTexParameteri(target, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
     }
 
-    fun bind() = GLES30.glBindTexture(target, id)
+    internal fun bind() = GLES30.glBindTexture(target, id)
 
     fun bind(unit: Int) {
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
@@ -88,24 +115,55 @@ class Tex(private val target: Int = GLES30.GL_TEXTURE_2D) {
         GLES30.glGenerateMipmap(target)
     }
 
-    fun image(nw: Int, nh: Int, internal: Int, format: Int, type: Int, data: java.nio.Buffer?) {
+    fun image(nw: Int, nh: Int, p: Pixels, data: java.nio.Buffer?) {
         bind()
         w = nw
         h = nh
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
-        GLES30.glTexImage2D(target, 0, internal, nw, nh, 0, format, type, data)
+        GLES30.glTexImage2D(target, 0, p.internal, nw, nh, 0, p.format, p.type, data)
     }
 
     fun delete() = GLES30.glDeleteTextures(1, intArrayOf(id), 0)
 }
 
+/** Pila de texturas cuadradas del mismo tamaño. */
+class TexStack(private val side: Int, val count: Int, private val pixels: Pixels) {
+    private val tex = Tex(GLES30.GL_TEXTURE_2D_ARRAY)
+
+    init {
+        GLES30.glTexStorage3D(GLES30.GL_TEXTURE_2D_ARRAY, 1, pixels.internal, side, side, count)
+    }
+
+    fun bind(unit: Int) = tex.bind(unit)
+
+    fun set(layer: Int, data: java.nio.Buffer) {
+        tex.bind()
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
+        GLES30.glTexSubImage3D(GLES30.GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, side, side, 1, pixels.format, pixels.type, data)
+    }
+
+    fun delete() = tex.delete()
+}
+
+/** Donde se dibuja: una textura o la pantalla. */
+interface Surface {
+    fun bind(w: Int, h: Int)
+}
+
+object Screen : Surface {
+    override fun bind(w: Int, h: Int) {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(0, 0, w, h)
+    }
+}
+
 /** Superficie de dibujo fuera de pantalla. */
-class Target(private val internal: Int, private val type: Int) {
+class Target(private val pixels: Pixels) : Surface {
     val tex = Tex()
     private val fbo = IntArray(1).also { GLES30.glGenFramebuffers(1, it, 0) }[0]
 
-    fun bind(w: Int, h: Int) {
-        if (tex.w != w || tex.h != h) tex.image(w, h, internal, GLES30.GL_RGBA, type, null)
+    override fun bind(w: Int, h: Int) {
+        if (tex.w != w || tex.h != h) tex.image(w, h, pixels, null)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
         GLES30.glFramebufferTexture2D(
             GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, tex.id, 0,
@@ -114,6 +172,12 @@ class Target(private val internal: Int, private val type: Int) {
     }
 
     fun complete() = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) == GLES30.GL_FRAMEBUFFER_COMPLETE
+
+    /** Copia a [out] lo que se acaba de dibujar, en RGBA de 8 bits. */
+    fun read(out: ByteBuffer) {
+        GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1)
+        GLES30.glReadPixels(0, 0, tex.w, tex.h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, out)
+    }
 
     fun delete() {
         tex.delete()
@@ -157,4 +221,7 @@ class OffscreenContext : AutoCloseable {
         EGL14.eglDestroySurface(display, surface)
         EGL14.eglDestroyContext(display, context)
     }
+
+    /** Lado de la textura más grande que admite la GPU. */
+    fun maxTexture() = IntArray(1).also { GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, it, 0) }[0]
 }

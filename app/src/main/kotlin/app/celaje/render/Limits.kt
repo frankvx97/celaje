@@ -1,8 +1,5 @@
 package app.celaje.render
 
-import android.app.ActivityManager
-import android.content.Context
-import android.opengl.GLES30
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -30,30 +27,5 @@ class Limits(
             ram >= 5_000 -> Limits(50.5e6, 3584, 1440, cores.coerceIn(2, 4))
             else -> Limits(24.5e6, 2560, 1024, cores.coerceIn(1, 3))
         }
-    }
-}
-
-object Device {
-    var limits = Limits.of(4_000, 4)
-        private set
-
-    fun init(context: Context) {
-        val m = ActivityManager.MemoryInfo()
-        context.getSystemService(ActivityManager::class.java).getMemoryInfo(m)
-        limits = Limits.of(m.totalMem shr 20, Runtime.getRuntime().availableProcessors())
-    }
-
-    /** Textura más grande que admite la GPU. Muchos teléfonos de gama media se quedan en 8192. */
-    val maxTexture: Int by lazy {
-        // En un hilo propio para no tocar el contexto GL de quien pregunta.
-        var n = 0
-        val t = Thread {
-            runCatching {
-                OffscreenContext().use { n = IntArray(1).also { GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, it, 0) }[0] }
-            }
-        }
-        t.start()
-        t.join(3000)
-        if (n >= 2048) n else 4096
     }
 }

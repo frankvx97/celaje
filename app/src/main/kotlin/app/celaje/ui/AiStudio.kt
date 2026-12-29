@@ -25,7 +25,6 @@ import app.celaje.ai.Sketch
 import app.celaje.ai.Target
 import app.celaje.data.Photos
 import app.celaje.model.Layer
-import app.celaje.model.Pt
 import app.celaje.model.Stroke
 import app.celaje.render.Device
 import app.celaje.render.Layers
@@ -393,7 +392,7 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
                 throw e
             } catch (t: Throwable) {
                 android.util.Log.e("Contraluz", "Edición con IA", t)
-                app.diary.note("Edición con IA: ${t.javaClass.simpleName}")
+                app.diary.note("Edición con IA: ${t::class.simpleName}")
                 m.message = failure(
                     when (t) {
                         is AiException -> t.message.orEmpty()
@@ -465,7 +464,7 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
             throw e
         } catch (t: Throwable) {
             android.util.Log.w("Contraluz", "Modelo ${c.model.id}", t)
-            app.diary.note("${c.model.id}: ${t.javaClass.simpleName}")
+            app.diary.note("${c.model.id}: ${t::class.simpleName}")
             c.error = if (t is AiException) t.message else str(R.string.result_unreadable)
         }
     }

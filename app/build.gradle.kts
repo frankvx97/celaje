@@ -26,6 +26,9 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Lo que solo existe en Android. Todo lo de src/main/kotlin lo compila también la app de iOS; ver ios/README.md.
+    sourceSets.getByName("main").kotlin.srcDir("src/android/kotlin")
+
     signingConfigs {
         if (keystorePath != null && keystorePassword != null) {
             create("release") {
