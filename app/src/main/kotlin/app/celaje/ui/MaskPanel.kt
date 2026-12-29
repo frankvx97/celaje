@@ -280,7 +280,7 @@ private fun Combine(m: EditorModel, mask: Mask) {
         mask.parts.forEachIndexed { i, p ->
             Row(
                 Modifier.clip(CircleShape).border(1.dp, Ink.line, CircleShape).clickable { m.removePart(i) }
-                    .semantics(mergeDescendants = true) { contentDescription = str(R.string.part_remove, p.op.label.lowercase(), p.shape.name) }
+                    .semantics(mergeDescendants = true) { contentDescription = str(R.string.part_remove, str(R.string.part, p.op.word, p.shape.name)) }
                     .padding(start = 5.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {

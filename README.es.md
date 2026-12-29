@@ -69,7 +69,7 @@ Estos estimados salen de nuestras pruebas con fotos reales en diciembre de 2026,
 | 5 fotos, con tres intentos cada una | $1.50 |
 | Una edición comparando los cuatro modelos sugeridos | $0.25 |
 
-Es decir, $5 alcanzan para unas 50 ediciones. OpenRouter suma [su propia comisión](https://openrouter.ai/docs/faq) al comprar saldo: una recarga de $5 con tarjeta salía en $5.80 cuando lo revisamos. Los precios cambian de vez en cuando; la app muestra un estimado al elegir el modelo y el costo de la imagen al terminar.
+Es decir, $5 alcanzan para unas 50 ediciones. OpenRouter suma [su propia comisión](https://openrouter.ai/docs/faq) al comprar saldo: una recarga de $5 con tarjeta salía en $5.80 cuando lo revisamos. Los precios cambian de vez en cuando. La app muestra un estimado al elegir el modelo y el costo real al terminar; los dos cuentan solo la imagen, y analizar la foto y tu pedido suma unos $0.02.
 
 ## Tus fotos y tu privacidad
 
@@ -105,7 +105,7 @@ Cada fusión a `main` que cambia la app publica una versión nueva en unos minut
 
 - El número sube solo (0.5.0, 0.5.1, 0.5.2…). Para un cambio grande, sube `contraluz.version` en `gradle.properties` dentro de la PR.
 - Los cambios que solo tocan documentación no publican nada. Para omitir otra fusión, incluye `[skip ci]` en su mensaje.
-- Necesita los secretos `CONTRALUZ_KEYSTORE_BASE64` y `CONTRALUZ_KEYSTORE_PASSWORD`.
+- Necesita los secretos `CONTRALUZ_KEYSTORE_BASE64` y `CONTRALUZ_KEYSTORE_PASSWORD`. Las PR de otras personas no tienen acceso a ellos.
 
 ### Cómo está hecho
 

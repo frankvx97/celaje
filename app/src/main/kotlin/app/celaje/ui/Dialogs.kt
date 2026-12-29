@@ -50,6 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -142,7 +144,7 @@ fun ConfirmDialog(title: String, body: String, action: String, onClose: () -> Un
 )
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(askKey: Boolean = false, onAsked: () -> Unit = {}, onBack: () -> Unit) {
     val app = LocalContext.current.applicationContext as ContraluzApp
     val settings = app.settings
     val scope = rememberCoroutineScope()
@@ -152,13 +154,22 @@ fun SettingsScreen(onBack: () -> Unit) {
     var checking by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf(settings.textModel) }
     var choosing by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    val field = remember { FocusRequester() }
+    // Se llegó con «Agregar mi clave»: el campo queda a la vista y listo para pegarla.
+    LaunchedEffect(askKey) {
+        if (!askKey) return@LaunchedEffect
+        scroll.animateScrollTo(0)
+        if (saved == null) field.requestFocus()
+        onAsked()
+    }
 
     Column(Modifier.fillMaxSize().background(Ink.back).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconAction(Icons.AutoMirrored.Rounded.ArrowBack, str(R.string.back), onClick = onBack)
             Text(str(R.string.settings), style = MaterialTheme.typography.titleLarge, color = Ink.text, modifier = Modifier.padding(start = 6.dp))
         }
-        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.verticalScroll(scroll).navigationBarsPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(str(R.string.settings_ai), style = MaterialTheme.typography.titleMedium, color = Ink.text)
             Text(
                 str(R.string.settings_ai_note),
@@ -173,7 +184,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 TextButton({ settings.apiKey = null; saved = null; status = null }) { Text(str(R.string.remove)) }
             } else {
                 OutlinedTextField(
-                    key, { key = it; status = null }, Modifier.fillMaxWidth(), label = { Text(str(R.string.key_label)) }, placeholder = { Text("sk-or-…") }, singleLine = true,
+                    key, { key = it; status = null }, Modifier.fillMaxWidth().focusRequester(field), label = { Text(str(R.string.key_label)) }, placeholder = { Text("sk-or-…") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

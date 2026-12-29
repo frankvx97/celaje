@@ -114,8 +114,10 @@ private fun MaskTile(m: EditorModel, k: Mask, selected: Boolean, label: String, 
 
 /** Sin la palabra que comparten varios tipos, para que en poco espacio se lea la que los distingue. */
 internal fun String.withoutMaskGroup() =
-    // El nombre se guarda en el idioma en que se creó la máscara: se quitan las palabras de los dos.
-    removePrefix("Degradado ").removePrefix("Rango de ").replace(" gradient", "").replace(" range", "").replaceFirstChar(Char::uppercase)
+    GROUPED.matchEntire(this)?.let { m -> m.groupValues.drop(1).joinToString("").replaceFirstChar(Char::uppercase) } ?: this
+
+/** Nombres de fábrica, con su número si hay varias. Se guardan en el idioma en que se creó la máscara: valen los dos. */
+private val GROUPED = Regex("(?:Degradado |Rango de )(lineal|radial|luz|color)( \\d+)?|(Linear|Radial|Light|Color) (?:gradient|range)( \\d+)?")
 
 /** Lo que abarca una máscara, en blanco y negro. */
 @Composable

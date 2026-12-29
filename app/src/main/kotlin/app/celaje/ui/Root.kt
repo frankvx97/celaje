@@ -13,9 +13,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -45,16 +47,20 @@ fun ContraluzRoot(incoming: Uri?, consumed: () -> Unit) = ContraluzTheme {
         screen = Screen.Editor
     }
 
-    // La primera vez, salvo que se haya llegado con una foto para editar.
+    // La guía sigue abierta aunque Android cierre la app mientras se crea la clave en el navegador.
+    var reading by rememberSaveable { mutableStateOf<GuidePage?>(null) }
+    var askKey by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        if (!app.settings.guideSeen && incoming == null) {
-            app.settings.guideSeen = true
-            app.guide = GuidePage.Free
-        }
+        // Se abre sola la primera vez, y solo en la galería: nunca encima de una foto que se está editando.
+        val first = !app.settings.guideSeen && incoming == null && screen == Screen.Library && editor.uri == null
+        if (app.guide == null) app.guide = reading ?: if (first) GuidePage.Free else null
+        snapshotFlow { app.guide }.collect { reading = it }
     }
     app.guide?.let { page ->
-        Guide(page, { app.guide = null }) {
-            app.guide = null
+        fun close() { app.settings.guideSeen = true; app.guide = null }
+        Guide(page, app.settings.apiKey != null, ::close) {
+            close()
+            askKey = true
             if (screen != Screen.Settings) { back = screen; screen = Screen.Settings }
         }
     }
@@ -89,7 +95,7 @@ fun ContraluzRoot(incoming: Uri?, consumed: () -> Unit) = ContraluzTheme {
             )
             Screen.Settings -> {
                 BackHandler { screen = back }
-                SettingsScreen { screen = back }
+                SettingsScreen(askKey, { askKey = false }) { screen = back }
             }
         }
     }

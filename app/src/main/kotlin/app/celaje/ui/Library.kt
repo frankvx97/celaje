@@ -201,7 +201,7 @@ fun LibraryScreen(model: LibraryModel, onOpen: (Uri) -> Unit, onSettings: () -> 
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (selecting) {
-                    Text(if (model.selection.size == 1) str(R.string.selected_one) else str(R.string.selected_many, model.selection.size), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), color = Ink.text)
+                    Text(plural(R.plurals.photos_selected, model.selection.size), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), color = Ink.text)
                     IconAction(Icons.Rounded.Close, str(R.string.selection_cancel)) { model.selection = emptySet() }
                 } else {
                     Text("Contraluz", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f), color = Ink.text)

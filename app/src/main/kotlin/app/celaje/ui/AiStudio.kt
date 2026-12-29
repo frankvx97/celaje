@@ -348,7 +348,7 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
                     val t = try {
                         locate(client, prompt, if (kind == ZoneBase.All) null else zone(kind, marks), extras) ?: return@launch
                     } catch (e: AiException) {
-                        app.diary.note("Interpretar la zona: ${e.message}")
+                        app.diary.note("Interpretar la zona: ${e.cause?.toString()?.take(120) ?: "respuesta no válida"}")
                         null
                     }
                     if (t != null) {

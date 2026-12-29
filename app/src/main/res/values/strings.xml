@@ -166,7 +166,7 @@
     <string name="hold_original">Press and hold to see the original</string>
     <string name="mask_show">Show mask</string>
     <string name="mask_invert">Invert mask</string>
-    <string name="draw_failed">This phone couldn’t draw the photo: %1$s</string>
+    <string name="draw_failed">This phone couldn’t draw the photo. You can send the report from Settings, under Diagnostics.</string>
     <string name="photo_editing">Photo being edited</string>
     <string name="undo">Undo</string>
     <string name="redo">Redo</string>
@@ -236,8 +236,6 @@
     <string name="batch_resetting">Resetting</string>
     <string name="batch_exporting">Exporting</string>
     <string name="photo_open_failed_short">Couldn’t open that photo</string>
-    <string name="selected_one">1 selected</string>
-    <string name="selected_many">%1$s selected</string>
     <string name="selection_cancel">Cancel selection</string>
     <string name="photo_pick">Choose a photo</string>
     <string name="filter_all">All</string>
@@ -271,7 +269,7 @@
     <string name="mask_tint">Tint the area</string>
     <string name="brush">Brush</string>
     <string name="color_pick">Pick color</string>
-    <string name="part_remove">Stop using %1$s %2$s</string>
+    <string name="part_remove">Remove: %1$s</string>
     <string name="part">%1$s %2$s</string>
     <string name="range_from">From</string>
     <string name="range_to">To</string>
@@ -364,9 +362,9 @@
     <string name="error_bad_suggestion">The model didn’t return valid adjustments. Try again.</string>
     <string name="error_empty_suggestion">The model didn’t suggest any changes.</string>
     <string name="error_zone">Couldn’t locate the area. Paint it on the photo.</string>
-    <string name="error_zone_missing">I couldn’t find that area in the photo. Paint it on the photo.</string>
+    <string name="error_zone_missing">Couldn’t find that area in the photo. Paint it on the photo.</string>
     <string name="error_not_understood">The model’s answer couldn’t be understood. Try again.</string>
-    <string name="error_select_missing">I couldn’t find that in the photo. Describe it another way.</string>
+    <string name="error_select_missing">Couldn’t find that in the photo. Describe it another way.</string>
     <string name="error_zone_empty">The area is empty. Paint or circle it first.</string>
     <string name="sketch_pen">Draw</string>
     <string name="sketch_arrow">Arrow</string>
@@ -432,12 +430,12 @@
     <string name="zone_highlights">Highlights</string>
     <string name="zone_global">Global</string>
     <string name="step_base">Base photo</string>
-    <string name="step_heal_removed">Fix removed</string>
-    <string name="step_heal_changed">Fix adjusted</string>
+    <string name="step_heal_removed">Heal removed</string>
+    <string name="step_heal_changed">Heal adjusted</string>
     <string name="step_no_preset">No preset</string>
     <string name="step_preset_amount">Preset amount</string>
     <string name="step_adjust">Adjustment</string>
-    <string name="step_preset_own">of my own</string>
+    <string name="step_preset_own">(yours)</string>
     <string name="step_adjusts">%1$s adjustments</string>
     <string name="step_perspective">Perspective</string>
     <string name="step_crop">Crop</string>
@@ -469,6 +467,14 @@
     <string name="measuring">Measuring how far away everything is</string>
     <string name="measuring_failed">Couldn’t measure the depth of this photo</string>
     <string name="focus_range_state">From %1$s to %2$s, where 0 is the closest</string>
+    <string name="mask_grow">Expand or contract</string>
+    <string name="mask_smooth">Smooth the edge</string>
+    <string name="brush_opacity">Opacity</string>
+    <string name="brush_pressure">Pen pressure</string>
+    <string name="step_grow">expand</string>
+    <string name="step_shrink">contract</string>
+    <string name="step_smooth">smooth</string>
+    <string name="retry">Try again</string>
     <string name="edit_with">Edit in Contraluz</string>
     <string name="and">and</string>
     <string name="language_code">en</string>
@@ -512,7 +518,6 @@
     <string name="preset_high_contrast">High contrast</string>
     <string name="preset_black_sky">Black sky</string>
     <string name="preset_paper">Paper</string>
-    <string name="guide">Contraluz guide</string>
     <string name="guide_view">View the guide</string>
     <string name="guide_next">Next</string>
     <string name="guide_skip">Skip</string>
@@ -530,7 +535,7 @@
     <string name="guide_free_fix_note">Crop, straighten and remove spots or wires</string>
     <string name="guide_free_history">History</string>
     <string name="guide_free_history_note">Go back to any step; your original photo is never touched</string>
-    <string name="guide_free_note">All of this works on your phone, offline.</string>
+    <string name="guide_free_note">All of this works on your phone, offline. That includes detecting the subject, the sky and the depth.</string>
     <string name="guide_ai_tag">Needs your OpenRouter key</string>
     <string name="guide_ai_title">Ask for changes in your own words</string>
     <string name="guide_ai_change">Change</string>
@@ -555,6 +560,10 @@
     <string name="guide_key_open">Open OpenRouter</string>
     <string name="guide_key_how">How to create a key</string>
     <string name="guide_key_short">See how</string>
+    <plurals name="photos_selected">
+        <item quantity="one">%1$s selected</item>
+        <item quantity="other">%1$s selected</item>
+    </plurals>
     <plurals name="photos_adjusted">
         <item quantity="one">Settings applied to %1$s photo</item>
         <item quantity="other">Settings applied to %1$s photos</item>

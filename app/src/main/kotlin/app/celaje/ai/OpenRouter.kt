@@ -31,7 +31,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.max
 
-class AiException(message: String) : IOException(message)
+/** [message] se le muestra a la persona, en su idioma; [cause] es para la bitácora. */
+class AiException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 /** Un modelo del catálogo y lo que acepta. Las listas vacías significan que no se conoce o no aplica. */
 data class ModelInfo(
@@ -264,14 +265,14 @@ open class OpenRouter(private val key: String) {
             val text = (if (code in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes().decodeToString() }.orEmpty()
             val parsed = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
             val error = parsed?.get("error") as? JsonObject
-            if (code !in 200..299 || error != null) throw AiException(explain(code, error))
+            if (code !in 200..299 || error != null) throw AiException(explain(code, error), IOException("HTTP $code"))
             return parsed ?: throw AiException(str(R.string.error_answer_unreadable))
         } catch (e: AiException) {
             throw e
         } catch (e: java.net.SocketTimeoutException) {
-            throw AiException(str(R.string.error_timeout))
+            throw AiException(str(R.string.error_timeout), e)
         } catch (e: IOException) {
-            throw AiException(str(R.string.error_offline))
+            throw AiException(str(R.string.error_offline), e)
         } finally {
             open -= c
             c.disconnect()

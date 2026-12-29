@@ -96,7 +96,7 @@ private fun Measuring(m: EditorModel) = Column(
         if (m.detecting) str(R.string.measuring) else str(R.string.measuring_failed),
         style = MaterialTheme.typography.bodyMedium, color = Ink.soft, textAlign = TextAlign.Center,
     )
-    if (!m.detecting) QuietButton("Reintentar", icon = Icons.Rounded.Refresh) { m.detect() }
+    if (!m.detecting) QuietButton(str(R.string.retry), icon = Icons.Rounded.Refresh) { m.detect() }
 }
 
 @Composable

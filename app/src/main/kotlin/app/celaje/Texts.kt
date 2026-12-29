@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Build
 import android.os.LocaleList
+import android.util.Log
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
@@ -27,15 +28,27 @@ object Texts {
     private val prefs get() = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val system get() = if (Build.VERSION.SDK_INT >= 33) app.getSystemService(LocaleManager::class.java) else null
 
-    /** Corre al abrir la app: si el teléfono no entrega su configuración de idioma, se sigue con la que ya trae la app. */
     fun init(context: Context) {
         app = context.applicationContext ?: context
         resources = app.resources
-        runCatching { refresh() }
+        // Lo que se eligió en Android 12 o anterior se conserva al pasar a uno más nuevo.
+        runCatching {
+            val old = prefs.getString(LANGUAGE, null)
+            if (old != null && system != null) {
+                if (language == null) language = old
+                prefs.edit().remove(LANGUAGE).apply()
+            }
+        }
+        refresh()
     }
 
-    /** Relee la configuración. Android la entrega de nuevo cuando cambia el idioma del teléfono. */
-    fun refresh() { resources = load(language) }
+    /** Relee la configuración. Android la entrega de nuevo cuando cambia el idioma del teléfono. Si algo falla, sigue la que había. */
+    fun refresh() {
+        runCatching { resources = load(language) }.onFailure { Log.w("Contraluz", "Idioma", it) }
+    }
+
+    /** Región y formato de los números en el idioma de la app. */
+    val locale: Locale get() = current().configuration.locales[0]
 
     /** Idioma elegido para la app, o null para seguir el del teléfono. Desde Android 13 es el mismo que muestran los ajustes del sistema. */
     var language: String?

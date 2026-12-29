@@ -2,6 +2,7 @@ package app.celaje.model
 
 import androidx.annotation.StringRes
 import app.celaje.R
+import app.celaje.Texts
 import app.celaje.str
 import kotlin.math.round
 
@@ -34,7 +35,7 @@ class Param(
         }
 
     fun format(v: Float): String {
-        val s = if (decimals == 0) round(v).toInt().toString() else "%.${decimals}f".format(v)
+        val s = if (decimals == 0) round(v).toInt().toString() else "%.${decimals}f".format(Texts.locale, v)
         return if (min < 0 && v > 0 && s.any { it in '1'..'9' }) "+$s" else s
     }
 }

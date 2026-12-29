@@ -5,9 +5,14 @@ import android.graphics.Canvas
 import android.net.Uri
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -33,7 +38,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
-import javax.xml.parsers.DocumentBuilderFactory
 
 /** Recorre los paneles en inglés: nada debe quedar en español. Las capturas quedan en build/paneles con el prefijo en_. */
 @RunWith(RobolectricTestRunner::class)
@@ -44,13 +48,8 @@ class EnglishTest {
     val ui = createAndroidComposeRule<ComponentActivity>()
     private val app = ApplicationProvider.getApplicationContext<ContraluzApp>()
 
-    private fun texts(folder: String): Map<String, String> = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-        .parse(File("src/main/res/$folder/strings.xml")).getElementsByTagName("string").let { l ->
-            (0 until l.length).associate { l.item(it).attributes.getNamedItem("name").nodeValue to l.item(it).textContent }
-        }
-
     /** Textos en español que se escriben distinto en inglés. */
-    private val spanish = texts("values").let { en -> texts("values-es").filter { (k, v) -> v !in en.values && '%' !in v && en[k] != v }.values.toSet() }
+    private val spanish = readTexts("values").let { en -> readTexts("values-es").filter { (k, v) -> v !in en.values && '%' !in v && en[k] != v }.values.toSet() }
 
     private fun check(name: String) {
         ui.waitForIdle()
@@ -108,7 +107,7 @@ class EnglishTest {
     fun theGuideGoesFromWhatIsFreeToTheKey() {
         var closed = false
         var key = false
-        ui.setContent { ContraluzTheme { GuideContent(GuidePage.Free, { closed = true }) { key = true } } }
+        ui.setContent { ContraluzTheme { GuideContent(GuidePage.Free, false, { closed = true }) { key = true } } }
         ui.onNodeWithText("No account, no key").assertExists()
         check("guide_free")
         ui.onNodeWithText("Next").performClick()
@@ -118,6 +117,27 @@ class EnglishTest {
         check("guide_key")
         ui.onNodeWithText("Add my key").performClick()
         ui.runOnIdle { assertTrue(key && !closed) }
+    }
+
+    @Test
+    fun theGuideDoesNotAskForAKeyYouAlreadyHave() {
+        var closed = false
+        ui.setContent { ContraluzTheme { GuideContent(GuidePage.Key, true, { closed = true }) { error("Ya hay una clave") } } }
+        ui.onNodeWithText("Add my key").assertDoesNotExist()
+        ui.onNodeWithText("Done").performClick()
+        ui.runOnIdle { assertTrue(closed) }
+    }
+
+    @Test
+    fun addMyKeyLeavesTheFieldReady() {
+        FakeKeyStore.install()
+        app.settings.apiKey = null
+        var ask by mutableStateOf(false)
+        ui.setContent { ContraluzTheme { SettingsScreen(ask, { ask = false }) {} } }
+        ui.onNodeWithText("View the guide").performScrollTo()
+        ui.runOnIdle { ask = true }
+        ui.onNodeWithText("API key").assertIsDisplayed().assertIsFocused()
+        ui.runOnIdle { assertEquals(false, ask) }
     }
 
     @Test

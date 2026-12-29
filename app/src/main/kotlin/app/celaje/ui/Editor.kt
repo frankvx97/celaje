@@ -77,6 +77,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.celaje.ContraluzApp
 import app.celaje.R
 import app.celaje.model.Edit
 import app.celaje.render.Histogram
@@ -221,8 +222,9 @@ private fun PhotoCanvas(m: EditorModel) {
     AndroidView(
         factory = { c ->
             PhotoView(c, { m.onContext() }, { h -> view?.post { m.histogram = h } }, { e ->
-                android.util.Log.e("Contraluz", e)
-                view?.post { m.message = failure(str(R.string.draw_failed, e.take(120))) }
+                android.util.Log.e("Contraluz", "Dibujar la foto", e)
+                (c.applicationContext as ContraluzApp).diary.note("Dibujar la foto: ${e.message ?: e.javaClass.simpleName}")
+                view?.post { m.message = failure(str(R.string.draw_failed)) }
             }).also {
                 view = it
                 m.attach(it)

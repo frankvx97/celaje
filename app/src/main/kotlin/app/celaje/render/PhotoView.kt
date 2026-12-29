@@ -28,7 +28,7 @@ class PhotoView(
     context: Context,
     private val onContext: () -> Unit,
     private val onHistogram: (Histogram) -> Unit,
-    private val onError: (String) -> Unit,
+    private val onError: (Throwable) -> Unit,
 ) : GLSurfaceView(context), GLSurfaceView.Renderer {
     private var renderer: PhotoRenderer? = null
     private var w = 1
@@ -63,7 +63,7 @@ class PhotoView(
             try {
                 block(r)
             } catch (e: Throwable) {
-                onError(e.message ?: "Error de render")
+                onError(e)
             }
         }
         requestRender()
@@ -73,7 +73,7 @@ class PhotoView(
         try {
             renderer = PhotoRenderer(context.assets)
         } catch (e: Throwable) {
-            onError(e.message ?: "No se pudo iniciar el motor gráfico")
+            onError(e)
             return
         }
         post(onContext)
@@ -91,7 +91,7 @@ class PhotoView(
         failed = false
     } catch (e: Throwable) {
         // Un cuadro que falla no debe cerrar la app; se avisa una sola vez.
-        if (!failed) onError(e.message ?: e.javaClass.simpleName)
+        if (!failed) onError(e)
         failed = true
     }
 

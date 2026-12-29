@@ -22,7 +22,7 @@ data class Recommended(
     /** Proveedor que admite una máscara exacta, si lo hay. */
     @SerialName("mascara") val maskProvider: String? = null,
 ) {
-    val note get() = notes[str(R.string.language_code)].orEmpty()
+    val note get() = (notes[str(R.string.language_code)] ?: notes["en"]).orEmpty()
 
     @kotlinx.serialization.Transient var info: ModelInfo = ModelInfo(id, name)
 }

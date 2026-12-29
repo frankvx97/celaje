@@ -166,7 +166,7 @@
     <string name="hold_original">Mantén presionado para ver la original</string>
     <string name="mask_show">Mostrar la máscara</string>
     <string name="mask_invert">Invertir la máscara</string>
-    <string name="draw_failed">Este teléfono no pudo dibujar la foto: %1$s</string>
+    <string name="draw_failed">Este teléfono no pudo dibujar la foto. Puedes enviar el informe desde Ajustes, en Diagnóstico.</string>
     <string name="photo_editing">Foto en edición</string>
     <string name="undo">Deshacer</string>
     <string name="redo">Rehacer</string>
@@ -236,8 +236,6 @@
     <string name="batch_resetting">Restableciendo</string>
     <string name="batch_exporting">Exportando</string>
     <string name="photo_open_failed_short">No se pudo abrir esa foto</string>
-    <string name="selected_one">1 seleccionada</string>
-    <string name="selected_many">%1$s seleccionadas</string>
     <string name="selection_cancel">Cancelar selección</string>
     <string name="photo_pick">Elegir una foto</string>
     <string name="filter_all">Todas</string>
@@ -271,7 +269,7 @@
     <string name="mask_tint">Teñir la zona</string>
     <string name="brush">Pincel</string>
     <string name="color_pick">Elegir color</string>
-    <string name="part_remove">Dejar de %1$s %2$s</string>
+    <string name="part_remove">Quitar: %1$s</string>
     <string name="part">%1$s %2$s</string>
     <string name="range_from">Desde</string>
     <string name="range_to">Hasta</string>
@@ -469,6 +467,14 @@
     <string name="measuring">Midiendo a qué distancia está cada cosa</string>
     <string name="measuring_failed">No se pudo medir la profundidad de esta foto</string>
     <string name="focus_range_state">De %1$s a %2$s, donde 0 es lo más cercano</string>
+    <string name="mask_grow">Expandir o contraer</string>
+    <string name="mask_smooth">Suavizar el borde</string>
+    <string name="brush_opacity">Opacidad</string>
+    <string name="brush_pressure">Presión del lápiz</string>
+    <string name="step_grow">expandir</string>
+    <string name="step_shrink">contraer</string>
+    <string name="step_smooth">suavizar</string>
+    <string name="retry">Reintentar</string>
     <string name="edit_with">Editar en Contraluz</string>
     <string name="and">y</string>
     <string name="language_code">es</string>
@@ -512,7 +518,6 @@
     <string name="preset_high_contrast">Alto contraste</string>
     <string name="preset_black_sky">Cielo negro</string>
     <string name="preset_paper">Papel</string>
-    <string name="guide">Guía de Contraluz</string>
     <string name="guide_view">Ver la guía</string>
     <string name="guide_next">Siguiente</string>
     <string name="guide_skip">Omitir</string>
@@ -530,7 +535,7 @@
     <string name="guide_free_fix_note">Recorta, endereza y borra manchas o cables</string>
     <string name="guide_free_history">Historial</string>
     <string name="guide_free_history_note">Vuelve a cualquier paso; tu foto original no se toca</string>
-    <string name="guide_free_note">Todo esto funciona en tu teléfono, sin conexión.</string>
+    <string name="guide_free_note">Todo esto funciona en tu teléfono, sin conexión. La detección del sujeto, el cielo y la profundidad también.</string>
     <string name="guide_ai_tag">Necesita tu clave de OpenRouter</string>
     <string name="guide_ai_title">Pide cambios con tus palabras</string>
     <string name="guide_ai_change">Cambiar</string>
@@ -555,6 +560,11 @@
     <string name="guide_key_open">Abrir OpenRouter</string>
     <string name="guide_key_how">Cómo crear una clave</string>
     <string name="guide_key_short">Cómo crearla</string>
+    <plurals name="photos_selected">
+        <item quantity="one">%1$s seleccionada</item>
+        <item quantity="many">%1$s seleccionadas</item>
+        <item quantity="other">%1$s seleccionadas</item>
+    </plurals>
     <plurals name="photos_adjusted">
         <item quantity="one">Ajustes aplicados a %1$s foto</item>
         <item quantity="many">Ajustes aplicados a %1$s fotos</item>

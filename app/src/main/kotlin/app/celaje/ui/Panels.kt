@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.celaje.R
+import app.celaje.Texts
 import app.celaje.model.Param
 import app.celaje.model.Params
 import app.celaje.model.Preset
@@ -172,7 +173,7 @@ private fun CropPanel(m: EditorModel, ratio: Float?, onRatio: (Float?) -> Unit) 
     val straighten = remember { Param("angle", R.string.straighten, -45f, 45f, decimals = 1) }
     val vertical = remember { Param("pv", R.string.perspective_v) }
     val horizontal = remember { Param("ph", R.string.perspective_h) }
-    ParamSlider(straighten, c.angle, { m.begin() }, { v -> m.warp { it.copy(angle = v) } }, { m.commit() }, text = "%.1f°".format(c.angle))
+    ParamSlider(straighten, c.angle, { m.begin() }, { v -> m.warp { it.copy(angle = v) } }, { m.commit() }, text = "%.1f°".format(Texts.locale, c.angle))
     ParamSlider(vertical, c.perspV, { m.begin() }, { v -> m.warp { it.copy(perspV = v) } }, { m.commit() })
     ParamSlider(horizontal, c.perspH, { m.begin() }, { v -> m.warp { it.copy(perspH = v) } }, { m.commit() })
 }

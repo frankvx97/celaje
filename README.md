@@ -69,7 +69,7 @@ These estimates come from our own tests with real photos in December 2026, using
 | 5 photos, three tries each | $1.50 |
 | One edit comparing the four suggested models | $0.25 |
 
-So $5 covers around 50 edits. OpenRouter adds [its own fee](https://openrouter.ai/docs/faq) when you buy credit: a $5 card purchase came to $5.80 when we checked. Prices change from time to time; the app shows an estimate when you choose a model and the cost of the image when it finishes.
+So $5 covers around 50 edits. OpenRouter adds [its own fee](https://openrouter.ai/docs/faq) when you buy credit: a $5 card purchase came to $5.80 when we checked. Prices change from time to time. The app shows an estimate when you choose a model and the real cost when it finishes; both cover only the image, and reading the photo and your request adds about $0.02.
 
 ## Your photos and your privacy
 
@@ -105,7 +105,7 @@ Every merge to `main` that changes the app publishes a new version within minute
 
 - The number goes up by itself (0.5.0, 0.5.1, 0.5.2…). For a big change, raise `contraluz.version` in `gradle.properties` within the PR.
 - Changes that only touch documentation publish nothing. To skip any other merge, include `[skip ci]` in its message.
-- It needs the secrets `CONTRALUZ_KEYSTORE_BASE64` and `CONTRALUZ_KEYSTORE_PASSWORD`.
+- It needs the secrets `CONTRALUZ_KEYSTORE_BASE64` and `CONTRALUZ_KEYSTORE_PASSWORD`. Pull requests from forks have no access to them.
 
 ### How it is made
 

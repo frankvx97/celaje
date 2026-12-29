@@ -78,12 +78,12 @@ private val KEY = listOf(
 
 /** Recorrido breve a pantalla completa. Se abre solo la primera vez; después, desde Ajustes o al pedir una clave. */
 @Composable
-fun Guide(from: GuidePage, onClose: () -> Unit, onAddKey: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-    GuideContent(from, onClose, onAddKey)
+fun Guide(from: GuidePage, hasKey: Boolean, onClose: () -> Unit, onAddKey: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    GuideContent(from, hasKey, onClose, onAddKey)
 }
 
 @Composable
-internal fun GuideContent(from: GuidePage, onClose: () -> Unit, onAddKey: () -> Unit) {
+internal fun GuideContent(from: GuidePage, hasKey: Boolean, onClose: () -> Unit, onAddKey: () -> Unit) {
     val pages = GuidePage.entries
     val pager = rememberPagerState(from.ordinal) { pages.size }
     val scope = rememberCoroutineScope()
@@ -104,9 +104,9 @@ internal fun GuideContent(from: GuidePage, onClose: () -> Unit, onAddKey: () -> 
             pages.indices.forEach { Box(Modifier.size(8.dp).background(if (it == pager.currentPage) Ink.accent else Ink.line, CircleShape)) }
         }
         Row(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuietButton(str(if (last) R.string.guide_not_now else R.string.guide_skip), Modifier.weight(1f), onClick = onClose)
-            PrimaryButton(str(if (last) R.string.ai_add_key else R.string.guide_next), Modifier.weight(1f)) {
-                if (last) onAddKey() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
+            if (!last || !hasKey) QuietButton(str(if (last) R.string.guide_not_now else R.string.guide_skip), Modifier.weight(1f), onClick = onClose)
+            PrimaryButton(str(if (!last) R.string.guide_next else if (hasKey) R.string.done else R.string.ai_add_key), Modifier.weight(1f)) {
+                if (last) { if (hasKey) onClose() else onAddKey() } else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
             }
         }
     }
