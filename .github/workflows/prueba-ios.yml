@@ -1,0 +1,63 @@
+# Prueba aislada de viabilidad en iOS. Solo corre en su rama; no se fusiona a main.
+name: Prueba iOS
+on:
+  push:
+    branches: [claude/project-thread-dhv0nw]
+permissions:
+  contents: read
+concurrency:
+  group: prueba-ios
+  cancel-in-progress: true
+jobs:
+  app:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: xcodebuild -version
+      - run: ./gradlew -p prueba-ios linkReleaseExecutableIosSimulatorArm64 linkReleaseExecutableIosArm64 --console=plain
+      - run: ls -l prueba-ios/build/bin/*/releaseExecutable/
+      - run: prueba-ios/correr.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: prueba-ios, path: prueba-ios/salida }
+
+  shaders:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install glslang spirv-cross
+      - name: Traducir a Metal y compilar
+        run: |
+          s=app/src/main/assets/shaders
+          h=$'#version 310 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n'
+          for f in develop blur_prepare blur_gather; do
+            { printf '%s' "$h"; cat $s/common.glsl $s/$f.frag; } > $f.frag
+            glslang -G --auto-map-locations --auto-map-bindings -o $f.spv $f.frag
+            spirv-cross --msl --msl-ios --msl-version 20100 $f.spv --output $f.metal
+            xcrun -sdk iphoneos metal -std=ios-metal2.1 -c $f.metal -o $f.air && echo "$f: Metal lo compila"
+          done
+
+  modelos:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install onnx numpy && python3 tools/prepare_models.py
+      - name: ONNX Runtime en el simulador
+        run: |
+          curl -fL -o ort.zip https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.28.0.zip
+          mkdir ort && unzip -q ort.zip -d ort && find ort -maxdepth 4 | head -30
+          x=$(find ort -name 'onnxruntime.xcframework' | head -1)
+          fw=$(ls -d $x/ios-*simulator)
+          xcrun -sdk iphonesimulator clang++ -std=c++17 -O2 -target arm64-apple-ios16.0-simulator \
+            -I ort/Headers -F "$fw" -framework onnxruntime -framework Foundation -framework CoreML -lc++ prueba-ios/ort.cc -o prueba_ort
+          id=$(xcrun simctl list devices available | grep -E 'iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
+          xcrun simctl spawn "$id" "$PWD/prueba_ort" $(ls $PWD/app/src/main/assets/models/{depth,subject}.onnx)
