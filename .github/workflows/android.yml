@@ -31,6 +31,7 @@ jobs:
       - name: Pruebas
         run: |
           python3 tools/test_release.py
+          python3 tools/metal_shaders.py --check
           ./gradlew testDebugUnitTest --stacktrace
 
   emulator:

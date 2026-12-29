@@ -1,17 +1,28 @@
 <p align="center"><img src="docs/icon.png" width="120" alt=""></p>
 <h1 align="center">Contraluz</h1>
-<p align="center">Editor de fotos para Android. Gratis, sin anuncios, sin cuentas y sin suscripciones.</p>
+<p align="center">Editor de fotos para Android y iPhone. Gratis, sin anuncios, sin cuentas y sin suscripciones.</p>
 <p align="center"><a href="README.md">English</a> · <b>Español</b></p>
 
 *Contraluz*: la luz que llega desde atrás y dibuja la silueta de lo que tiene delante.
 
 ## Instálala
 
+### En Android
+
 1. Desde el teléfono, [descarga la última versión](../../releases/latest/download/contraluz.apk) y abre el archivo.
 2. La primera vez, Android pide permiso para instalar apps desde el navegador. Acéptalo.
 3. Abre Contraluz. Una guía breve te muestra qué puedes hacer.
 
 Necesitas Android 10 o posterior y un procesador ARM de 64 bits. Funciona en cualquier marca; se recomienda un teléfono de gama media o alta con 6 GB de memoria o más. La app está en español e inglés: sigue el idioma del teléfono y puedes cambiarlo en Ajustes.
+
+### En un iPhone
+
+Contraluz no está en la App Store. Se instala con tu propia cuenta de Apple, gratis:
+
+1. Instala [AltStore Classic](https://altstore.io) siguiendo su guía. Necesitas una computadora la primera vez.
+2. Desde el iPhone, [descarga contraluz.ipa](../../releases/latest/download/contraluz.ipa) y ábrela con AltStore.
+
+Con una cuenta gratuita, Apple pide renovar la app cada 7 días. AltStore lo hace solo cuando el iPhone y la computadora están en la misma red, y tus ediciones se conservan. Necesitas iOS 16 o posterior. Hasta ahora solo la hemos probado en el simulador, no en un iPhone real: si algo falla, cuéntanoslo.
 
 Cuando hay una versión nueva, la app te avisa en la galería y te cuenta qué cambió.
 
@@ -102,6 +113,10 @@ python3 tools/prepare_models.py   # descarga los modelos de IA del teléfono (un
 
 Para firmar una versión final define `CONTRALUZ_KEYSTORE` y `CONTRALUZ_KEYSTORE_PASSWORD` y ejecuta `./gradlew assembleRelease`. El icono se genera con `python3 tools/make_icon.py`.
 
+### iPhone
+
+La app de iPhone sale del mismo código, con Kotlin Multiplatform. Para verla en el simulador hace falta un Mac con Xcode 16 o posterior: `bash tools/ios_simulator.sh`. El detalle está en [ios/README.md](ios/README.md) (en español).
+
 ### Publicar versiones
 
 Cada fusión a `main` que cambia la app publica una versión nueva en unos minutos: `.github/workflows/release.yml` corre las pruebas, firma el APK y crea el release con los títulos de las PR incluidas como novedades.
@@ -115,7 +130,7 @@ Cada fusión a `main` que cambia la app publica una versión nueva en unos minut
 | Carpeta | Contenido |
 | --- | --- |
 | `model/` | Ajustes, presets y curvas. `Edit` es inmutable y describe todo lo que se le hizo a una foto. |
-| `render/` | Motor en OpenGL ES 3. Un solo shader revela la foto en pantalla y al exportar. |
+| `render/` | Motor en OpenGL ES 3 (Metal en iOS). Un solo shader revela la foto en pantalla y al exportar. |
 | `ai/` | Análisis de escena con ONNX Runtime, cliente de OpenRouter y ajuste de lo generado a la foto. La lista de modelos sugeridos está en `assets/models.json`. |
-| `ui/` | Interfaz en Jetpack Compose. |
+| `ui/` | Interfaz en Compose. |
 | `res/values`, `res/values-es` | Los textos de la app, en inglés y español. |

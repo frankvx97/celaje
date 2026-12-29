@@ -65,7 +65,7 @@ def main():
             news.append(t)
     version = ".".join(map(str, next_version(base, tags)))
     text = "## Novedades\n\n" + "\n".join(f"- {t}" for t in news or ["Mejoras internas"])
-    text += "\n\n## Instalar\n\nDescarga `contraluz.apk` y ábrelo en tu teléfono. Si ya tienes la app, se actualiza y conserva tus ediciones.\n"
+    text += "\n\n## Instalar\n\nDescarga `contraluz.apk` y ábrelo en tu teléfono. Si ya tienes la app, se actualiza y conserva tus ediciones.\n\nEn un iPhone, `contraluz.ipa` se instala con tu cuenta gratuita de Apple: [cómo hacerlo](https://github.com/frankvx97/contraluz-app/blob/main/README.es.md#en-un-iphone).\n"
     pathlib.Path(sys.argv[1]).write_text(text)
     print(version)
 

@@ -12,3 +12,4 @@ app/src/main/assets/models/
 shots/
 __pycache__/
 shots-ios/
+*.ipa

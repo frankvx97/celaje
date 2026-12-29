@@ -1,0 +1,31 @@
+name: Preparar iOS
+description: Xcode, Java, Kotlin/Native y los modelos de IA
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: 21
+    - uses: gradle/actions/setup-gradle@v4
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/.konan
+          ios/build/onnxruntime-*
+        key: ios-${{ hashFiles('gradle/libs.versions.toml', 'ios/preparar.sh') }}
+    - uses: actions/cache@v4
+      with:
+        path: .models-cache
+        key: modelos-${{ hashFiles('tools/prepare_models.py') }}
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Modelos de IA
+      shell: bash
+      run: pip install --quiet onnx numpy pillow && python3 tools/prepare_models.py
+    - name: Xcode
+      shell: bash
+      run: |
+        sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+        xcodebuild -version

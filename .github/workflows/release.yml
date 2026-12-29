@@ -23,14 +23,18 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Versión
+        id: version
         run: |
           version=$(python3 tools/release.py "$RUNNER_TEMP/novedades.md")
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "## Contraluz $version" >> "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/novedades.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-java@v4
@@ -70,3 +74,22 @@ jobs:
         run: |
           gh release create "v$VERSION" contraluz.apk --target "$GITHUB_SHA" --latest \
             --title "Contraluz $VERSION" --notes-file "$RUNNER_TEMP/novedades.md"
+
+  # La app de iPhone se suma al release ya publicado: si un Mac tarda o falla, la de Android no espera.
+  ios:
+    needs: release
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ios
+      - name: Compilar
+        run: bash tools/ios_ipa.sh
+        env:
+          CONTRALUZ_VERSION: ${{ needs.release.outputs.version }}
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v${{ needs.release.outputs.version }}" contraluz.ipa --clobber
