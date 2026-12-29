@@ -10,3 +10,4 @@ app/src/main/assets/models/
 *.jks
 *.keystore
 shots/
+__pycache__/

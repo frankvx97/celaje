@@ -1,0 +1,72 @@
+# Cada fusión a main que cambie la app publica una versión nueva, firmada y lista para instalar.
+# Las PR ya pasaron por el emulador, así que aquí solo se repiten las pruebas rápidas.
+name: Publicar
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", LICENSE]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Una publicación a la vez. Si se acumulan varias fusiones, la última las incluye a todas.
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Versión
+        run: |
+          version=$(python3 tools/release.py "$RUNNER_TEMP/novedades.md")
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "## Contraluz $version" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/novedades.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        with:
+          path: .models-cache
+          key: modelos-${{ hashFiles('tools/prepare_models.py') }}
+      - name: Modelos de IA
+        run: pip install --quiet onnx numpy && python3 tools/prepare_models.py
+      - name: Pruebas y APK
+        env:
+          KEYSTORE: ${{ secrets.CONTRALUZ_KEYSTORE_BASE64 }}
+          CONTRALUZ_KEYSTORE_PASSWORD: ${{ secrets.CONTRALUZ_KEYSTORE_PASSWORD }}
+          CONTRALUZ_KEYSTORE: ${{ runner.temp }}/contraluz.jks
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$CONTRALUZ_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Faltan los secretos CONTRALUZ_KEYSTORE_BASE64 y CONTRALUZ_KEYSTORE_PASSWORD"
+            exit 1
+          fi
+          echo "$KEYSTORE" | base64 -d > "$CONTRALUZ_KEYSTORE"
+          ./gradlew testDebugUnitTest assembleRelease "-Pcontraluz.version=$VERSION" --stacktrace
+      - name: Comprobar la firma
+        # Con otra firma, los teléfonos que ya tienen la app rechazarían la actualización.
+        env:
+          CERTIFICATE: 38b680c744edcc32db5559608a9e71bbc749c72295c6b1b6c2fd0707ea619f81
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk contraluz.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs contraluz.apk | tee /dev/stderr | grep -q "SHA-256 digest: $CERTIFICATE"
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" contraluz.apk --target "$GITHUB_SHA" --latest \
+            --title "Contraluz $VERSION" --notes-file "$RUNNER_TEMP/novedades.md"

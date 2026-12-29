@@ -200,6 +200,8 @@ class TourTest {
     fun tour() {
         app.openRouter = { FakeOpenRouter() }
         app.settings.apiKey = "prueba"
+        app.updates.fetch = { null }
+        app.updates.check(force = true)
         ActivityScenario.launch(MainActivity::class.java)
         ui.waitUntilAtLeastOneExists(hasContentDescription("Foto"), 15_000)
         shot("01_galeria", 2500)
@@ -264,5 +266,23 @@ class TourTest {
         ui.onNodeWithContentDescription("Cancelar selección").performClick()
         ui.onNodeWithContentDescription("Ajustes").performClick()
         shot("22_ajustes")
+        ui.onNodeWithText("Buscar actualizaciones").performScrollTo()
+        shot("22b_actualizaciones")
+        ui.onNodeWithContentDescription("Volver").performClick()
+        update()
+    }
+
+    /** Aparece una versión nueva: aviso en la galería y detalle con sus novedades. */
+    private fun update() {
+        app.updates.fetch = {
+            """{"tag_name":"v99.0.0","html_url":"https://github.com/a/b/releases/tag/v99.0.0","body":"- Pinceles más rápidos\n- Máscaras que se combinan",
+                "assets":[{"name":"contraluz.apk","size":181000000,"browser_download_url":"https://github.com/a/b/releases/download/v99.0.0/contraluz.apk"}]}"""
+        }
+        app.updates.check(force = true)
+        ui.waitUntilAtLeastOneExists(hasText("Contraluz 99.0.0 está lista"), 10_000)
+        shot("23_aviso")
+        tap("Contraluz 99.0.0 está lista")
+        ui.waitUntilAtLeastOneExists(hasText("Descarga de 181 MB", substring = true), 10_000)
+        shot("23b_novedades", 1500)
     }
 }

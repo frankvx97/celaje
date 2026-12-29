@@ -28,10 +28,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun receive(i: Intent?) {
+        if (i?.action == SHOW_UPDATE) (application as ContraluzApp).updates.run { showing = available != null }
         incoming.value = when (i?.action) {
             Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java)
             Intent.ACTION_EDIT, Intent.ACTION_VIEW -> i.data
             else -> return
         }
+    }
+
+    companion object {
+        const val SHOW_UPDATE = "app.celaje.SHOW_UPDATE"
     }
 }

@@ -13,12 +13,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.celaje.ContraluzApp
 import app.celaje.data.Photos
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 enum class Screen { Library, Editor, Settings }
 
@@ -27,6 +32,8 @@ fun ContraluzRoot(incoming: Uri?, consumed: () -> Unit) = ContraluzTheme {
     val context = LocalContext.current
     val editor: EditorModel = viewModel()
     val library: LibraryModel = viewModel()
+    val updates = (context.applicationContext as ContraluzApp).updates
+    val scope = rememberCoroutineScope()
     var screen by rememberSaveable { mutableStateOf(Screen.Library) }
     var back by rememberSaveable { mutableStateOf(Screen.Library) }
 
@@ -36,6 +43,12 @@ fun ContraluzRoot(incoming: Uri?, consumed: () -> Unit) = ContraluzTheme {
     }
 
     CrashNotice()
+    UpdateSheet()
+    // Al volver a la app también se busca, sin repetir la consulta más de una vez por hora.
+    LifecycleResumeEffect(Unit) {
+        val job = scope.launch(Dispatchers.IO) { runCatching { updates.check() } }
+        onPauseOrDispose { job.cancel() }
+    }
 
     // Si Android cerró el proceso, no hay foto abierta que mostrar.
     LaunchedEffect(Unit) { if (screen == Screen.Editor && editor.uri == null && incoming == null) screen = Screen.Library }
