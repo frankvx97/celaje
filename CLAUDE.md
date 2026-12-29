@@ -56,7 +56,7 @@ El job de emulador de GitHub tarda unos 13 minutos por empujón. En un Mac con A
 
 **La IA tiene dos mitades.** En el teléfono: sujeto, profundidad, cielo y contornos con ONNX Runtime (`SceneAnalyzer`, `Segmenter`). En la red, solo con la clave de la persona: `OpenRouter`. Una zona se edita así: `RegionEdit.frame` recorta la foto, el modelo devuelve la imagen, `Blend` la alinea e iguala el color, y queda una `Layer` con su máscara. Lo pintado es una guía para el modelo, no un borde exacto.
 
-**Archivos de las capas.** Cada `Layer` apunta a su imagen y su máscara en `filesDir/layers`; `Store.pruneLayers` borra los que nadie usa. Cualquier lugar nuevo que guarde un `Edit` debe contar en esa limpieza.
+**Archivos de las capas.** Cada `Layer` apunta a su imagen y su máscara en `filesDir/layers`, y a un `.luz` si además cambia la luz de toda la foto (`render/Relight`): esa luz se aplica sobre los píxeles de lo que hay debajo, sin quitarles detalle; `Store.pruneLayers` borra los que nadie usa. Cualquier lugar nuevo que guarde un `Edit` debe contar en esa limpieza.
 
 ## Lo que no se debe cambiar
 

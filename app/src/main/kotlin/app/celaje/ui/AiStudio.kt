@@ -359,21 +359,20 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
                 }
                 val area = if (kind == ZoneBase.All) null else zone(kind, marks)
                 overlay = area
+                val subject = if (light || kind == null && spare) m.spareMaps()?.subject else null
                 // Si el cambio es del cielo, del fondo o de otra cosa, no se redibuja a la persona.
                 val keep = when {
                     exact -> null
-                    area == null -> if (spare && light) m.sceneMaps()?.subject else null
                     kind == ZoneBase.Sky || kind == ZoneBase.Background -> m.sceneMaps()?.subject
-                    kind == null && spare -> m.sceneMaps()?.subject?.takeIf { withContext(Dispatchers.Default) { RegionEdit.apart(area, it) } }
-                    else -> null
+                    !spare || subject == null -> null
+                    kind == null && area != null -> subject.takeIf { withContext(Dispatchers.Default) { RegionEdit.apart(area, it) } }
+                    else -> subject.takeIf { light }
                 }
-                val source = if (light) m.withComposed { withContext(Dispatchers.Default) { it.copy(Bitmap.Config.ARGB_8888, false) } } ?: return@launch else null
-                val subject = if (light) m.sceneMaps()?.subject else null
-                val frames = m.withComposed { frames(source ?: it, area, chosen, reach, source != null) } ?: return@launch
+                val frames = m.withComposed { frames(it, area, chosen, reach, light) } ?: return@launch
                 candidates.addAll(chosen.map(::Candidate))
                 warnImages(chosen.zip(frames).associate { (c, f) -> c.name to RegionEdit.fitting(c, f, extras).size }, extras.size)
                 status = if (chosen.size == 1) "Creando con ${chosen[0].name}…" else "Creando con ${chosen.size} modelos…"
-                val runs = candidates.toList().zip(frames).map { (c, f) -> launch { run(client, c, f, area, reach, prompt, detail, extras, keep, source, subject) } }
+                val runs = candidates.toList().zip(frames).map { (c, f) -> launch { run(client, c, f, area, reach, prompt, detail, extras, keep, subject) } }
                 runs.forEach { it.join() }
                 if (candidates.none { it.layer != null } && candidates.size == 1) {
                     m.message = candidates[0].error?.let(::failure)
@@ -437,16 +436,16 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
         chosen.map { RegionEdit.frame(photo, area, it, reach, light) }
     }
 
-    private suspend fun run(client: OpenRouter, c: Candidate, f: RegionEdit.Frame, area: Bitmap?, reach: RegionEdit.Reach, prompt: String, detail: String, extras: List<Extra>, keep: Plane?, source: Bitmap?, subject: Plane?) {
+    private suspend fun run(client: OpenRouter, c: Candidate, f: RegionEdit.Frame, area: Bitmap?, reach: RegionEdit.Reach, prompt: String, detail: String, extras: List<Extra>, keep: Plane?, subject: Plane?) {
         try {
             val id = System.nanoTime()
             val layer = withContext(Dispatchers.IO) {
                 val g = RegionEdit.fitting(c.model, f, extras).let { client.editImage(c.model, RegionEdit.prompt(RegionEdit.wish(prompt, extras), f, reach, detail, it), f, it) }
                 c.cost = g.cost
-                val p = RegionEdit.patch(area, reach, f, g.image, keep, source, subject)
+                val p = RegionEdit.patch(area, reach, f, g.image, keep, subject)
                 val (image, mask) = app.store.saveLayer(id, p.image, p.mask)
                 c.preview = preview(f, p)
-                Layer(id, name.trim().replaceFirstChar(Char::uppercase).take(40), c.model.name, image, mask, p.window.left, p.window.top, p.window.right, p.window.bottom)
+                Layer(id, name.trim().replaceFirstChar(Char::uppercase).take(40), c.model.name, image, mask, p.window.left, p.window.top, p.window.right, p.window.bottom, light = p.light?.let { app.store.saveLight(id, it) }.orEmpty())
             }
             c.layer = layer
             if (selected == null) select(c)
@@ -467,6 +466,7 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
         Canvas(out).apply {
             drawColor(Color.BLACK)
             drawBitmap(f.photo, f.inner, all, paint)
+            p.light?.apply(out)
             drawBitmap(RegionEdit.masked(p.image.downscale(out.width, out.height), p.mask), null, all, paint)
         }
         return out

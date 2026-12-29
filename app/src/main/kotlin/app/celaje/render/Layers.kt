@@ -42,6 +42,13 @@ object Layers {
         return out
     }
 
+    private val lights = LruCache<String, Relight>(4)
+
+    private fun light(dir: File, name: String): Relight? {
+        val f = File(dir, name)
+        return lights[f.path] ?: Relight.load(f)?.also { lights.put(f.path, it) }
+    }
+
     private fun file(dir: File, name: String): Bitmap? {
         val path = File(dir, name).path
         return cache[path] ?: BitmapFactory.decodeFile(path)?.also { cache.put(path, it) }
@@ -50,6 +57,7 @@ object Layers {
     private fun draw(out: Bitmap, l: Layer, dir: File) {
         val image = file(dir, l.image) ?: return
         val raw = file(dir, l.mask) ?: return
+        if (l.light.isNotEmpty()) light(dir, l.light)?.apply(out, l.opacity)
         val mask = if (l.strokes.isEmpty()) raw else retouch(raw, l, out.width.toFloat() / out.height)
         val box = RectF(l.l * out.width, l.t * out.height, l.r * out.width, l.b * out.height)
         val canvas = Canvas(out)

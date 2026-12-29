@@ -143,6 +143,8 @@ data class Layer(
     val strokes: List<Stroke> = emptyList(),
     /** Cuántos parches había al crearla: esos van debajo y los siguientes, encima. */
     val heals: Int = 0,
+    /** Archivo con el cambio de luz que la capa le da a toda la foto; vacío si no tiene. */
+    val light: String = "",
 )
 
 /** Todo lo que se le hizo a una foto. Es inmutable: deshacer consiste en volver a un valor anterior. */

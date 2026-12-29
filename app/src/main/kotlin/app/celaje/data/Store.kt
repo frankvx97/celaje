@@ -10,6 +10,7 @@ import app.celaje.model.Step
 import app.celaje.model.Timeline
 import app.celaje.render.AiMaps
 import app.celaje.render.Plane
+import app.celaje.render.Relight
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -106,6 +107,8 @@ class Store(private val context: Context) {
         return "$id.jpg" to "$id.png"
     }
 
+    fun saveLight(id: Long, light: Relight) = "$id.luz".also { light.save(File(layers, it)) }
+
     /** Otra máscara para una capa ya guardada. Es un archivo nuevo, para poder deshacer el cambio. */
     fun saveMask(image: String, kind: String, mask: Bitmap): String {
         val name = "${image.removeSuffix(".jpg")}-$kind-${System.nanoTime()}.png"
@@ -132,7 +135,7 @@ class Store(private val context: Context) {
                 emptyList()
             } else t.edits
         }
-        val used = (records.map { it.edit } + past).flatMap { it.layers }.flatMap { listOf(it.image, it.mask, firstMask(it.image)) }.toSet()
+        val used = (records.map { it.edit } + past).flatMap { it.layers }.flatMap { listOf(it.image, it.mask, firstMask(it.image), it.light) }.toSet()
         layers.listFiles().orEmpty().filter { it.name !in used }.forEach { it.delete() }
     }
 

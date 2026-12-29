@@ -1069,6 +1069,21 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         view?.withRenderer { it.setPhoto(b, null) }
     }
 
+    /**
+     * Lo mismo cuando solo mejoran el resultado: no insiste donde el análisis ya cerró la app, ni avisa si falla.
+     */
+    suspend fun spareMaps(): AiMaps? {
+        val u = uri ?: return null
+        detectJob?.join()
+        val key = store.mapsKey(u, edit)
+        if (maps == null || mapsFor != key) {
+            if (host.scene.risky) return null
+            detect(quiet = true)
+            detectJob?.join()
+        }
+        return maps.takeIf { mapsFor == key }
+    }
+
     /** Mapas de la escena actual; los calcula si hace falta. */
     suspend fun sceneMaps(): AiMaps? {
         detect()
@@ -1081,7 +1096,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     // --- IA en el teléfono ---
 
-    fun detect(auto: Boolean = false) {
+    fun detect(auto: Boolean = false, quiet: Boolean = false) {
         val u = uri ?: return
         val key = store.mapsKey(u, edit)
         if (maps != null && mapsFor == key || detectJob?.isActive == true) return
@@ -1103,7 +1118,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                 view?.withRenderer { it.setAi(m) }
             } catch (t: Throwable) {
                 android.util.Log.e("Contraluz", "Detección", t)
-                message = failure("No se pudo analizar la escena")
+                if (!quiet) message = failure("No se pudo analizar la escena")
             } finally {
                 detecting = false
             }

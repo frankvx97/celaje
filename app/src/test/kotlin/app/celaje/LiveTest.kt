@@ -127,12 +127,13 @@ class LiveTest {
             strokes.isEmpty() && (kind == Target.Kind.Subject || kind == Target.Kind.Background) -> RegionEdit.Reach.Near
             else -> RegionEdit.Reach.Guide
         }
+        val subject = maps?.subject
         val untouched = when {
-            exact -> null
-            zone == null -> if (spare && light) maps?.subject else null
-            kind == Target.Kind.Sky || kind == Target.Kind.Background -> maps?.subject
-            kind == Target.Kind.Area && spare -> maps?.subject?.takeIf { RegionEdit.apart(zone, it) }
-            else -> null
+            exact || subject == null -> null
+            kind == Target.Kind.Sky || kind == Target.Kind.Background -> subject
+            !spare -> null
+            kind == Target.Kind.Area && zone != null -> subject.takeIf { RegionEdit.apart(zone, it) }
+            else -> subject.takeIf { light }
         }
         println("Protege al sujeto: ${untouched != null}")
         for (m in models) {
@@ -149,12 +150,12 @@ class LiveTest {
                     g.image
                 }
                 keep("respuesta.jpg", answer)
-                val p = RegionEdit.patch(zone, reach, f, answer, untouched, photo.takeIf { light }, maps?.subject)
+                val p = RegionEdit.patch(zone, reach, f, answer, untouched, subject)
                 keep("capa.jpg", p.image)
                 keep("mascara.png", p.mask)
                 keep(
                     "final.jpg",
-                    Layers.apply(photo, Edit(layers = listOf(Layer(1, "", "", "$name-capa.jpg", "$name-mascara.png", p.window.left, p.window.top, p.window.right, p.window.bottom))), out),
+                    Layers.apply(photo, Edit(layers = listOf(Layer(1, "", "", "$name-capa.jpg", "$name-mascara.png", p.window.left, p.window.top, p.window.right, p.window.bottom, light = p.light?.let { l -> "$name.luz".also { l.save(File(out, it)) } }.orEmpty()))), out),
                 )
             }.onFailure { println("$name falló: ${it.message}") }
         }

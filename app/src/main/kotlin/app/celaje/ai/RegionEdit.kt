@@ -12,6 +12,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import app.celaje.render.Filters
 import app.celaje.render.Plane
+import app.celaje.render.Relight
 import app.celaje.render.downscale
 import kotlin.math.abs
 import kotlin.math.ln
@@ -73,8 +74,11 @@ object RegionEdit {
         Guide,
     }
 
-    /** Resultado listo para usarse como capa: imagen y máscara de la misma ventana. */
-    class Patch(val image: Bitmap, val mask: Bitmap, val window: RectF)
+    /**
+     * Resultado listo para usarse como capa: imagen y máscara de la misma ventana. [light] es el cambio de luz
+     * para toda la foto, que va debajo de la imagen.
+     */
+    class Patch(val image: Bitmap, val mask: Bitmap, val window: RectF, val light: Relight? = null)
 
     /**
      * [zone] es una máscara de toda la foto (canal alfa) a cualquier tamaño; null para la foto completa.
@@ -111,7 +115,8 @@ object RegionEdit {
         return Frame(
             padded,
             if (!strict && model.info.references >= 2) over(padded.copy(Bitmap.Config.ARGB_8888, true), zone, 0xFFFF2020.toInt()) else null,
-            if (strict) over(Bitmap.createBitmap(padded.width, padded.height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }, if (reach == Reach.Exact) zone else grow(zone), Color.WHITE) else null,
+            // La luz de toda la escena no cabe en una máscara: ese modelo recibe la foto y el pedido.
+            if (strict && !light) over(Bitmap.createBitmap(padded.width, padded.height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }, if (reach == Reach.Exact) zone else grow(zone), Color.WHITE) else null,
             ratio, window, inner, photo.width, photo.height, light,
         )
     }
@@ -184,11 +189,11 @@ object RegionEdit {
     /**
      * Integra la respuesta: la alinea, iguala su color en el contorno y prepara la máscara. Si la
      * zona no es exacta, la máscara sigue lo que de verdad cambió. [keep] es un mapa de toda la foto con
-     * lo que no debe cambiar, como la persona cuando se pide otro cielo. Con [source], la foto completa, la
-     * luz nueva se aplica también a todo lo que no cambió, que así conserva su detalle; [subject] es el mapa
-     * de la persona, cuya luz puede cambiar distinto.
+     * lo que no debe cambiar, como la persona cuando se pide otro cielo. Si el cambio altera la luz de la
+     * escena, la luz se separa de lo que cambió de contenido, para que lo demás conserve el detalle de la foto;
+     * [subject] es el mapa de la persona, cuya luz puede cambiar distinto.
      */
-    fun patch(zone: Bitmap?, reach: Reach, frame: Frame, result: Bitmap, keep: Plane? = null, source: Bitmap? = null, subject: Plane? = null): Patch {
+    fun patch(zone: Bitmap?, reach: Reach, frame: Frame, result: Bitmap, keep: Plane? = null, subject: Plane? = null): Patch {
         val cut = unpad(result, frame.inner, frame.photo.width, frame.photo.height)
         val win = frame.window
         val size = RectF(
@@ -198,7 +203,7 @@ object RegionEdit {
         val k = min(max(cut.width, cut.height).toFloat() / max(win.width(), win.height()), 1f)
         val w = max((win.width() * k).roundToInt(), 1)
         val h = max((win.height() * k).roundToInt(), 1)
-        if (zone == null && source == null) {
+        if (zone == null && !frame.light) {
             val full = Bitmap.createBitmap(MEASURE, max(MEASURE * h / w, 1), Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
             return Patch(cut.downscale(w, h), full, size)
         }
@@ -214,7 +219,10 @@ object RegionEdit {
         // Una zona aproximada crece antes de suavizarse, para que el original no se trasluzca en su borde.
         val hard = if (reach != Reach.Exact) Filters.extreme(drawn, (feather * 1.5f).roundToInt(), true) else drawn
         val soft = Filters.gauss(hard, feather)
-        val shift = Blend.align(sent, pixels(cut.downscale(mw, mh)), soft)
+        val answer = pixels(cut.downscale(mw, mh))
+        // Se alinea con la luz general ya igualada: si no, una foto que se oscurece entera no tendría con qué compararse.
+        val mix = if (frame.light) Blend.mix(sent, answer) else null
+        val shift = Blend.align(mix?.let { Blend.mixed(sent, it) } ?: sent, answer, soft)
 
         val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -233,20 +241,17 @@ object RegionEdit {
             )
         }
         val after = pixels(image.downscale(mw, mh))
-        val part = subject?.let { sample(it, size, mw, mh) }
-        val light = if (source == null) null else Blend.light(sent, after, part)
+        val light = mix?.let { Blend.light(sent, after, it, subject?.let { m -> sample(m, size, mw, mh) }) }
         // Con la luz ya igualada, lo que todavía difiere es lo que cambió de contenido.
-        val before = light?.on(sent) ?: sent
+        val before = light?.let { Blend.lit(sent, it) } ?: sent
         val field = Blend.colorField(before, after, soft)
-        // Si solo cambió su luz, la persona también conserva su detalle; si cambió algo más en ella, se nota en el tono.
-        val kept = keep?.let { sample(it, size, mw, mh) }
-            ?: if (light == null) null else part?.zip(Blend.tone(before, after)) { k, d -> k * (1f - Filters.smoothstep(16f, 34f, d)) }
         correct(image, field)
         val limit = when (reach) {
             Reach.Exact -> null
             Reach.Near -> Filters.gauss(Filters.extreme(hard, max(mw, mh) / 26, true), feather * 2)
             Reach.Guide -> inside(frame, mw, mh)
         }
+        val kept = keep?.let { sample(it, size, mw, mh) }
         if (limit != null && kept != null) {
             // Se protege el interior; el contorno queda libre para que el pelo se integre con lo nuevo. Ese margen
             // es más angosto donde no asoma un fondo quemado, para que una cara pequeña no quede a medias.
@@ -257,46 +262,8 @@ object RegionEdit {
             val safe = Filters.gauss(core, feather)
             for (i in limit.d.indices) limit.d[i] *= 1f - safe.d[i].coerceIn(0f, 1f)
         }
-        val mask = if (limit == null) soft else Blend.follow(before, after, field, if (zone == null) soft.map { 1f } else soft, limit)
-        if (source == null || light == null) return Patch(image, alpha(mask), size)
-        val out = Bitmap.createBitmap(source, 0, 0, source.width, source.height).copy(Bitmap.Config.ARGB_8888, true)
-        relight(out, light)
-        Canvas(out).drawBitmap(masked(image, alpha(mask)), null, Rect(0, 0, out.width, out.height), smooth)
-        return Patch(out, Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }, size)
-    }
-
-    /** Aplica a la imagen una luz medida a baja resolución. */
-    private fun relight(b: Bitmap, light: Blend.Light) {
-        val w = light.a[0].w
-        val h = light.a[0].h
-        val px = IntArray(b.width)
-        val at = FloatArray(b.width) { ((it + 0.5f) * w / b.width - 0.5f).coerceIn(0f, w - 1.001f) }
-        val a = FloatArray(w)
-        val c = FloatArray(w)
-        val out = IntArray(b.width)
-        for (y in 0 until b.height) {
-            b.getPixels(px, 0, b.width, 0, y, b.width, 1)
-            out.fill(255 shl 24)
-            val v = ((y + 0.5f) * h / b.height - 0.5f).coerceIn(0f, h - 1.001f)
-            val top = v.toInt() * w
-            val fy = v % 1f
-            for (n in 0..2) {
-                val s = 16 - 8 * n
-                val da = light.a[n].d
-                val db = light.b[n].d
-                for (x in 0 until w) {
-                    a[x] = da[top + x] * (1 - fy) + da[top + w + x] * fy
-                    c[x] = db[top + x] * (1 - fy) + db[top + w + x] * fy
-                }
-                for (x in px.indices) {
-                    val i = at[x].toInt()
-                    val fx = at[x] - i
-                    val value = (a[i] * (1 - fx) + a[i + 1] * fx) * (px[x] shr s and 255) + c[i] * (1 - fx) + c[i + 1] * fx
-                    out[x] = out[x] or ((value + 0.5f).toInt().coerceIn(0, 255) shl s)
-                }
-            }
-            b.setPixels(out, 0, b.width, 0, y, b.width, 1)
-        }
+        val mask = if (limit == null) soft else Blend.follow(before, after, field, soft.takeIf { zone != null }, limit)
+        return Patch(image, alpha(mask), size, light)
     }
 
     /** 1 en toda la ventana, con un desvanecido en los lados que no son el borde de la foto: ahí no puede haber corte. */

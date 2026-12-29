@@ -144,8 +144,9 @@ open class OpenRouter(private val key: String) {
               nearby and must stay as it is. When something is lost, such as burnt or black areas, distinguish what is really missing
               from what is still visible, which stays in place. If the request is vague, choose what a good retoucher would do and
               keep it natural. Never add anything else the owner did not ask for.
-            - "keep_subject": true when the main subject must stay exactly as it is because the edit is about something else, even if a
-              box overlaps it. False when the edit changes, removes, adds to or uncovers any part of it.
+            - "keep_subject": true when the main subject keeps its own shapes, textures and identity, because the edit is about
+              something else or only changes the light that falls on it, even if a box overlaps it. False when the edit retouches,
+              changes, removes, adds to or uncovers any part of it.
             - "relight": true when the edit changes the light, exposure or color of the scene, or recovers areas lost to them, so that
               everything else must be lit to match while its shapes and textures stay; also when that is only one part of the request.
               False when it only adds, removes or alters

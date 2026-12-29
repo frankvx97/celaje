@@ -71,7 +71,101 @@ class RegionEditTest {
     private fun layer(p: RegionEdit.Patch): Layer {
         File(tmp.root, "a.png").outputStream().use { p.image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         File(tmp.root, "m.png").outputStream().use { p.mask.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        return Layer(1, "a", "m", "a.png", "m.png", p.window.left, p.window.top, p.window.right, p.window.bottom)
+        return Layer(1, "a", "m", "a.png", "m.png", p.window.left, p.window.top, p.window.right, p.window.bottom, light = p.light?.let { l -> "l.luz".also { l.save(File(tmp.root, it)) } }.orEmpty())
+    }
+
+    private fun placed(on: Bitmap, p: RegionEdit.Patch) = Layers.apply(on, Edit(layers = listOf(layer(p))), tmp.root)
+    private fun image(color: (Int, Int) -> Int) = Bitmap.createBitmap(IntArray(w * h) { color(it % w, it / w) }, w, h, Bitmap.Config.ARGB_8888)
+
+    /** Una foto con trama fina y colores. */
+    private val fine = image { x, y ->
+        val k = if ((x / 3 + y / 3) % 2 == 0) 26 else -26
+        val v = 120 + (40 * sin(x * 0.01f)).toInt() + k
+        if (x in 500..700 && y in 300..600) Color.rgb((v + 60).coerceAtMost(255), v / 2, v / 2) else Color.rgb(v, v, (v * 0.8f).toInt())
+    }
+
+    /** Lo que hace un modelo con la foto entera: la devuelve más chica y sin la trama. */
+    private fun redrawn(b: Bitmap, color: (Int) -> Int): Bitmap {
+        val small = Bitmap.createScaledBitmap(b, w / 8, h / 8, true)
+        return Bitmap.createScaledBitmap(Bitmap.createBitmap(IntArray(small.width * small.height) { color(small.getPixel(it % small.width, it / small.width)) }, small.width, small.height, Bitmap.Config.ARGB_8888), w, h, true)
+    }
+
+    private fun whole(b: Bitmap, answer: Bitmap, subject: Plane? = null, keep: Plane? = null) =
+        RegionEdit.patch(null, RegionEdit.Reach.Guide, RegionEdit.frame(b, null, Recommended("a", "A"), light = true), answer, keep, subject)
+
+    /** Si solo cambia la luz, nada se reemplaza por la imagen del modelo, y a tamaño completo se conserva el detalle. */
+    @Test
+    fun aPureLightChangeKeepsAllTheDetail() {
+        val warm = { c: Int -> Color.rgb((Color.red(c) * 1.1f + 8).toInt().coerceAtMost(255), Color.green(c), (Color.blue(c) * 0.8f).toInt()) }
+        val p = whole(fine, redrawn(fine, warm))
+        val big = Bitmap.createScaledBitmap(fine, w * 2, h * 2, false)
+        val out = placed(big, p)
+        for ((x, y) in listOf(100 to 100, 900 to 700, 300 to 450)) {
+            val (got, want) = Color.green(out.getPixel(x * 2, y * 2)) to Color.green(big.getPixel(x * 2, y * 2))
+            assertTrue("detalle en $x, $y: $got, $want", abs(got - want) <= 9)
+            assertTrue("luz en $x, $y", abs(Color.blue(out.getPixel(x * 2, y * 2)) - Color.blue(warm(big.getPixel(x * 2, y * 2)))) <= 9)
+        }
+    }
+
+    /** El blanco y negro mezcla canales: no debe quedar rastro del color. */
+    @Test
+    fun blackAndWhiteLeavesNoColor() {
+        val gray = { c: Int -> (Color.red(c) * 0.3f + Color.green(c) * 0.59f + Color.blue(c) * 0.11f).toInt().let { Color.rgb(it, it, it) } }
+        val all = Plane(100, 75, FloatArray(7500) { if (it % 100 in 35..65 && it / 100 in 25..60) 1f else 0f })
+        val out = placed(fine, whole(fine, redrawn(fine, gray), all, all))
+        for ((x, y) in listOf(100 to 100, 600 to 450, 530 to 330, 900 to 700)) {
+            val c = out.getPixel(x, y)
+            assertTrue("en $x, $y: ${Integer.toHexString(c)}", maxOf(Color.red(c), Color.green(c), Color.blue(c)) - minOf(Color.red(c), Color.green(c), Color.blue(c)) <= 10)
+        }
+    }
+
+    /** Aunque la foto se oscurezca mucho, se corrige el corrimiento del modelo y no quedan contornos dobles. */
+    @Test
+    fun aDarkResultIsStillAligned() {
+        val scene = image { x, y -> if ((x / 150 + y / 150) % 2 == 0) Color.rgb(190, 180, 170) else Color.rgb(90, 95, 100) }
+        val night = { c: Int -> Color.rgb((Color.red(c) * 0.4f).toInt(), (Color.green(c) * 0.42f).toInt(), (Color.blue(c) * 0.55f).toInt()) }
+        val answer = image { x, y -> night(scene.getPixel((x - 12).coerceIn(0, w - 1), (y - 9).coerceIn(0, h - 1))) }
+        val out = placed(scene, whole(scene, answer))
+        var wrong = 0
+        var n = 0
+        for (y in 60 until h - 60 step 7) for (x in 60 until w - 60 step 7) { n++; if (abs(Color.green(out.getPixel(x, y)) - Color.green(night(scene.getPixel(x, y)))) > 14) wrong++ }
+        assertTrue("$wrong de $n", wrong < n / 50)
+    }
+
+    /** Al retocar a la persona y cambiar la luz a la vez, el retoque se ve. */
+    @Test
+    fun aRetouchedSubjectIsNotRestored() {
+        val face = Plane(100, 75, FloatArray(7500) { if (it % 100 in 35..65 && it / 100 in 25..60) 1f else 0f })
+        val lined = image { x, y -> val v = if (x / 12 % 3 == 0) 100 else 160; if (x in 430..770 && y in 310..710) Color.rgb(v, v - 10, v - 20) else fine.getPixel(x, y) }
+        val z = zone(Stroke(listOf(Pt(0.35f, 0.33f), Pt(0.65f, 0.33f), Pt(0.65f, 0.8f), Pt(0.35f, 0.8f)), 0.001f, 1f, fill = true))
+        val smooth = image { x, y -> if (x in 430..770 && y in 310..710) Color.rgb(165, 155, 145) else lined.getPixel(x, y) }
+        val f = RegionEdit.frame(lined, z, Recommended("a", "A"), RegionEdit.Reach.Guide, light = true)
+        val out = placed(lined, RegionEdit.patch(z, RegionEdit.Reach.Guide, f, smooth, null, face))
+        val row = (500..700).map { Color.green(out.getPixel(it, 500)) }
+        assertTrue("${row.min()}..${row.max()}", row.max() - row.min() <= 30)
+    }
+
+    /** La luz no cabe en una máscara: el modelo que la exige recibe la foto sola. */
+    @Test
+    fun aLightChangeSendsNoStrictMask() {
+        val strict = Recommended("a", "A", maskProvider = "x")
+        assertTrue(RegionEdit.frame(photo, zone(box), strict, RegionEdit.Reach.Guide).mask != null)
+        val f = RegionEdit.frame(photo, zone(box), strict, RegionEdit.Reach.Guide, light = true)
+        assertTrue(f.mask == null && f.marked == null)
+        assertFalse("masked area" in RegionEdit.prompt("cielo azul", f, RegionEdit.Reach.Guide))
+    }
+
+    /** La capa de luz no se come a las de abajo: al ocultar la primera, su cambio desaparece. */
+    @Test
+    fun layersBelowTheLightStayEditable() {
+        val p = whole(photo, image { x, y -> photo.getPixel(x, y).let { Color.rgb(Color.red(it) / 2, Color.green(it) / 2, Color.blue(it) / 2) } })
+        File(tmp.root, "rojo.png").outputStream().use { image { _, _ -> Color.rgb(200, 0, 0) }.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val red = Layer(2, "r", "m", "rojo.png", "rojo.png", 0f, 0f, 1f, 1f)
+        val light = layer(p)
+        val with = Layers.apply(photo, Edit(layers = listOf(red, light)), tmp.root)
+        val without = Layers.apply(photo, Edit(layers = listOf(red.copy(visible = false), light)), tmp.root)
+        assertTrue(abs(Color.red(with.getPixel(300, 300)) - 100) <= 8 && Color.green(with.getPixel(300, 300)) <= 8)
+        assertTrue(abs(Color.green(without.getPixel(300, 300)) - Color.green(photo.getPixel(300, 300)) / 2) <= 8)
     }
 
     private fun off(a: Bitmap, b: Bitmap, x: Int, y: Int) = abs(Color.green(a.getPixel(x, y)) - Color.green(b.getPixel(x, y)))
@@ -155,12 +249,13 @@ class RegionEditTest {
             },
             w, h, Bitmap.Config.ARGB_8888,
         )
-        val out = Layers.apply(photo, Edit(layers = listOf(layer(RegionEdit.patch(z, RegionEdit.Reach.Guide, f, answer, keep, photo, keep)))), tmp.root)
+        val out = Layers.apply(photo, Edit(layers = listOf(layer(RegionEdit.patch(z, RegionEdit.Reach.Guide, f, answer, keep, keep)))), tmp.root)
         assertTrue(Color.blue(out.getPixel(150, 100)) - Color.red(out.getPixel(150, 100)) > 150)
         // Lo que sí cambió en la persona se respeta.
         val dressed = answer.copy(Bitmap.Config.ARGB_8888, true).also { Canvas(it).drawCircle(w / 2f, 500f, 90f, Paint().apply { color = Color.RED }) }
-        val worn = RegionEdit.patch(null, RegionEdit.Reach.Guide, f, dressed, null, photo, keep).image
-        val seen = worn.getPixel(w / 2, 500)
+        val worn = RegionEdit.patch(null, RegionEdit.Reach.Guide, f, dressed, null, keep)
+        assertTrue(Color.alpha(worn.mask.getPixel(worn.mask.width / 2, worn.mask.height * 500 / h)) > 250)
+        val seen = worn.image.getPixel(worn.image.width / 2, worn.image.height * 500 / h)
         assertTrue("r ${Color.red(seen)} g ${Color.green(seen)}", Color.red(seen) - Color.green(seen) > 150)
         for (p in listOf(100 to 800, 1100 to 600, w / 2 to 450, w / 2 to 800)) {
             val want = dim(Color.red(photo.getPixel(p.first, p.second)))
