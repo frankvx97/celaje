@@ -345,7 +345,7 @@ private fun ResultsPanel(m: EditorModel) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (total > 0) "Costo: ${cost(total)}. Mantén presionada la foto para ver la original." else "Puedes acercar la foto mientras esperas.",
-                Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Ink.faint,
+                Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Ink.soft,
             )
             if (s.selected != null) QuietButton("Refinar", icon = Icons.Rounded.Brush) { s.refine() }
         }

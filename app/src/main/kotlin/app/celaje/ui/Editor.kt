@@ -3,6 +3,7 @@ package app.celaje.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -138,7 +139,8 @@ fun EditorScreen(m: EditorModel, onClose: () -> Unit, onSettings: () -> Unit) {
             if (m.tool == Tool.Masks && !m.history && !writing && m.edit.masks.isNotEmpty())
                 MaskRail(m, Modifier.align(Alignment.CenterEnd).padding(vertical = 10.dp, horizontal = 8.dp))
             Status(m, Modifier.align(Alignment.TopCenter))
-            ToastHost(m.message, Modifier.align(Alignment.BottomCenter)) { m.message = null }
+            // Por encima de los botones de la foto, para que se puedan usar mientras se lee.
+            ToastHost(m.message, Modifier.align(Alignment.BottomCenter).padding(bottom = if (m.ready && !writing) 50.dp else 0.dp)) { m.message = null }
         }
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(Ink.panel)
@@ -177,11 +179,14 @@ private fun Status(m: EditorModel, modifier: Modifier) {
     }
 }
 
+/** Fondo de lo que flota sobre la foto. El filo lo separa también del negro que la rodea. */
+private fun Modifier.onPhoto() = background(Ink.raised.copy(alpha = 0.86f), CircleShape).border(1.dp, Ink.line, CircleShape)
+
 /** Botones pequeños sobre la foto, al alcance del pulgar: comparar y, en una máscara, verla o invertirla. */
 @Composable
 private fun PhotoButtons(m: EditorModel, modifier: Modifier) = Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     if (!m.cropping) Box(
-        Modifier.size(44.dp).background(Ink.back.copy(alpha = 0.62f), CircleShape).pointerInput(Unit) {
+        Modifier.size(46.dp).onPhoto().pointerInput(Unit) {
             awaitEachGesture {
                 awaitFirstDown()
                 m.compare(true)
@@ -193,9 +198,8 @@ private fun PhotoButtons(m: EditorModel, modifier: Modifier) = Row(modifier, hor
     ) { Icon(Icons.Rounded.Compare, "Mantén presionado para ver la original", Modifier.size(22.dp), tint = Ink.text) }
     val mask = m.mask
     if (mask != null && m.combining == null) {
-        val back = Modifier.background(Ink.back.copy(alpha = 0.62f), CircleShape)
-        IconAction(if (m.overlay) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, "Mostrar la máscara", back, tint = if (m.overlay) Ink.accent else Ink.text) { m.overlay = !m.overlay }
-        IconAction(Icons.Rounded.InvertColors, "Invertir la máscara", back, tint = if (mask.invert) Ink.accent else Ink.text) { m.changeMask(mask.id) { it.copy(invert = !it.invert) } }
+        IconAction(if (m.overlay) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, "Mostrar la máscara", Modifier.onPhoto(), tint = if (m.overlay) Ink.accent else Ink.text) { m.overlay = !m.overlay }
+        IconAction(Icons.Rounded.InvertColors, "Invertir la máscara", Modifier.onPhoto(), tint = if (mask.invert) Ink.accent else Ink.text) { m.changeMask(mask.id) { it.copy(invert = !it.invert) } }
     }
 }
 

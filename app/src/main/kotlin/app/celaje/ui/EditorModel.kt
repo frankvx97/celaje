@@ -537,6 +537,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         tool = t
         history = false
         addingMask = false
+        // Un «listo» de lo que se hizo antes ya no viene al caso.
+        if (message?.tone == Tone.Success) message = null
         stopTools()
         studio.leave()
         stopTracing()
