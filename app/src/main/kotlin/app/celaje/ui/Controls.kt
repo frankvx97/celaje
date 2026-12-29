@@ -16,12 +16,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,6 +44,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -44,23 +52,19 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import app.celaje.model.Param
 import app.celaje.model.Track
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.round
-
-fun Param.format(v: Float): String {
-    val s = if (decimals == 0) round(v).toInt().toString() else "%.${decimals}f".format(v)
-    return if (min < 0 && v > 0 && s.any { it in '1'..'9' }) "+$s" else s
-}
 
 /**
  * Control de ajuste. Arrastrar en cualquier punto mueve el valor desde donde está (no salta),
@@ -166,6 +170,20 @@ fun Section(title: String, modifier: Modifier = Modifier, trailing: @Composable 
     trailing()
 }
 
+/** Cabecera de los paneles que ocupan el lugar de la barra de herramientas. */
+@Composable
+fun SheetHeader(title: String, close: String?, onClose: () -> Unit, subtitle: String? = null, trailing: @Composable () -> Unit = {}) = Row(
+    Modifier.fillMaxWidth().padding(start = if (close == null) 20.dp else 6.dp, end = 8.dp, top = 4.dp, bottom = 2.dp).heightIn(min = 48.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    if (close != null) IconAction(Icons.Rounded.Close, close, tint = Ink.soft, onClick = onClose)
+    Column(Modifier.weight(1f).padding(horizontal = if (close == null) 0.dp else 4.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Ink.soft)
+    }
+    trailing()
+}
+
 @Composable
 fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, icon: ImageVector? = null, onClick: () -> Unit) = Row(
     modifier
@@ -199,6 +217,7 @@ fun ToolButton(
         .width(72.dp)
         .clip(RoundedCornerShape(14.dp))
         .clickable(enabled = enabled, onClick = onClick)
+        .semantics { this.selected = selected }
         .padding(vertical = 8.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
 ) {
@@ -251,3 +270,26 @@ fun QuietButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = 
     if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = c)
     Text(text, style = MaterialTheme.typography.labelLarge, color = c, maxLines = 1)
 }
+
+/** Campo para escribir un pedido, sin marco propio. */
+@Composable
+fun PromptField(
+    text: String, hint: String, label: String, modifier: Modifier = Modifier, maxLines: Int = 5, enabled: Boolean = true,
+    onSend: (() -> Unit)? = null, onChange: (String) -> Unit,
+) = BasicTextField(
+    text, onChange, modifier.semantics { contentDescription = label }, enabled,
+    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink.text), cursorBrush = SolidColor(Ink.accent), maxLines = maxLines,
+    keyboardOptions = if (onSend == null) KeyboardOptions.Default else KeyboardOptions(imeAction = ImeAction.Send),
+    keyboardActions = KeyboardActions(onSend = { onSend?.invoke() }),
+    decorationBox = { inner ->
+        Box {
+            if (text.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = Ink.soft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            inner()
+        }
+    },
+)
+
+/** Opción de texto en un menú. */
+@Composable
+fun MenuItem(text: String, enabled: Boolean = true, onClick: () -> Unit) =
+    DropdownMenuItem({ Text(text, style = MaterialTheme.typography.bodyMedium) }, onClick, enabled = enabled)

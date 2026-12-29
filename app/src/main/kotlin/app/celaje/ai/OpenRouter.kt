@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -43,6 +44,10 @@ data class Target(
     val kind: Kind, val boxes: List<Box>, val label: String,
     /** El pedido, aclarado para el modelo que edita: qué cambia, dónde está y qué debe conservarse. */
     val instruction: String = "",
+    /** El cambio es de otra cosa: la persona u objeto principal debe quedar igual. */
+    val keepSubject: Boolean = false,
+    /** El cambio altera la luz de la escena: lo demás tiene que acompañarlo. */
+    val light: Boolean = false,
 ) {
     enum class Kind { Area, Subject, Background, Sky, All }
     data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
@@ -74,8 +79,8 @@ open class OpenRouter(private val key: String) {
         Thread { list.forEach { runCatching { it.disconnect() } } }.start()
     }
 
-    /** Edita una imagen con el modelo indicado y devuelve el resultado con su costo. */
-    fun editImage(model: Recommended, prompt: String, frame: RegionEdit.Frame): Generated {
+    /** Edita una imagen con el modelo indicado y devuelve el resultado con su costo. [extras] son las que caben: ver [RegionEdit.fitting]. */
+    fun editImage(model: Recommended, prompt: String, frame: RegionEdit.Frame, extras: List<Extra> = emptyList()): Generated {
         val body = buildJsonObject {
             put("model", model.id)
             put("prompt", prompt)
@@ -83,7 +88,7 @@ open class OpenRouter(private val key: String) {
             for ((k, v) in model.params) put(k, v)
             resolution(model, max(frame.photo.width, frame.photo.height))?.let { put("resolution", it) }
             putJsonArray("input_references") {
-                for (b in listOfNotNull(frame.photo, frame.marked)) addJsonObject {
+                for (b in frame.sent + extras.map { it.image }) addJsonObject {
                     put("type", "image_url")
                     putJsonObject("image_url") { put("url", dataUrl(b)) }
                 }
@@ -105,32 +110,58 @@ open class OpenRouter(private val key: String) {
 
     /**
      * Encuentra la zona de la foto a la que se refiere un pedido. Con [guided], [photo] trae en rojo
-     * lo que el usuario pintó a mano, como pista de dónde hacer el cambio.
+     * lo que el usuario pintó a mano, como pista de dónde hacer el cambio. [extras] son las imágenes que
+     * acompañan al pedido.
      */
-    fun locate(model: String, wish: String, photo: Bitmap, guided: Boolean = false): Target {
+    fun locate(model: String, wish: String, photo: Bitmap, guided: Boolean = false, extras: List<Extra> = emptyList()): Target {
         val system = """
-            You locate the region of a photo that an edit request affects, so that only that region is regenerated.
-            Reply with a single JSON object and nothing else:
-            {"target": "area" | "subject" | "background" | "sky" | "all", "boxes": [[ymin, xmin, ymax, xmax], ...], "label": "...", "instruction": "..."}
-            - "subject": the edit changes the main subject as a whole. "background": everything behind the main subject. "sky": only the sky.
-            - "all": the edit truly affects the entire photo (weather, time of day, overall style).
-            - "area": anything else. Give one box per affected object, normalized to 0-1000, at most 12. Each box must contain
-              the whole object, with its shadow and reflection when they must change too.
-              When the request names a group (people, cars, cables...), look over the entire photo and list every instance,
-              including tiny, distant, blurred or partly hidden ones. Use one box for instances that touch. When something is added, give the box it will occupy.
-            Prefer the smallest target that satisfies the request. "boxes" is empty unless target is "area".
-            "label" names the change in Spanish, in at most four words.
-            "instruction" restates the request in English for an image editor, in at most 60 words: what to change, where it is in
-            the photo (in words, never coordinates), and which neighbouring elements must stay as they are. Do not add changes
-            that were not requested. When a sky or background is burnt out, only the white, featureless parts are missing: mountains,
-            trees, buildings and hair that are still visible stay in place.
+            You are a senior photo retoucher. You get one photo and what its owner asks for, often in a few casual words. Study this
+            particular photo, work out what the owner wants to see, and write the brief that will get the best result out of an image
+            editing model. You also say which part of the photo changes, so that the rest is left alone.
+            Reply with a single JSON object and nothing else, with its keys in this order:
+            {"scene": "...", "contacts": ["..."], "target": "area" | "subject" | "background" | "sky" | "all", "boxes": [[ymin, xmin, ymax, xmax], ...], "label": "...", "instruction": "...", "keep_subject": true | false, "relight": true | false}
+            - "scene": think here, in at most 120 words, about what matters for this request in this photo: what is in it and at what
+              depth, where the light comes from and how it falls on each thing, exposure problems and where they are, sharpness and
+              blur, and how what will change relates to its surroundings: what touches it, holds it, hangs from it, rests on it, hides
+              it, is reflected in it or shaded by it. Follow each of those to where it ends, and decide what must become of it so that
+              the finished photo is believable to someone who never saw the original.
+            - "contacts": one short sentence per thing that touches or rests on what will change, hands and feet first: what holds it
+              now, and what will visibly hold it afterwards. A foot or hand that rested on something needs a real surface under it in
+              the result: either that thing stays, finished believably, or something natural to the place takes its position and
+              height. Empty when nothing does.
+            - "target": "subject" when the edit changes the main subject as a whole, "background" for everything behind it, "sky" for
+              only the sky, "all" when it truly affects the entire photo, and "area" for anything else.
+              Prefer the smallest target that satisfies the request.
+            - "boxes": only for "area", empty otherwise. One box per affected object, normalized to 0-1000, at most 12. Each contains the
+              whole object with its shadow and reflection. When the request names a group, look over the entire photo and list every
+              instance, including tiny, distant, blurred or partly hidden ones; use one box for those that touch. When something is
+              added, give the box it will occupy. Add boxes for whatever must change as a consequence.
+            - "label": names the change in Spanish, in at most four words.
+            - "instruction": the brief, in English, in at most 150 words, written for this photo and not in general terms. Say what to
+              change, where it is (in words, never coordinates) and how it should look when done: light, color, texture, sharpness.
+              Name every instance, even partly hidden ones, and what becomes of the things that depended on them, including each new
+              support decided in "contacts", described so that it can be drawn. Name what is
+              nearby and must stay as it is. When something is lost, such as burnt or black areas, distinguish what is really missing
+              from what is still visible, which stays in place. If the request is vague, choose what a good retoucher would do and
+              keep it natural. Never add anything else the owner did not ask for.
+            - "keep_subject": true when the main subject keeps its own shapes, textures and identity, because the edit is about
+              something else or only changes the light that falls on it, even if a box overlaps it. False when the edit retouches,
+              changes, removes, adds to or uncovers any part of it.
+            - "relight": true when the edit changes the light, exposure or color of the scene, or recovers areas lost to them, so that
+              everything else must be lit to match while its shapes and textures stay; also when that is only one part of the request.
+              False when it only adds, removes or alters
+              objects, and when it changes the texture of everything, as with rain, snow or a painted style.
         """.trimIndent() + if (!guided) "" else "\n" + """
             The user painted a rough hint over the photo, shown as a red tint. It was drawn by finger on a small screen: it tells you
             what they mean, not the exact border. Work out which object or area they are pointing at, and return the boxes (or the
             target) that cover it completely, even where the paint falls short. Leave out other things the paint covers by accident.
             Never mention the red tint in "instruction".
+        """.trimIndent() + if (extras.isEmpty()) "" else "\n" + """
+            The first image is the photo to edit: "boxes" always refer to it. ${Extra.explain(extras, 1)}
+            Work out what the notes mean and put it in words in "instruction", as well as what to take from each reference image and
+            what it looks like there, because the image editor may not receive them all.
         """.trimIndent()
-        return parseTarget(chat(model, system, "Edit request: " + wish.ifBlank { "remove what is marked and fill in the natural background" }, photo, 0.0))
+        return parseTarget(chat(model, system, "Edit request: " + RegionEdit.wish(wish, extras), listOf(photo) + extras.map { it.image }, 0.0))
     }
 
     /** Interpreta qué parte de la foto se quiere seleccionar y da pistas para trazar su contorno. */
@@ -147,11 +178,11 @@ open class OpenRouter(private val key: String) {
             and away from its edges, at least one in each part that differs in color or lighting. "outside" has 0 to 3 points inside the box that belong to something else that could be confused with the region.
             "label" names the selection in Spanish, in at most three words, in lowercase and without an article.
         """.trimIndent()
-        return parseSelection(chat(model, system, "Select: $wish", photo, 0.0, effort = "low"))
+        return parseSelection(chat(model, system, "Select: $wish", listOf(photo), 0.0, effort = "low"))
     }
 
     /** Pide ajustes de revelado para lograr el estilo descrito. No modifica píxeles. */
-    fun suggest(model: String, wish: String, photo: Bitmap, edit: Edit): Edit {
+    fun suggest(model: String, wish: String, photo: Bitmap, edit: Edit, extras: List<Extra> = emptyList()): Edit {
         val keys = SUGGESTABLE.joinToString("\n") { "- ${it.key}: ${it.min.toInt()}..${it.max.toInt()} (${it.label})" }
         val system = """
             Eres un colorista experto. Recibes una foto y un deseo, y respondes con los ajustes de revelado que lo logran.
@@ -159,12 +190,16 @@ open class OpenRouter(private val key: String) {
             $keys
             Las claves grade.*.h son tonos en grados (0 rojo, 60 amarillo, 120 verde, 180 cian, 240 azul, 300 magenta).
             Usa valores moderados y naturales: casi siempre entre -45 y 45, y exposure entre -1 y 1. Cuida los tonos de piel.
+        """.trimIndent() + if (extras.isEmpty()) "" else "\n" + """
+            La primera imagen es la foto que hay que revelar. Las demás las adjuntó la persona, en este orden:
+            ${extras.mapIndexed { i, e -> "${i + 2}) " + STYLE_ROLES.getValue(e.role) }.joinToString(" ")}
+            Los dibujos o notas a mano que haya en cualquiera son indicaciones sobre qué corregir.
         """.trimIndent()
-        val text = chat(model, system, "Deseo: " + wish.ifBlank { "que la foto se vea lo mejor posible, con un acabado natural" }, photo, 0.4)
+        val text = chat(model, system, "Deseo: " + wish.ifBlank { "que la foto se vea lo mejor posible, con un acabado natural" }, listOf(photo) + extras.map { it.image }, 0.4)
         return parseSuggestion(text, edit)
     }
 
-    private fun chat(model: String, system: String, ask: String, photo: Bitmap, temperature: Double, effort: String? = null): String {
+    private fun chat(model: String, system: String, ask: String, images: List<Bitmap>, temperature: Double, effort: String? = null): String {
         val body = buildJsonObject {
             put("model", model)
             put("temperature", temperature)
@@ -182,9 +217,9 @@ open class OpenRouter(private val key: String) {
                             put("type", "text")
                             put("text", ask)
                         }
-                        addJsonObject {
+                        for (b in images) addJsonObject {
                             put("type", "image_url")
-                            putJsonObject("image_url") { put("url", dataUrl(photo)) }
+                            putJsonObject("image_url") { put("url", dataUrl(b)) }
                         }
                     }
                 }
@@ -262,6 +297,13 @@ open class OpenRouter(private val key: String) {
         private val SUGGESTABLE = Params.light + Params.color + Params.effects + Params.vignette + Params.grain +
             Params.mixHue + Params.mixSat + Params.mixLum + Params.zones.flatMap { listOf(it.hue, it.sat) }
 
+        /** Qué aporta cada imagen adjunta cuando solo se mueven ajustes de revelado. */
+        private val STYLE_ROLES = mapOf(
+            Extra.Role.Notes to "la misma foto con notas sobre qué corregir; no es un estilo que imitar.",
+            Extra.Role.Original to "la misma foto sin ningún ajuste, solo para comparar; no es el resultado que se busca.",
+            Extra.Role.Reference to "una referencia: toma de ella la luz, el contraste y el color.",
+        )
+
         private val REFUSED = Regex("moderat|safety|content.?policy|content.?filter|prohibited", RegexOption.IGNORE_CASE)
 
         private fun JsonElement?.text() = (this as? JsonPrimitive)?.contentOrNull
@@ -309,7 +351,8 @@ open class OpenRouter(private val key: String) {
                 if (v == null || v.size != 4 || v[2] - v[0] < 0.004f || v[3] - v[1] < 0.004f) null else Target.Box(v[1], v[0], v[3], v[2])
             }
             if (kind == Target.Kind.Area && boxes.isEmpty()) throw AiException("No encontré esa zona en la foto. Píntala sobre la foto.")
-            return Target(kind, boxes, o["label"].text().orEmpty().take(40), o["instruction"].text().orEmpty().trim().take(600))
+            return Target(kind, boxes, o["label"].text().orEmpty().take(40), o["instruction"].text().orEmpty().trim().take(1400),
+                keepSubject = (o["keep_subject"] as? JsonPrimitive)?.booleanOrNull ?: false, light = (o["relight"] as? JsonPrimitive)?.booleanOrNull ?: false)
         }
 
         fun parseSelection(text: String): Selection {

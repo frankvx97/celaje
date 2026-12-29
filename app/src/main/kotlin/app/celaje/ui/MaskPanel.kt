@@ -8,39 +8,38 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Colorize
 import androidx.compose.material.icons.rounded.Contrast
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Gradient
-import androidx.compose.material.icons.rounded.InvertColors
 import androidx.compose.material.icons.rounded.Landscape
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Tonality
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,16 +47,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.celaje.model.Mask
 import app.celaje.model.MaskKind
@@ -80,29 +78,31 @@ val MaskKind.icon: ImageVector
     }
 
 @Composable
-fun MaskPanel(m: EditorModel, onSettings: () -> Unit) {
+fun MaskPanel(m: EditorModel, writing: Boolean, onSettings: () -> Unit) {
     val mask = m.mask
     val op = m.combining
     when {
-        mask == null -> MaskList(m, onSettings)
-        op != null -> CombinePanel(m, mask, op, onSettings)
-        else -> MaskEditor(m, mask)
+        mask == null && (m.addingMask || m.edit.masks.isEmpty()) -> NewMask(m, writing, onSettings)
+        mask == null -> MaskHome(m)
+        op != null -> CombinePanel(m, mask, op, writing, onSettings)
+        else -> MaskDetail(m, mask)
     }
 }
 
-/** Las máscaras de la foto y las formas de crear otra. */
+/** Con máscaras ya creadas, la foto ocupa casi todo: se eligen en la tira flotante. */
 @Composable
-private fun MaskList(m: EditorModel, onSettings: () -> Unit) = Scroll {
-    Composer(m, "Escribe qué seleccionar: «la blusa»", onSettings) { m.describeMask(it) }
-    if (m.edit.masks.isNotEmpty()) {
-        Section("Tus máscaras")
-        m.edit.masks.forEach { k -> MaskRow(m, k) }
-        Section("Agregar otra")
-    }
-    for (row in MaskKind.entries.filter { it != MaskKind.Prompt }.chunked(4)) {
+private fun MaskHome(m: EditorModel) = SheetHeader(
+    "Máscaras", "Cerrar máscaras", { m.leaveTool() }, subtitle = "Toca una para ajustarla, o + para crear otra",
+)
+
+@Composable
+private fun NewMask(m: EditorModel, writing: Boolean, onSettings: () -> Unit) = Column {
+    SheetHeader("Nueva máscara", "Cancelar", { m.stopTracing(); if (m.edit.masks.isEmpty()) m.leaveTool() else m.addingMask = false })
+    Composer(m, "Escribe qué seleccionar: «la blusa»", writing, onSettings) { m.describeMask(it) }
+    if (!writing) for (row in MaskKind.entries.filter { it != MaskKind.Prompt }.chunked(4)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             row.forEach { k ->
-                ToolButton(k.icon, k.label.removePrefix("Degradado ").removePrefix("Rango de ").replaceFirstChar(Char::uppercase), Modifier.weight(1f)) { m.addMask(k) }
+                ToolButton(k.icon, k.label.withoutMaskGroup(), Modifier.weight(1f)) { m.addMask(k) }
             }
         }
     }
@@ -110,7 +110,7 @@ private fun MaskList(m: EditorModel, onSettings: () -> Unit) = Scroll {
 
 /** Campo para seleccionar con palabras. */
 @Composable
-private fun Composer(m: EditorModel, hint: String, onSettings: () -> Unit, onSend: (String) -> Unit) {
+private fun Composer(m: EditorModel, hint: String, writing: Boolean, onSettings: () -> Unit, onSend: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
     fun send() {
@@ -122,20 +122,10 @@ private fun Composer(m: EditorModel, hint: String, onSettings: () -> Unit, onSen
         Modifier.fillMaxWidth().padding(horizontal = 16.dp).background(Ink.raised, RoundedCornerShape(24.dp)).padding(start = 16.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicTextField(
-            text, { text = it }, Modifier.weight(1f).semantics { contentDescription = "Qué seleccionar" }, enabled = !m.tracing,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink.text), cursorBrush = SolidColor(Ink.accent), maxLines = 3,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }),
-            decorationBox = { inner ->
-                Box {
-                    if (text.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = Ink.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    inner()
-                }
-            },
-        )
+        PromptField(text, hint, "Qué seleccionar", Modifier.weight(1f), 4, !m.tracing, ::send) { text = it }
         val ready = text.isNotBlank() || m.tracing
         Box(
-            Modifier.padding(start = 8.dp).size(38.dp).clip(CircleShape)
+            Modifier.padding(start = 8.dp).size(44.dp).clip(CircleShape)
                 .then(if (ready) Modifier.background(Ink.dusk) else Modifier.background(Ink.line))
                 .clickable(enabled = ready) { if (m.tracing) m.stopTracing() else send() },
             contentAlignment = Alignment.Center,
@@ -147,32 +137,27 @@ private fun Composer(m: EditorModel, hint: String, onSettings: () -> Unit, onSen
         }
     }
     val caption = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
-    if (m.hasKey) Text("Envía una copia reducida de la foto a OpenRouter.", caption, style = MaterialTheme.typography.bodySmall, color = Ink.faint)
+    if (writing && m.hasKey) Spacer(Modifier.height(8.dp))
+    else if (m.hasKey) Text("Envía una copia reducida de la foto a OpenRouter.", caption, style = MaterialTheme.typography.bodySmall, color = Ink.soft)
     else Text("Necesita tu clave de OpenRouter. Toca aquí para agregarla.", Modifier.clickable(onClick = onSettings).then(caption), style = MaterialTheme.typography.bodySmall, color = Ink.accent)
 }
 
 /** Elegir con qué se combina la máscara abierta. */
 @Composable
-private fun CombinePanel(m: EditorModel, mask: Mask, op: MaskOp, onSettings: () -> Unit) = Scroll {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OpIcon(op, Modifier.size(34.dp, 22.dp))
-        Text(
-            when (op) {
-                MaskOp.Subtract -> "¿Qué le quitas a «${mask.name}»?"
-                MaskOp.Add -> "¿Qué le sumas a «${mask.name}»?"
-                MaskOp.Intersect -> "¿Con qué debe coincidir «${mask.name}»?"
-            },
-            Modifier.padding(start = 12.dp).weight(1f), style = MaterialTheme.typography.titleSmall, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
-        )
-        IconAction(Icons.Rounded.Close, "Cancelar", tint = Ink.soft) { m.stopTracing(); m.combining = null }
-    }
+private fun CombinePanel(m: EditorModel, mask: Mask, op: MaskOp, writing: Boolean, onSettings: () -> Unit) = Column {
+    SheetHeader(
+        when (op) {
+            MaskOp.Subtract -> "¿Qué le quitas a «${mask.name}»?"
+            MaskOp.Add -> "¿Qué le sumas a «${mask.name}»?"
+            MaskOp.Intersect -> "¿Con qué debe coincidir «${mask.name}»?"
+        },
+        "Cancelar", { m.stopTracing(); m.combining = null },
+    )
     val others = m.edit.masks.filter { it.id != mask.id }
-    if (others.isNotEmpty()) {
-        Section("Tus máscaras")
-        ChipRow { others.forEach { k -> Chip(k.name, false, icon = k.kind.icon) { m.combine(op, k) } } }
-        Section("O algo nuevo")
+    if (!writing) {
+        if (others.isNotEmpty()) ChipRow { others.forEach { k -> Chip(k.name, false, icon = k.kind.icon) { m.combine(op, k) } } }
+        ChipRow { listOf(MaskKind.Subject, MaskKind.Background, MaskKind.Sky).filter { it != mask.kind }.forEach { k -> Chip(k.label, false, icon = k.icon) { m.combine(op, k) } } }
     }
-    ChipRow { listOf(MaskKind.Subject, MaskKind.Background, MaskKind.Sky).filter { it != mask.kind }.forEach { k -> Chip(k.label, false, icon = k.icon) { m.combine(op, k) } } }
     Composer(
         m,
         when (op) {
@@ -180,55 +165,98 @@ private fun CombinePanel(m: EditorModel, mask: Mask, op: MaskOp, onSettings: () 
             MaskOp.Add -> "Escribe qué sumarle: «el árbol»"
             MaskOp.Intersect -> "Escribe la zona: «el árbol»"
         },
-        onSettings,
+        writing, onSettings,
     ) { m.describeMask(it, op) }
 }
 
+/** Una máscara abierta: sus ajustes repartidos en los mismos módulos que la foto completa. */
 @Composable
-private fun MaskEditor(m: EditorModel, mask: Mask) = Column(Modifier.fillMaxSize()) {
-    Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) {
-            ChipRow {
-                Chip("Listo", false) { m.selectMask(null) }
-                if (m.brushing) {
-                    Chip("Pintar", !m.erasing, icon = Icons.Rounded.Brush) { m.erasing = false }
-                    Chip("Borrar", m.erasing) { m.erasing = true }
-                    Chip("Ajustes", false) { m.brushing = false }
-                } else {
-                    Chip("Pincel", false, icon = Icons.Rounded.Brush) { m.brushing = true }
-                    if (mask.kind == MaskKind.Color) Chip("Elegir color", m.picking, icon = Icons.Rounded.Colorize) { m.picking = !m.picking }
-                    Chip("Invertir", mask.invert, icon = Icons.Rounded.InvertColors) { m.begin(); m.updateMask { it.copy(invert = !it.invert) }; m.commit() }
-                }
-            }
+private fun MaskDetail(m: EditorModel, mask: Mask) = Column {
+    var menu by remember { mutableStateOf(false) }
+    SheetHeader(mask.name, null, {}) {
+        Box {
+            IconAction(Icons.Rounded.MoreHoriz, "Opciones de la máscara", tint = Ink.soft) { menu = true }
+            MaskMenu(m, mask, menu) { menu = false }
         }
-        IconAction(if (m.overlay) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, "Mostrar la máscara", tint = if (m.overlay) Ink.accent else Ink.soft) { m.overlay = !m.overlay }
+        IconAction(Icons.Rounded.Check, "Listo", tint = Ink.accent) { m.selectMask(null) }
     }
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
-        if (m.brushing) {
-            BrushControls(m)
-            return@Column
+    val scroll = rememberScrollState()
+    LaunchedEffect(m.maskModule) { scroll.scrollTo(0) }
+    Column(Modifier.fillMaxWidth().height(164.dp).verticalScroll(scroll).padding(bottom = 8.dp)) {
+        when (m.maskModule) {
+            MaskModule.Shape -> ShapeModule(m, mask)
+            MaskModule.Color -> ColorModule(m, mask)
+            else -> m.maskModule.params.forEach { LocalSlider(m, mask, it) }
         }
-        Combine(m, mask)
-        fun shape(p: Param, get: (Mask) -> Float, set: (Mask, Float) -> Mask): @Composable () -> Unit = {
-            ParamSlider(p, get(mask), { m.begin() }, { v -> m.updateMask { set(it, v) } }, { m.commit() })
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+        MaskModule.entries.forEach { t ->
+            ToolButton(t.icon, t.label, Modifier.weight(1f), selected = m.maskModule == t, marked = t.touched(mask)) { m.openModule(t) }
         }
-        fun List<Float>.with(i: Int, v: Float) = toMutableList().apply { this[i] = v }
-        when (mask.kind) {
-            MaskKind.Radial -> shape(FEATHER, { it.b[1] * 100f }, { k, v -> k.copy(b = k.b.with(1, v / 100f)) })()
-            MaskKind.Luminance -> {
-                shape(LUM_MIN, { it.a[0] * 100f }, { k, v -> k.copy(a = k.a.with(0, minOf(v / 100f, k.a[1] - 0.02f))) })()
-                shape(LUM_MAX, { it.a[1] * 100f }, { k, v -> k.copy(a = k.a.with(1, max(v / 100f, k.a[0] + 0.02f))) })()
-                shape(LUM_SOFT, { it.a[2] * 200f }, { k, v -> k.copy(a = k.a.with(2, v / 200f)) })()
-            }
-            MaskKind.Color -> if (mask.a[3] > 0f) shape(TOLERANCE, { it.a[3] * 250f }, { k, v -> k.copy(a = k.a.with(3, max(v, 2f) / 250f)) })()
-            else -> Unit
-        }
-        Section("Ajustes de esta zona")
-        for (p in Params.local) ParamSlider(
-            p, mask.values[p.key] ?: 0f, { m.begin() },
-            { v -> m.updateMask { it.copy(values = if (v == 0f) it.values - p.key else it.values + (p.key to v)) } }, { m.commit() },
-            neutral = 0f,
+    }
+}
+
+private val MaskModule.icon: ImageVector
+    get() = when (this) {
+        MaskModule.Shape -> Icons.Rounded.Tonality
+        MaskModule.Light -> Tool.Light.icon
+        MaskModule.Color -> Tool.Color.icon
+        MaskModule.Effects -> Tool.Effects.icon
+        MaskModule.Detail -> Tool.Detail.icon
+        MaskModule.Optics -> Tool.Optics.icon
+    }
+
+private fun MaskModule.touched(k: Mask) = if (this == MaskModule.Shape) k.parts.isNotEmpty() else params.any { it.key in k.values }
+
+private fun Mask.with(p: Param, v: Float) = copy(values = if (v == 0f) values - p.key else values + (p.key to v))
+
+@Composable
+private fun LocalSlider(m: EditorModel, mask: Mask, p: Param, modifier: Modifier = Modifier) = ParamSlider(
+    p, mask.values[p.key] ?: 0f, { m.begin() }, { v -> m.updateMask { it.with(p, v) } }, { m.commit() }, modifier, neutral = 0f,
+    trackBrush = if (p == Params.localHue) HUES else null,
+)
+
+private val HUES = Brush.horizontalGradient((-6..6).map { Color.hsv((it * 30f + 360f) % 360f, 0.55f, 0.85f) })
+
+@Composable
+private fun ColorModule(m: EditorModel, mask: Mask) {
+    Params.localColor.forEach { LocalSlider(m, mask, it) }
+    Section("Teñir la zona")
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        ColorWheel(
+            mask.values[Params.localTintHue.key] ?: 0f, (mask.values[Params.localTint.key] ?: 0f) / 100f, Modifier.size(120.dp), { m.begin() },
+            { h, s -> m.updateMask { it.with(Params.localTintHue, h).with(Params.localTint, s * 100f) } }, { m.commit() },
         )
+        LocalSlider(m, mask, Params.localTint, Modifier.weight(1f))
+    }
+}
+
+/** Qué abarca la máscara: pincel, combinaciones y los límites propios de su tipo. */
+@Composable
+private fun ShapeModule(m: EditorModel, mask: Mask) {
+    ChipRow {
+        Chip("Pincel", m.brushing, icon = Icons.Rounded.Brush) { m.brushing = !m.brushing; m.picking = false }
+        if (m.brushing) {
+            Chip("Pintar", !m.erasing) { m.erasing = false }
+            Chip("Borrar", m.erasing) { m.erasing = true }
+        }
+        if (mask.kind == MaskKind.Color) Chip("Elegir color", m.picking, icon = Icons.Rounded.Colorize) { m.picking = !m.picking; m.brushing = false }
+    }
+    if (m.brushing) return BrushControls(m)
+    Combine(m, mask)
+    fun shape(p: Param, get: (Mask) -> Float, set: (Mask, Float) -> Mask): @Composable () -> Unit = {
+        ParamSlider(p, get(mask), { m.begin() }, { v -> m.updateMask { set(it, v) } }, { m.commit() })
+    }
+    fun List<Float>.with(i: Int, v: Float) = toMutableList().apply { this[i] = v }
+    when (mask.kind) {
+        MaskKind.Radial -> shape(FEATHER, { it.b[1] * 100f }, { k, v -> k.copy(b = k.b.with(1, v / 100f)) })()
+        MaskKind.Luminance -> {
+            shape(LUM_MIN, { it.a[0] * 100f }, { k, v -> k.copy(a = k.a.with(0, minOf(v / 100f, k.a[1] - 0.02f))) })()
+            shape(LUM_MAX, { it.a[1] * 100f }, { k, v -> k.copy(a = k.a.with(1, max(v / 100f, k.a[0] + 0.02f))) })()
+            shape(LUM_SOFT, { it.a[2] * 200f }, { k, v -> k.copy(a = k.a.with(2, v / 200f)) })()
+        }
+        MaskKind.Color -> if (mask.a[3] > 0f) shape(TOLERANCE, { it.a[3] * 250f }, { k, v -> k.copy(a = k.a.with(3, max(v, 2f) / 250f)) })()
+        else -> Unit
     }
 }
 
@@ -251,9 +279,10 @@ private fun Combine(m: EditorModel, mask: Mask) {
             Row(
                 Modifier.clip(CircleShape).border(1.dp, Ink.line, CircleShape).clickable { m.removePart(i) }
                     .semantics(mergeDescendants = true) { contentDescription = "Dejar de ${p.op.label.lowercase()} ${p.shape.name}" }
-                    .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 5.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                MaskThumb(m, p.shape, Modifier.size(28.dp))
                 Text("${p.op.word} ${p.shape.name}", style = MaterialTheme.typography.labelLarge, color = Ink.text, maxLines = 1)
                 Icon(Icons.Rounded.Close, null, Modifier.size(16.dp), tint = Ink.soft)
             }
@@ -281,22 +310,3 @@ private val LUM_MIN = Param("mask.lum.min", "Desde", 0f, 100f, default = 60f)
 private val LUM_MAX = Param("mask.lum.max", "Hasta", 0f, 100f, default = 100f)
 private val LUM_SOFT = Param("mask.lum.soft", "Suavidad", 0f, 100f, default = 30f)
 private val TOLERANCE = Param("mask.tolerance", "Tolerancia", 0f, 100f, default = 40f)
-
-@Composable
-private fun MaskRow(m: EditorModel, k: Mask) = Row(
-    Modifier.fillMaxWidth().clickable { m.selectMask(k.id) }.padding(start = 20.dp, end = 8.dp),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    Icon(k.kind.icon, null, Modifier.size(20.dp), tint = if (k.visible) Ink.accent else Ink.faint)
-    Column(Modifier.padding(start = 12.dp).weight(1f)) {
-        Text(k.name, style = MaterialTheme.typography.bodyMedium, color = if (k.visible) Ink.text else Ink.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (k.parts.isNotEmpty()) Text(
-            k.parts.joinToString(", ") { "${it.op.word} ${it.shape.name}" }, style = MaterialTheme.typography.labelSmall, color = Ink.faint,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-    }
-    IconAction(if (k.visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, "Activar o desactivar", tint = Ink.soft) {
-        m.apply(m.edit.copy(masks = m.edit.masks.map { if (it.id == k.id) it.copy(visible = !it.visible) else it }))
-    }
-    IconAction(Icons.Rounded.Delete, "Eliminar máscara", tint = Ink.soft) { m.deleteMask(k.id) }
-}

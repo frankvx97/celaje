@@ -12,6 +12,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import app.celaje.render.Filters
 import app.celaje.render.Plane
+import app.celaje.render.Relight
 import app.celaje.render.downscale
 import kotlin.math.abs
 import kotlin.math.ln
@@ -33,7 +34,35 @@ object RegionEdit {
         val photo: Bitmap, val marked: Bitmap?, val mask: Bitmap?, val ratio: String, val window: Rect, val inner: Rect,
         /** Tamaño de la foto completa. */
         val fullW: Int, val fullH: Int,
-    )
+        /** El cambio altera la luz de toda la escena, no solo la zona. */
+        val light: Boolean = false,
+    ) {
+        /** Las imágenes que ocupan un lugar entre las que admite el modelo. */
+        val sent get() = listOfNotNull(photo, marked)
+    }
+
+    /** Las imágenes adjuntas que caben en lo que admite el modelo, empezando por las más importantes. */
+    fun fitting(model: Recommended, frame: Frame, extras: List<Extra>): List<Extra> =
+        extras.sortedBy { it.role }.take(max(model.info.references - frame.sent.size, 0))
+
+    /** El pedido, o lo que se entiende cuando no se escribió nada. */
+    fun wish(text: String, extras: List<Extra>) = text.ifBlank {
+        if (extras.any { it.role == Extra.Role.Notes || it.marked }) "do what the user's hand-drawn notes ask for"
+        else if (extras.any { it.role == Extra.Role.Reference }) "make what is marked look the way it does in the reference images"
+        else if (extras.isNotEmpty()) "bring back what is marked the way it is in the original photo"
+        else "remove what is marked and fill in the natural background"
+    }
+
+    /**
+     * Si la zona señala algo distinto del sujeto y solo lo roza. Un mapa puede tomar por sujeto justo lo que
+     * se quiere cambiar, como un poste en un paisaje: entonces no hay que protegerlo.
+     */
+    fun apart(zone: Bitmap, subject: Plane): Boolean {
+        val z = zonePlane(zone, RectF(0f, 0f, zone.width.toFloat(), zone.height.toFloat()), subject.w, subject.h)
+        var both = 0f
+        for (i in z.d.indices) both += min(z.d[i], subject.d[i])
+        return both < 0.5f * min(z.d.sum(), subject.d.sum())
+    }
 
     /** Cuánto puede salirse el cambio de la zona. */
     enum class Reach {
@@ -45,12 +74,18 @@ object RegionEdit {
         Guide,
     }
 
-    /** Resultado listo para usarse como capa: imagen y máscara de la misma ventana. */
-    class Patch(val image: Bitmap, val mask: Bitmap, val window: RectF)
+    /**
+     * Resultado listo para usarse como capa: imagen y máscara de la misma ventana. [light] es el cambio de luz
+     * para toda la foto, que va debajo de la imagen.
+     */
+    class Patch(val image: Bitmap, val mask: Bitmap, val window: RectF, val light: Relight? = null)
 
-    /** [zone] es una máscara de toda la foto (canal alfa) a cualquier tamaño; null para la foto completa. */
-    fun frame(photo: Bitmap, zone: Bitmap?, model: Recommended, reach: Reach = Reach.Exact): Frame {
-        val need = if (zone == null) Rect(0, 0, photo.width, photo.height) else context(zone, photo.width, photo.height, reach)
+    /**
+     * [zone] es una máscara de toda la foto (canal alfa) a cualquier tamaño; null para la foto completa.
+     * Con [light] se envía la foto entera, para que la luz cambie pareja.
+     */
+    fun frame(photo: Bitmap, zone: Bitmap?, model: Recommended, reach: Reach = Reach.Exact, light: Boolean = false): Frame {
+        val need = if (zone == null || light) Rect(0, 0, photo.width, photo.height) else context(zone, photo.width, photo.height, reach)
         val ratios = model.info.ratios.ifEmpty { COMMON }
         val (ratio, window) = fit(need, photo.width, photo.height, ratios)
         val k = min(1f, SEND.toFloat() / max(window.width(), window.height()))
@@ -61,7 +96,7 @@ object RegionEdit {
         val crop = cut.downscale(w, h).let { if (it === photo) it.copy(Bitmap.Config.ARGB_8888, false) else it }
         if (crop !== cut && cut !== photo) cut.recycle()
         val (padded, inner) = pad(crop, OpenRouter.ratio(ratio)!!)
-        if (zone == null) return Frame(padded, null, null, ratio, window, inner, photo.width, photo.height)
+        if (zone == null) return Frame(padded, null, null, ratio, window, inner, photo.width, photo.height, light)
         val src = zoneRect(zone, window, photo.width, photo.height)
         fun over(base: Bitmap, zone: Bitmap, color: Int): Bitmap {
             val tint = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN) }
@@ -80,8 +115,9 @@ object RegionEdit {
         return Frame(
             padded,
             if (!strict && model.info.references >= 2) over(padded.copy(Bitmap.Config.ARGB_8888, true), zone, 0xFFFF2020.toInt()) else null,
-            if (strict) over(Bitmap.createBitmap(padded.width, padded.height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }, if (reach == Reach.Exact) zone else grow(zone), Color.WHITE) else null,
-            ratio, window, inner, photo.width, photo.height,
+            // La luz de toda la escena no cabe en una máscara: ese modelo recibe la foto y el pedido.
+            if (strict && !light) over(Bitmap.createBitmap(padded.width, padded.height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }, if (reach == Reach.Exact) zone else grow(zone), Color.WHITE) else null,
+            ratio, window, inner, photo.width, photo.height, light,
         )
     }
 
@@ -126,32 +162,38 @@ object RegionEdit {
     })
 
     /** [detail] es el pedido ya interpretado; con [reach] distinto de exacto, el área es una pista. */
-    fun prompt(wish: String, frame: Frame, reach: Reach = Reach.Exact, detail: String = ""): String {
+    fun prompt(wish: String, frame: Frame, reach: Reach = Reach.Exact, detail: String = "", extras: List<Extra> = emptyList()): String {
         val same = "Keep the framing, perspective, scale and everything not mentioned exactly as they are. The result must be " +
             "indistinguishable from a real photograph taken with the same camera, matching light, texture and grain. Match the sharpness " +
             "of the immediate surroundings: whatever you add to an out-of-focus part of the photo must be just as blurred, and areas " +
-            "that are blurred now must stay blurred."
-        val ask = wish.ifBlank { "remove what is there and fill in the natural background" } +
-            if (detail.isBlank()) "" else "\nIn detail: $detail"
+            "that are blurred now must stay blurred. The result must also make physical sense: nothing may float, end abruptly or " +
+            "rest on something that is gone, and shadows and reflections must agree with what is in the scene." +
+            if (!frame.light) "" else " This change affects the light of the whole scene: let the exposure, haze, contrast and color of " +
+                "everything else, people included, adapt evenly, so that the entire photo looks taken in a single shot. Only the light " +
+                "adapts: faces, identity, expression, pose, clothes and shapes stay the same."
+        val ask = wish(wish, extras) + if (detail.isBlank()) "" else "\nHow to do it in this photo: $detail"
         val rough = reach != Reach.Exact
+        val more = if (extras.isEmpty()) "" else " " + Extra.explain(extras, frame.sent.size)
         return when {
             frame.marked != null -> "The first image is the photo to edit. The second image is the same photo with the target area " +
                 "tinted red, only to show where to work. " +
                 (if (rough) "The tint is a rough hint, not a border: change the whole object or area it points at, up to its natural " +
-                    "edges, and leave alone anything else it happens to cover. Return the first image with this change applied, "
+                    "edges, with whatever depended on it, and leave alone anything else it happens to cover. Return the first image with this change applied, "
                 else "Return the first image with this change applied only inside that area, ") +
-                "with no trace of red. $same Requested change: $ask"
-            frame.mask != null -> "Edit only the masked area of this photo. $same Requested change: $ask"
-            else -> "Edit this photo. $same Requested change: $ask"
+                "with no trace of red. $same$more Requested change: $ask"
+            frame.mask != null -> "Edit only the masked area of ${if (extras.isEmpty()) "this photo" else "the first image, the photo to edit"}. $same$more Requested change: $ask"
+            else -> "Edit ${if (extras.isEmpty()) "this photo" else "the first image, the photo to edit"}. $same$more Requested change: $ask"
         }
     }
 
     /**
      * Integra la respuesta: la alinea, iguala su color en el contorno y prepara la máscara. Si la
      * zona no es exacta, la máscara sigue lo que de verdad cambió. [keep] es un mapa de toda la foto con
-     * lo que no debe cambiar, como la persona cuando se pide otro cielo.
+     * lo que no debe cambiar, como la persona cuando se pide otro cielo. Si el cambio altera la luz de la
+     * escena, la luz se separa de lo que cambió de contenido, para que lo demás conserve el detalle de la foto;
+     * [subject] es el mapa de la persona, cuya luz puede cambiar distinto.
      */
-    fun patch(zone: Bitmap?, reach: Reach, frame: Frame, result: Bitmap, keep: Plane? = null): Patch {
+    fun patch(zone: Bitmap?, reach: Reach, frame: Frame, result: Bitmap, keep: Plane? = null, subject: Plane? = null): Patch {
         val cut = unpad(result, frame.inner, frame.photo.width, frame.photo.height)
         val win = frame.window
         val size = RectF(
@@ -161,7 +203,7 @@ object RegionEdit {
         val k = min(max(cut.width, cut.height).toFloat() / max(win.width(), win.height()), 1f)
         val w = max((win.width() * k).roundToInt(), 1)
         val h = max((win.height() * k).roundToInt(), 1)
-        if (zone == null) {
+        if (zone == null && !frame.light) {
             val full = Bitmap.createBitmap(MEASURE, max(MEASURE * h / w, 1), Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
             return Patch(cut.downscale(w, h), full, size)
         }
@@ -170,13 +212,17 @@ object RegionEdit {
         val mw = max((w * m).roundToInt(), 8)
         val mh = max((h * m).roundToInt(), 8)
         val inner = Bitmap.createBitmap(frame.photo, frame.inner.left, frame.inner.top, frame.inner.width(), frame.inner.height())
-        val before = pixels(inner.downscale(mw, mh))
+        val sent = pixels(inner.downscale(mw, mh))
         val feather = max(mw, mh) / 130f
-        val drawn = zonePlane(zone, zoneRect(zone, win, frame.fullW, frame.fullH), mw, mh)
+        // Si cambia la luz de toda la foto, no hay una zona: lo que cambió de contenido se descubre al comparar.
+        val drawn = if (zone == null) Plane(mw, mh) else zonePlane(zone, zoneRect(zone, win, frame.fullW, frame.fullH), mw, mh)
         // Una zona aproximada crece antes de suavizarse, para que el original no se trasluzca en su borde.
         val hard = if (reach != Reach.Exact) Filters.extreme(drawn, (feather * 1.5f).roundToInt(), true) else drawn
         val soft = Filters.gauss(hard, feather)
-        val shift = Blend.align(before, pixels(cut.downscale(mw, mh)), soft)
+        val answer = pixels(cut.downscale(mw, mh))
+        // Se alinea con la luz general ya igualada: si no, una foto que se oscurece entera no tendría con qué compararse.
+        val mix = if (frame.light) Blend.mix(sent, answer) else null
+        val shift = Blend.align(mix?.let { Blend.mixed(sent, it) } ?: sent, answer, soft)
 
         val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -195,6 +241,9 @@ object RegionEdit {
             )
         }
         val after = pixels(image.downscale(mw, mh))
+        val light = mix?.let { Blend.light(sent, after, it, subject?.let { m -> sample(m, size, mw, mh) }) }
+        // Con la luz ya igualada, lo que todavía difiere es lo que cambió de contenido.
+        val before = light?.let { Blend.lit(sent, it) } ?: sent
         val field = Blend.colorField(before, after, soft)
         correct(image, field)
         val limit = when (reach) {
@@ -202,13 +251,19 @@ object RegionEdit {
             Reach.Near -> Filters.gauss(Filters.extreme(hard, max(mw, mh) / 26, true), feather * 2)
             Reach.Guide -> inside(frame, mw, mh)
         }
-        if (limit != null && keep != null) {
-            // Se protege el interior; el contorno queda libre para que el pelo se integre con lo nuevo.
-            val core = Filters.gauss(Filters.extreme(sample(keep, size, mw, mh), max(mw, mh) / 48, false), feather * 1.5f)
-            for (i in limit.d.indices) limit.d[i] *= 1f - core.d[i].coerceIn(0f, 1f)
+        val kept = keep?.let { sample(it, size, mw, mh) }
+        if (limit != null && kept != null) {
+            // Se protege el interior; el contorno queda libre para que el pelo se integre con lo nuevo. Ese margen
+            // es más angosto donde no asoma un fondo quemado, para que una cara pequeña no quede a medias.
+            val core = Filters.extreme(kept, max(mw, mh) / 48, false)
+            val slim = Filters.extreme(kept, max(mw, mh) / 128, false)
+            val bright = Filters.extreme(sent.luma(), 1, true)
+            for (i in core.d.indices) core.d[i] = max(core.d[i], slim.d[i] * (1f - Filters.smoothstep(215f, 240f, bright.d[i])))
+            val safe = Filters.gauss(core, feather)
+            for (i in limit.d.indices) limit.d[i] *= 1f - safe.d[i].coerceIn(0f, 1f)
         }
-        val mask = if (limit == null) soft else Blend.follow(before, after, field, soft, limit)
-        return Patch(image, alpha(mask), size)
+        val mask = if (limit == null) soft else Blend.follow(before, after, field, soft.takeIf { zone != null }, limit)
+        return Patch(image, alpha(mask), size, light)
     }
 
     /** 1 en toda la ventana, con un desvanecido en los lados que no son el borde de la foto: ahí no puede haber corte. */

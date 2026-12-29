@@ -34,9 +34,14 @@ import app.celaje.ai.AiException
 import app.celaje.ai.OpenRouter
 import app.celaje.data.json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -90,6 +95,8 @@ class TourTest {
     private fun tap(text: String) = ui.onNodeWithText(text).performClick()
     private fun tool(text: String) = ui.onNodeWithText(text).performScrollTo().performClick()
 
+    private fun press(description: String) = ui.onNodeWithContentDescription(description).performClick()
+
     private fun drag(label: String, by: Float) = ui.onNodeWithContentDescription(label).performScrollTo().performTouchInput {
         swipe(center, Offset(center.x + width * by, center.y), 300)
     }
@@ -98,7 +105,18 @@ class TourTest {
     private class FakeOpenRouter : OpenRouter("prueba") {
         override fun request(path: String, body: JsonObject?): JsonObject = json.parseToJsonElement(
             when (path) {
-                "images/models" -> """{"data":[]}"""
+                "images/models" -> json.encodeToString(
+                    JsonObject.serializer(),
+                    buildJsonObject {
+                        putJsonArray("data") {
+                            // FLUX se queda con pocas para ver el aviso de que no caben todas.
+                            for (id in listOf("google/gemini-nano-banana-3", "openai/gpt-image-2.6-sunburst", "microsoft/mai-image-2.7")) addJsonObject {
+                                put("id", id)
+                                putJsonObject("supported_parameters") { putJsonObject("input_references") { put("max", 14) } }
+                            }
+                        }
+                    },
+                )
                 "chat/completions" -> {
                     val target = if ("Select: " in body.toString())
                         """{\"target\":\"area\",\"items\":[{\"box\":[670,540,1000,995],\"inside\":[[850,800],[740,860]],\"outside\":[]}],\"label\":\"casco\"}"""
@@ -122,9 +140,10 @@ class TourTest {
 
     /** Resta a la máscara abierta algo pedido con palabras y ajusta el pincel. */
     private fun combine() {
+        tap("Forma")
         tap("Restar")
         shot("12b_restar")
-        ui.onNodeWithContentDescription("Qué seleccionar").performScrollTo().performTextInput("el casco")
+        ui.onNodeWithContentDescription("Qué seleccionar").performTextInput("el casco")
         ui.onNodeWithContentDescription("Seleccionar").performClick()
         ui.waitUntilAtLeastOneExists(hasText("menos Casco"), 120_000)
         shot("12c_restada", 300)
@@ -133,10 +152,48 @@ class TourTest {
         ui.waitUntilAtLeastOneExists(hasContentDescription("Vista previa del pincel"), 10_000)
         shot("12d_pincel", 1500)
         ui.onNodeWithContentDescription("Tamaño del pincel").performTouchInput { up() }
-        tap("Ajustes")
+        tap("Pincel")
         tap("Sumar")
         shot("12e_sumar")
         ui.onNodeWithContentDescription("Cancelar").performClick()
+    }
+
+    /** Los pasos dados, un punto con nombre y la vuelta a él. */
+    private fun history() {
+        press("Historial")
+        shot("16b_historial", 2500)
+        tap("Guardar punto")
+        shot("16c_nombre")
+        tap("Guardar")
+        ui.waitUntilAtLeastOneExists(hasText("Punto «Versión 1» guardado"), 10_000)
+        shot("16d_punto")
+        tap("Cambios")
+        ui.onNodeWithContentDescription("Deshacer").performClick()
+        shot("16e_paso_anterior", 1500)
+        ui.onNodeWithText("Puntos guardados · 1").performClick()
+        press("Punto Versión 1")
+        ui.waitUntilAtLeastOneExists(hasText("La foto volvió a «Versión 1»"), 10_000)
+        press("Cerrar historial")
+    }
+
+    /** Adjunta la original y un dibujo hecho sobre la foto. */
+    private fun attach() {
+        press("Adjuntar imágenes o dibujar")
+        shot("17h_adjuntar")
+        tap("La foto original")
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Original: dibujar encima"), 20_000)
+        press("Adjuntar imágenes o dibujar")
+        tap("Dibujar sobre la foto")
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Lienzo para dibujar"), 20_000)
+        val canvas = ui.onNodeWithContentDescription("Lienzo para dibujar")
+        tap("Flecha")
+        canvas.performTouchInput { swipe(Offset(width * 0.2f, height * 0.6f), Offset(width * 0.45f, height * 0.5f), 300) }
+        tap("Círculo")
+        press("Amarillo")
+        canvas.performTouchInput { swipe(Offset(width * 0.45f, height * 0.4f), Offset(width * 0.7f, height * 0.55f), 300) }
+        shot("17i_boceto")
+        tap("Listo")
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Boceto: dibujar encima"), 10_000)
     }
 
     private fun ai() {
@@ -149,6 +206,9 @@ class TourTest {
         tap("Aplicar")
         ui.waitUntilDoesNotExist(hasText("Comparar varios"), 10_000)
         ui.onNodeWithContentDescription("Tu pedido").performTextInput("agrega un globo")
+        shot("17b2_escribiendo", 1500)
+        attach()
+        shot("17b3_pedido", 1500)
         tap("Crear")
         ui.waitUntilAtLeastOneExists(hasText("Comparar"), 90_000)
         ui.waitUntilAtLeastOneExists(hasText("Descartar"), 90_000)
@@ -159,7 +219,7 @@ class TourTest {
         shot("17e_elegido", 2500)
         // El resultado se puede refinar: ver su máscara y cambiar de dónde parte.
         tap("Refinar")
-        ui.waitUntilAtLeastOneExists(hasText("Empezar desde"), 10_000)
+        ui.waitUntilAtLeastOneExists(hasText("Partir de"), 10_000)
         ui.onNodeWithText("Ver máscara").performScrollTo().performClick()
         shot("17e2_mascara", 2500)
         // El análisis de la capa nueva ocupa todos los núcleos del emulador.
@@ -171,15 +231,17 @@ class TourTest {
         shot("17e3_mascara_todo", 6000)
         ui.onNodeWithText("Lo que cambió").performScrollTo().performClick()
         ui.waitUntilAtLeastOneExists(hasText("Lo que cambió") and isSelected(), 60_000)
-        ui.onNodeWithText("Listo").performScrollTo().performClick()
+        press("Listo")
+        ui.onNodeWithText("Capas · 1").performScrollTo().performClick()
         ui.waitUntilAtLeastOneExists(hasText("Agregar un globo"), 10_000)
         shot("17f_capa", 2500)
         // El lápiz empieza a pintar sin elegir nada antes.
         val photo = ui.onNodeWithContentDescription("Foto en edición").fetchSemanticsNode().boundsInWindow
         stylus(photo.left + photo.width * 0.3f, photo.top + photo.height * 0.35f, photo.width * 0.3f)
         shot("17g_lapiz", 1500)
-        ui.onNodeWithText("Deshacer trazo").performScrollTo().assertExists()
-        ui.onNodeWithText("Automática").performScrollTo().performClick()
+        press("Deshacer trazo")
+        press("Listo")
+        press("Cerrar IA")
     }
 
     private fun stylus(x: Float, y: Float, length: Float) {
@@ -238,12 +300,22 @@ class TourTest {
         tap("Sujeto")
         shot("12_sujeto", 700)
         combine()
-        drag("Exposición", 0.1f)
-        tap("Listo")
         ui.onNodeWithText("menos Casco").assertExists()
-        ui.onNodeWithText("Radial").performScrollTo().performClick()
+        tap("Luz")
+        drag("Exposición", 0.1f)
+        tap("Color")
+        drag("Temperatura", 0.2f)
+        drag("Tono", 0.15f)
+        shot("12f_color", 1500)
+        ui.onNodeWithContentDescription("Colorear").performScrollTo()
+        shot("12g_tinte")
+        press("Listo")
+        press("Nueva máscara")
+        tap("Radial")
         shot("13_radial", 2500)
-        tap("Listo")
+        press("Listo")
+        shot("13b_tira", 2500)
+        press("Cerrar máscaras")
         tool("Encuadre")
         drag("Enderezar", 0.12f)
         shot("14_encuadre")
@@ -252,6 +324,7 @@ class TourTest {
         tool("Corregir")
         ui.onNodeWithContentDescription("Foto en edición").performTouchInput { down(Offset(width * 0.75f, height * 0.4f)); up() }
         shot("16_corregir")
+        history()
         ai()
         tap("Exportar")
         shot("18_exportar")

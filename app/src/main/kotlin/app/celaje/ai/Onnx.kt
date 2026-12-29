@@ -12,14 +12,9 @@ class Onnx(private val context: Context) {
 
     /** Con [safe] se usa la configuración más conservadora, para reintentar tras un fallo. */
     fun open(name: String, safe: Boolean): OrtSession {
-        // Se abre desde un archivo para no cargar el modelo entero en la memoria de Java.
-        val file = File(context.noBackupFilesDir, "models-v1/$name")
-        if (!file.exists()) {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.path + ".tmp")
-            context.assets.open("models/$name").use { i -> tmp.outputStream().use { i.copyTo(it) } }
-            tmp.renameTo(file)
-        }
+        // Los modelos van comprimidos dentro de la app. Se descomprimen en un archivo de paso, para no cargarlos
+        // enteros en la memoria de Java, y se borra al abrirlos: dejar una copia duplicaría lo que ocupa la app.
+        val file = File(context.cacheDir, "modelo.onnx")
         val options = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(if (safe) 1 else Device.limits.threads)
             setOptimizationLevel(if (safe) OrtSession.SessionOptions.OptLevel.BASIC_OPT else OrtSession.SessionOptions.OptLevel.ALL_OPT)
@@ -28,6 +23,13 @@ class Onnx(private val context: Context) {
             // Sin arena el pico de memoria baja unos 250 MB y el tiempo no cambia.
             setCPUArenaAllocator(false)
         }
-        return options.use { env.createSession(file.path, it) }
+        return options.use {
+            try {
+                context.assets.open("models/$name").use { i -> file.outputStream().use { o -> i.copyTo(o, 1 shl 18) } }
+                env.createSession(file.path, it)
+            } finally {
+                file.delete()
+            }
+        }
     }
 }

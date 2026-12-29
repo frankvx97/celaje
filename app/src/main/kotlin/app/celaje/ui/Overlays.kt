@@ -1,8 +1,5 @@
 package app.celaje.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,17 +14,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,14 +44,12 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.celaje.model.Crop
 import app.celaje.model.Heal
 import app.celaje.model.MaskKind
 import app.celaje.model.Pt
 import app.celaje.render.Geometry
-import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -66,28 +57,6 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
-
-/** Mensaje breve que se retira solo. */
-@Composable
-fun BoxScope.Notice(text: String?, onGone: () -> Unit) {
-    var last by remember { mutableStateOf("") }
-    LaunchedEffect(text) {
-        if (text != null) {
-            last = text
-            delay(3800)
-            onGone()
-        }
-    }
-    AnimatedVisibility(
-        text != null, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 104.dp),
-        enter = fadeIn(), exit = fadeOut(),
-    ) {
-        Text(
-            text ?: last, style = MaterialTheme.typography.bodyMedium, color = Ink.back, textAlign = TextAlign.Center,
-            modifier = Modifier.background(Ink.text, RoundedCornerShape(14.dp)).clickable { onGone() }.padding(horizontal = 18.dp, vertical = 12.dp),
-        )
-    }
-}
 
 /** Velo que bloquea la pantalla mientras hay un trabajo en curso. */
 @Composable
@@ -116,6 +85,7 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
     var cursor by remember { mutableStateOf<Offset?>(null) }
     val doTap by rememberUpdatedState { at: Offset ->
         when {
+            m.history -> Unit
             picking && m.tool == Tool.Masks -> m.pickColor(at)
             picking && m.tool == Tool.Blur -> m.focusAt(at)
             m.tool == Tool.Heal -> m.healTap(at)
@@ -161,7 +131,7 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
                             mode = 1
                             if (painting) m.strokeStart(down.position)
                             else {
-                                grab = Grab.find(m, down.position, 34.dp.toPx())
+                                grab = if (m.history) null else Grab.find(m, down.position, 34.dp.toPx())
                                 if (grab != null) m.begin()
                             }
                         }
@@ -204,7 +174,7 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
         },
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            if (m.canvas == Size.Zero || !m.ready || m.comparing) return@Canvas
+            if (m.canvas == Size.Zero || !m.ready || m.comparing || m.history) return@Canvas
             if (m.tool == Tool.Masks && !m.brushing) maskGuides(m)
             if (m.tool == Tool.Heal) healGuides(m)
             if (m.tool == Tool.Ai) zoneOverlay(m)

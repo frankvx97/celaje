@@ -2,6 +2,7 @@ package app.celaje.ai
 
 import app.celaje.render.Filters
 import app.celaje.render.Plane
+import app.celaje.render.Relight
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -122,12 +123,175 @@ object Blend {
     }
 
     /**
+     * Mezcla de canales, igual en toda la foto, que mejor explica el resultado. Solo se usa si hace falta, como
+     * al pasar a blanco y negro; para lo demás basta con ajustar cada canal.
+     */
+    fun mix(photo: Pixels, result: Pixels): FloatArray {
+        val x = Array(3) { calm(photo.plane(16 - 8 * it)).d }
+        val y = Array(3) { calm(result.plane(16 - 8 * it)).d }
+        val seen = sure(photo).d
+        fun fit(cross: Boolean): Pair<FloatArray, Float> {
+            val m = Relight.SAME.copyOf()
+            var weight = seen
+            var error = 0f
+            repeat(4) {
+                for (c in 0..2) {
+                    // Ecuaciones normales, con una leve preferencia por no mezclar.
+                    val n = Array(4) { DoubleArray(5) }
+                    for (i in weight.indices) {
+                        val k = weight[i].toDouble()
+                        if (k == 0.0) continue
+                        val v = doubleArrayOf(x[0][i].toDouble(), x[1][i].toDouble(), x[2][i].toDouble(), 1.0)
+                        if (!cross) for (q in 0..2) if (q != c) v[q] = 0.0
+                        for (r in 0..3) {
+                            for (q in 0..3) n[r][q] += k * v[r] * v[q]
+                            n[r][4] += k * v[r] * y[c][i]
+                        }
+                    }
+                    val ridge = 1.0 + weight.sum() * 4.0
+                    for (r in 0..3) {
+                        n[r][r] += ridge * (if (r == 3) 0.01 else 1.0)
+                        if (r == c) n[r][4] += ridge
+                    }
+                    solve(n).forEachIndexed { q, v -> m[c * 4 + q] = v.toFloat() }
+                }
+                val off = FloatArray(seen.size) { i ->
+                    var d = 0f
+                    for (c in 0..2) d = max(d, abs(m[c * 4] * x[0][i] + m[c * 4 + 1] * x[1][i] + m[c * 4 + 2] * x[2][i] + m[c * 4 + 3] - y[c][i]))
+                    d
+                }
+                weight = FloatArray(seen.size) { seen[it] * (1f - Filters.smoothstep(40f, 90f, off[it])) }
+                // Lo que no se explica cuenta, pero hasta un tope.
+                error = off.indices.sumOf { (seen[it] * minOf(off[it], 60f)).toDouble() }.toFloat()
+            }
+            return m to error
+        }
+        val (mixed, a) = fit(true)
+        val (plain, b) = fit(false)
+        return if (a < b * 0.6f) mixed else plain
+    }
+
+    private fun solve(n: Array<DoubleArray>): DoubleArray {
+        for (p in n.indices) {
+            val best = (p until n.size).maxBy { abs(n[it][p]) }
+            val t = n[p]; n[p] = n[best]; n[best] = t
+            for (r in n.indices) if (r != p) {
+                val k = n[r][p] / n[p][p]
+                for (q in p..n.size) n[r][q] -= k * n[p][q]
+            }
+        }
+        return DoubleArray(n.size) { n[it][n.size] / n[it][it] }
+    }
+
+    /** Lo quemado no dice nada de la luz. */
+    private fun sure(photo: Pixels) = calm(photo.luma().map { 1f - Filters.smoothstep(235f, 252f, it) }).map { it * it }
+
+    /** Sin la trama fina: los modelos la suavizan, y al compararla parecería que bajó el contraste. */
+    private fun calm(p: Plane) = Filters.box(p, max(max(p.w, p.h) / 190, 1))
+
+    fun mixed(p: Pixels, m: FloatArray): Pixels = lit(p, Relight(m, Array(3) { Plane(p.w, p.h).map { 1f } }, Array(3) { Plane(p.w, p.h) }))
+
+    /** [light] tiene que haberse medido al mismo tamaño que la imagen. */
+    fun lit(p: Pixels, light: Relight) = Pixels(p.w, p.h, IntArray(p.px.size) { i ->
+        val c = p.px[i]
+        val m = light.mix
+        var out = 255 shl 24
+        for (n in 0..2) {
+            val v = m[n * 4] * (c shr 16 and 255) + m[n * 4 + 1] * (c shr 8 and 255) + m[n * 4 + 2] * (c and 255) + m[n * 4 + 3]
+            out = out or ((light.a[n].d[i] * v + light.b[n].d[i] + 0.5f).toInt().coerceIn(0, 255) shl (16 - 8 * n))
+        }
+        out
+    })
+
+    /**
+     * Qué luz le dio el modelo a la escena, medida donde el contenido es el mismo. Sirve para aplicársela
+     * a la foto original sin perder su detalle. [mix] es la mezcla de canales ya medida y [part], el mapa de la
+     * persona: su luz se mide aparte, para que un cambio en ella o en el fondo no deje un halo en el contorno.
+     */
+    fun light(photo: Pixels, result: Pixels, mix: FloatArray, part: Plane? = null): Relight {
+        val x = Array(3) { c ->
+            calm(Plane(photo.w, photo.h, FloatArray(photo.px.size) {
+                val p = photo.px[it]
+                mix[c * 4] * (p shr 16 and 255) + mix[c * 4 + 1] * (p shr 8 and 255) + mix[c * 4 + 2] * (p and 255) + mix[c * 4 + 3]
+            }))
+        }
+        val y = Array(3) { calm(result.plane(16 - 8 * it)) }
+        val base = sure(photo)
+        val inside = part?.let { steadyLight(x, y, base.zip(it) { b, k -> b * k * k }) }
+        val outside = part?.let { steadyLight(x, y, base.zip(it) { b, k -> b * (1f - k) * (1f - k) }) }
+        val (a, b) = if (part == null || inside == null || outside == null) {
+            steadyLight(x, y, base) ?: Slopes(Array(3) { base.map { 1f } }, Array(3) { Plane(photo.w, photo.h) })
+        } else {
+            fun join(p: Plane, q: Plane) = Plane(p.w, p.h, FloatArray(p.d.size) { p.d[it] * part.d[it] + q.d[it] * (1f - part.d[it]) })
+            Slopes(Array(3) { join(inside.a[it], outside.a[it]) }, Array(3) { join(inside.b[it], outside.b[it]) })
+        }
+        return Relight(mix, a, b)
+    }
+
+    private class Slopes(val a: Array<Plane>, val b: Array<Plane>) {
+        operator fun component1() = a
+        operator fun component2() = b
+    }
+
+    /**
+     * Descarta de a poco lo que ningún cambio de luz explica: primero lo que se aparta mucho de sus alrededores,
+     * como un objeto nuevo, y después lo que no calza de cerca. Null si no hay de dónde medir.
+     */
+    private fun steadyLight(x: Array<Plane>, y: Array<Plane>, base: Plane): Slopes? {
+        val side = max(base.w, base.h)
+        val least = base.d.size * 0.004f
+        if (base.d.sum() < least) return null
+        fun without(weight: Plane, l: Slopes, from: Float, to: Float): Plane {
+            val off = Plane(base.w, base.h)
+            for (c in 0..2) for (i in off.d.indices) off.d[i] = max(off.d[i], abs(l.a[c].d[i] * x[c].d[i] + l.b[c].d[i] - y[c].d[i]))
+            return weight.zip(Filters.box(off, 1)) { k, d -> k * (1f - Filters.smoothstep(from, to, d)) }
+        }
+        val wide = fitLight(x, y, base, max(side / 6, 4))
+        val same = without(base, wide, 45f, 90f)
+        if (same.d.sum() < least) return wide
+        val r = max(side / 32, 2)
+        val first = fitLight(x, y, same, r)
+        val weight = without(same, first, 22f, 55f)
+        return if (weight.d.sum() < least) first else fitLight(x, y, weight, r)
+    }
+
+    /** Ajuste lineal por vecindades de radio [r]. Lejos de lo que se puede medir vale el de toda la foto. */
+    private fun fitLight(x: Array<Plane>, y: Array<Plane>, weight: Plane, r: Int): Slopes {
+        val far = 0.02f
+        val total = weight.d.sum()
+        val near = Filters.box(weight, r)
+        fun mean(p: Plane): Plane {
+            val k = p.zip(weight) { v, m -> v * m }
+            val all = k.d.sum() / total
+            return Filters.box(k, r).zip(near) { v, n -> (v + far * all) / (n + far) }
+        }
+        val a = arrayOfNulls<Plane>(3)
+        val b = arrayOfNulls<Plane>(3)
+        for (c in 0..2) {
+            val mx = mean(x[c])
+            val my = mean(y[c])
+            val xy = mean(x[c].zip(y[c]) { p, q -> p * q })
+            val xx = mean(x[c].map { it * it })
+            val slope = Plane(mx.w, mx.h, FloatArray(mx.d.size) {
+                ((xy.d[it] - mx.d[it] * my.d[it] + 60f) / (xx.d[it] - mx.d[it] * mx.d[it] + 60f)).coerceIn(0.4f, 2f)
+            })
+            val rise = Plane(mx.w, mx.h, FloatArray(mx.d.size) { my.d[it] - slope.d[it] * mx.d[it] })
+            val sure = near.map { it + far }
+            val even = Filters.box(sure, r)
+            fun smooth(p: Plane) = Filters.box(p.zip(sure) { v, n -> v * n }, r).zip(even) { v, n -> v / n }
+            a[c] = smooth(slope)
+            b[c] = smooth(rise)
+        }
+        return Slopes(a.requireNoNulls(), b.requireNoNulls())
+    }
+
+    /**
      * Máscara de lo que el modelo cambió a partir de una guía aproximada. Toma los cambios que tocan
      * la guía y los sigue hasta donde lleguen, para que el borde caiga donde la foto y el resultado
      * ya coinciden. [reach] dice hasta dónde se permite (1) o no (0) salirse. Si no se distingue
-     * ningún cambio, devuelve la guía tal cual.
+     * ningún cambio, devuelve la guía tal cual. Con [guide] en null busca en toda la foto y puede no haber nada.
      */
-    fun follow(photo: Pixels, result: Pixels, field: Array<Plane>, guide: Plane, reach: Plane): Plane {
+    fun follow(photo: Pixels, result: Pixels, field: Array<Plane>, guide: Plane?, reach: Plane): Plane {
         val w = photo.w
         val h = photo.h
         val side = max(w, h)
@@ -146,7 +310,7 @@ object Blend {
         }
         d = Filters.box(d, max(side / 256, 1))
         // Cerca de la guía basta un cambio leve; lejos tiene que ser claro, porque los modelos retocan todo un poco.
-        val near = Filters.gauss(Filters.extreme(guide, side / 20, true), side / 40f)
+        val near = guide?.let { Filters.gauss(Filters.extreme(it, side / 20, true), side / 40f) } ?: Plane(w, h)
         val changed = Plane(w, h, FloatArray(w * h) {
             val far = 1f - near.d[it].coerceIn(0f, 1f)
             max(
@@ -158,7 +322,7 @@ object Blend {
         val kept = BooleanArray(w * h)
         val queue = IntArray(w * h)
         var tail = 0
-        for (i in kept.indices) if (guide.d[i] > 0.5f && linked.d[i] > 0.5f) {
+        for (i in kept.indices) if ((guide == null || guide.d[i] > 0.5f) && linked.d[i] > 0.5f) {
             kept[i] = true
             queue[tail++] = i
         }
@@ -178,7 +342,7 @@ object Blend {
             if (i < w * (h - 1)) visit(i + w)
         }
         val part = Plane(w, h, FloatArray(w * h) { if (kept[it]) changed.d[it] else 0f })
-        if (part.d.count { it > 0.5f } < max(w * h / 1500, 12)) return guide.zip(reach) { g, r -> g * r }
+        if (part.d.count { it > 0.5f } < max(w * h / 1500, 12)) return guide?.zip(reach) { g, r -> g * r } ?: Plane(w, h)
         // Cierra huecos y deja un margen para incluir sombras y contornos.
         val grown = Filters.extreme(Filters.extreme(part, side / 28, true), side / 64, false)
         val soft = Filters.gauss(grown, side / 110f)

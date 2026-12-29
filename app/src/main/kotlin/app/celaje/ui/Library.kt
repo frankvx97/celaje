@@ -89,7 +89,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     var album by mutableStateOf<String?>(null)
     var onlyEdited by mutableStateOf(false)
     var selection by mutableStateOf<Set<Uri>>(emptySet())
-    var message by mutableStateOf<String?>(null)
+    var message by mutableStateOf<Toast?>(null)
     var busy by mutableStateOf<String?>(null)
         private set
     var version by mutableIntStateOf(0)
@@ -137,7 +137,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.Default) { runCatching { work(u) } }.onSuccess { ok++ }
             }
             busy = null
-            message = if (ok == list.size) done(ok) else "${done(ok)} (${list.size - ok} con error)"
+            message = if (ok == list.size) success(done(ok)) else warning("${done(ok)} (${list.size - ok} con error)")
             refresh()
         }
     }
@@ -182,7 +182,7 @@ fun LibraryScreen(model: LibraryModel, onOpen: (Uri) -> Unit, onSettings: () -> 
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
         if (u != null) runCatching { Photos.import(context, u) }.onSuccess(onOpen)
-            .onFailure { model.message = "No se pudo abrir esa foto" }
+            .onFailure { model.message = failure("No se pudo abrir esa foto") }
     }
     fun pick() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
 
@@ -232,7 +232,7 @@ fun LibraryScreen(model: LibraryModel, onOpen: (Uri) -> Unit, onSettings: () -> 
             ToolButton(Icons.Rounded.RestartAlt, "Restablecer") { model.reset() }
         }
         Working(model.busy, -1f)
-        Notice(model.message) { model.message = null }
+        ToastHost(model.message, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { model.message = null }
     }
 }
 

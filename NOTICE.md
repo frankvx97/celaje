@@ -9,3 +9,4 @@
 | [Manrope](https://github.com/googlefonts/manrope) | Tipografía | SIL OFL 1.1 |
 | AndroidX, Jetpack Compose y Material Icons | Interfaz | Apache-2.0 |
 | kotlinx.serialization | Lectura y escritura de datos | Apache-2.0 |
+| [mobile-app-ui-design](https://github.com/ceorkm/mobile-app-ui-design) (solo en `.claude/skills`, no va en la app) | Guía de diseño para el desarrollo | MIT |

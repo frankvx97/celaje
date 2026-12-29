@@ -1,5 +1,8 @@
 package app.celaje.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,9 +12,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -21,17 +27,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Gesture
@@ -39,10 +48,13 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Photo
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -61,13 +73,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.celaje.ContraluzApp
+import app.celaje.ai.Extra
 import app.celaje.ai.ModelCatalog
 import app.celaje.ai.ModelInfo
 import app.celaje.ai.Recommended
@@ -94,14 +108,19 @@ private val ZoneBase.icon: ImageVector
         ZoneBase.All -> Icons.Rounded.Photo
     }
 
+private enum class Tab { Change, Style, Layers }
+
+/** Todo lo de IA, en su propio panel: al escribir solo quedan la foto y el pedido. */
 @Composable
-fun AiPanel(m: EditorModel, onSettings: () -> Unit) {
+fun AiPanel(m: EditorModel, writing: Boolean, onSettings: () -> Unit) {
     val s = m.studio
-    var style by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(Tab.Change) }
     LaunchedEffect(Unit) { s.enter() }
+    val layers = m.edit.layers.size
+    if (tab == Tab.Layers && layers == 0) tab = Tab.Change
     when {
-        !m.hasKey -> Scroll {
-            Section("Edita describiendo lo que quieres")
+        !m.hasKey -> Column {
+            SheetHeader("Edita con tus palabras", "Cerrar IA", { m.leaveTool() })
             Text(
                 "Conecta tu cuenta de OpenRouter para pedir cambios y estilos con tus palabras. Pagas solo lo que uses, directo a OpenRouter.",
                 style = MaterialTheme.typography.bodyMedium, color = Ink.soft, modifier = Modifier.padding(horizontal = 20.dp),
@@ -110,93 +129,150 @@ fun AiPanel(m: EditorModel, onSettings: () -> Unit) {
         }
         s.retouching != null -> RetouchPanel(m)
         s.candidates.isNotEmpty() || s.working -> ResultsPanel(m)
+        s.pen != null && s.marking -> PaintPanel(m)
         else -> Column {
-            Box(Modifier.weight(1f)) {
-                Scroll {
-                    ChipRow {
-                        Chip("Cambiar una zona", !style) { style = false }
-                        Chip("Ajustar estilo", style) { style = true; s.automaticZone() }
-                    }
-                    if (style) StylePanel(m) else ZonePanel(m)
+            if (!writing) Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconAction(Icons.Rounded.Close, "Cerrar IA", tint = Ink.soft) { m.leaveTool() }
+                ChipRow {
+                    Chip("Cambiar", tab == Tab.Change) { tab = Tab.Change }
+                    Chip("Estilo", tab == Tab.Style) { tab = Tab.Style }
+                    if (layers > 0) Chip("Capas · $layers", tab == Tab.Layers) { tab = Tab.Layers }
+                }
+            } else Spacer(Modifier.height(12.dp))
+            when (tab) {
+                Tab.Change -> ChangePanel(m, writing)
+                Tab.Style -> StylePanel(m, writing)
+                Tab.Layers -> Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
+                    m.edit.layers.asReversed().forEach { LayerRow(m, it) }
                 }
             }
-            // Siempre a la vista, aunque la pintura o las capas ocupen el resto del panel.
-            if (!style) CreateRow(m)
         }
     }
 }
 
-/** Campo para escribir el pedido. */
+/** Caja del pedido: las imágenes adjuntas, el texto y, abajo, sus acciones. Al escribir, las imágenes se encogen para cederle alto a la foto. */
 @Composable
-private fun Prompt(text: String, hint: String, onChange: (String) -> Unit) = BasicTextField(
-    text, onChange,
-    Modifier.fillMaxWidth().padding(horizontal = 16.dp).background(Ink.raised, RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 13.dp)
-        .semantics { contentDescription = "Tu pedido" },
-    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink.text), cursorBrush = SolidColor(Ink.accent), minLines = 2, maxLines = 5,
-    decorationBox = { inner ->
-        Box {
-            if (text.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = Ink.faint)
-            inner()
+private fun Composer(m: EditorModel, hint: String, writing: Boolean, actions: @Composable RowScope.() -> Unit) {
+    val s = m.studio
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).background(Ink.raised, RoundedCornerShape(22.dp)).padding(6.dp)) {
+        if (writing && s.attachments.isNotEmpty()) Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            s.attachments.forEach { AttachmentImage(it, Modifier.size(32.dp)) }
+        } else if (s.attachments.isNotEmpty() || s.attaching) LazyRow(contentPadding = PaddingValues(start = 6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            items(s.attachments, key = { it.id }) { AttachmentTile(it, { s.drawing = it }) { s.detach(it) } }
+            if (s.attaching) item {
+                Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), color = Ink.accent, strokeWidth = 2.5.dp) }
+            }
         }
-    },
+        PromptField(s.wish, hint, "Tu pedido", Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp), maxLines = if (writing) 4 else 5) { s.wish = it }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AttachButton(s)
+            actions()
+        }
+    }
+}
+
+@Composable
+private fun AttachmentImage(a: Attachment, modifier: Modifier) = Image(
+    remember(a.image) { a.image.asImageBitmap() }, a.label, modifier.clip(RoundedCornerShape(10.dp)).border(1.dp, Ink.line, RoundedCornerShape(10.dp)),
+    contentScale = ContentScale.Crop,
 )
 
+/** Tocar la imagen permite dibujar encima; la X, en la esquina de afuera, la quita. */
 @Composable
-private fun ZonePanel(m: EditorModel) {
-    val s = m.studio
-    val focus = LocalFocusManager.current
-    Prompt(s.wish, if (s.automatic) "Escribe qué cambiar y dónde: «quita el poste de la derecha»" else "Escribe qué cambiar en la zona marcada") { s.wish = it }
-    ChipRow {
-        Chip("Automática", s.automatic, icon = Icons.Rounded.AutoAwesome) { s.automaticZone() }
-        Chip("Pintar", s.pen == Pen.Paint, icon = Icons.Rounded.Brush) { focus.clearFocus(); s.pickPen(Pen.Paint) }
-        Chip("Rodear", s.pen == Pen.Lasso, icon = Icons.Rounded.Gesture) { focus.clearFocus(); s.pickPen(Pen.Lasso) }
-        ZoneBase.entries.forEach { b -> Chip(b.label, s.base == b, icon = b.icon) { s.pickBase(b) } }
-    }
-    if (s.pen != null || s.strokes.isNotEmpty()) ChipRow {
-        if (s.pen != null) {
-            Chip("Sumar", !s.erasing) { s.erasing = false }
-            Chip("Borrar", s.erasing) { s.erasing = true }
+private fun AttachmentTile(a: Attachment, onDraw: () -> Unit, onRemove: () -> Unit) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(Modifier.size(92.dp)) {
+        Box(
+            Modifier.align(Alignment.BottomStart).size(76.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onDraw)
+                .clearAndSetSemantics { contentDescription = "${a.label}: dibujar encima"; onClick { onDraw(); true } },
+        ) { AttachmentImage(a, Modifier.fillMaxSize()) }
+        Box(Modifier.align(Alignment.TopEnd).size(44.dp).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(24.dp).background(Ink.back, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Close, "Quitar ${a.label.lowercase()}", Modifier.size(15.dp), tint = Ink.text)
+            }
         }
-        Chip("Borde exacto", s.exact) { s.exact = !s.exact }
-        if (s.strokes.isNotEmpty()) Chip("Deshacer trazo", false, icon = Icons.AutoMirrored.Rounded.Undo) { s.undoStroke() }
     }
-    if (s.pen == Pen.Paint) BrushControls(m)
-    if (m.edit.layers.isNotEmpty()) {
-        Section("Capas")
-        m.edit.layers.asReversed().forEach { LayerRow(m, it) }
-    } else if (s.wish.isEmpty() && s.automatic) ChipRow { IDEAS.forEach { t -> Chip(t, false) { s.wish = t } } }
-    Text(
-        when {
-            s.base == ZoneBase.All -> "Se regenera la foto completa y puede perder detalle fino. Para cuidarla, elige solo la zona que quieres cambiar."
-            s.exact -> "El cambio no se sale de lo que pintaste. Desactiva «Borde exacto» si prefieres que la IA complete lo que marcaste."
-            s.pen != null -> "Pinta más o menos dónde: es una guía y la IA completa el resto. Pinta con el dedo y usa dos dedos para acercar y mover la foto. Si tu teléfono tiene lápiz, también funciona y su botón borra."
-            else -> "Solo cambia la zona elegida y el resultado queda en una capa aparte. Se envía una copia de esa parte a OpenRouter; en modo automático, también una copia reducida de la foto."
-        },
-        style = MaterialTheme.typography.bodySmall, color = Ink.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-    )
+    Text(a.label, Modifier.padding(top = 3.dp, end = 16.dp), style = MaterialTheme.typography.labelSmall, color = Ink.soft)
 }
 
-/** Modelos con los que se creará el cambio y el botón para hacerlo. */
 @Composable
-private fun CreateRow(m: EditorModel) {
+private fun AttachButton(s: AiStudio) = Box {
+    val focus = LocalFocusManager.current
+    var open by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(AiStudio.MAX_IMAGES)) { if (it.isNotEmpty()) s.addPhotos(it) }
+    IconAction(Icons.Rounded.Add, "Adjuntar imágenes o dibujar", enabled = s.roomForImages > 0 && !s.attaching) { focus.clearFocus(); open = true }
+    DropdownMenu(open, { open = false }, containerColor = Ink.raised) {
+        @Composable
+        fun item(icon: ImageVector, title: String, note: String, f: () -> Unit) = DropdownMenuItem(
+            {
+                Column {
+                    Text(title, style = MaterialTheme.typography.bodyMedium, color = Ink.text)
+                    Text(note, style = MaterialTheme.typography.bodySmall, color = Ink.soft)
+                }
+            },
+            { open = false; f() }, leadingIcon = { Icon(icon, null, tint = Ink.accent) }, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        )
+        item(Icons.Rounded.PhotoLibrary, "Imágenes de referencia", "Otra toma, un cielo o un estilo") {
+            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+        item(Icons.Rounded.Draw, "Dibujar sobre la foto", "Flechas, círculos y bocetos") { s.startSketch() }
+        if (s.attachments.none { it.role == Extra.Role.Original }) item(Icons.Rounded.Photo, "La foto original", "Sin ningún cambio") { s.addOriginal() }
+    }
+}
+
+@Composable
+private fun ChangePanel(m: EditorModel, writing: Boolean) {
     val s = m.studio
     val focus = LocalFocusManager.current
     var choosing by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Composer(m, if (s.automatic) "Qué cambiar y dónde: «quita el poste de la derecha»" else "Qué cambiar en la zona marcada", writing) {
         Row(
-            Modifier.weight(1f).clip(CircleShape).border(1.dp, Ink.line, CircleShape).clickable { focus.clearFocus(); choosing = true }
-                .semantics { contentDescription = "Elegir modelos" }.padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+            Modifier.weight(1f).clip(CircleShape).clickable { focus.clearFocus(); choosing = true }
+                .semantics { contentDescription = "Elegir modelos" }.padding(horizontal = 10.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                s.models.first().name + if (s.models.size > 1) " y ${s.models.size - 1} más" else "", Modifier.weight(1f),
-                style = MaterialTheme.typography.labelLarge, color = Ink.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                s.models.first().name + if (s.models.size > 1) " y ${s.models.size - 1} más" else "", Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.labelLarge, color = Ink.soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Icon(Icons.Rounded.ExpandMore, null, Modifier.size(20.dp), tint = Ink.soft)
         }
         PrimaryButton("Crear", enabled = s.canCreate, icon = Icons.Rounded.AutoAwesome) { focus.clearFocus(); s.create() }
     }
     if (choosing) ModelPicker(s.models, { choosing = false }) { s.choose(it); choosing = false }
+    if (writing) return Spacer(Modifier.height(12.dp))
+    ChipRow {
+        Chip("Automática", s.automatic, icon = Icons.Rounded.AutoAwesome) { s.automaticZone() }
+        Chip("Pintar", false, icon = Icons.Rounded.Brush) { s.pickPen(Pen.Paint) }
+        Chip("Rodear", false, icon = Icons.Rounded.Gesture) { s.pickPen(Pen.Lasso) }
+        ZoneBase.entries.forEach { b -> Chip(b.label, s.base == b, icon = b.icon) { s.pickBase(b) } }
+    }
+    if (s.wish.isEmpty() && s.automatic && s.attachments.isEmpty()) ChipRow(Modifier.padding(bottom = 4.dp)) { IDEAS.forEach { t -> Chip(t, false) { s.wish = t } } }
+    else Text(
+        when {
+            s.base == ZoneBase.All -> "Se regenera la foto completa y puede perder detalle fino."
+            s.attachments.isNotEmpty() -> "Las imágenes adjuntas también se envían a OpenRouter. Toca una para dibujar encima."
+            else -> "Solo cambia la zona elegida, en una capa aparte. Esa parte de la foto se envía a OpenRouter."
+        },
+        style = MaterialTheme.typography.bodySmall, color = Ink.soft, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+    )
+}
+
+/** Marcar la zona a mano. El pedido se guarda mientras tanto para dejarle el lugar a la foto. */
+@Composable
+private fun PaintPanel(m: EditorModel) = Column {
+    val s = m.studio
+    SheetHeader("Marca la zona", null, {}, subtitle = if (s.exact) "El cambio no se saldrá de lo que pintes" else "Más o menos: la IA completa el resto") {
+        if (s.strokes.isNotEmpty()) IconAction(Icons.AutoMirrored.Rounded.Undo, "Deshacer trazo", tint = Ink.soft) { s.undoStroke() }
+        IconAction(Icons.Rounded.Check, "Listo", tint = Ink.accent) { s.closePen() }
+    }
+    ChipRow {
+        Chip("Pintar", s.pen == Pen.Paint, icon = Icons.Rounded.Brush) { if (s.pen != Pen.Paint) s.pickPen(Pen.Paint) }
+        Chip("Rodear", s.pen == Pen.Lasso, icon = Icons.Rounded.Gesture) { if (s.pen != Pen.Lasso) s.pickPen(Pen.Lasso) }
+        Chip("Borrar", s.erasing) { s.erasing = !s.erasing }
+        Chip("Borde exacto", s.exact) { s.exact = !s.exact }
+    }
+    if (s.pen == Pen.Paint) BrushControls(m)
+    Spacer(Modifier.height(8.dp))
 }
 
 private val OPACITY = Param("layer.opacity", "Opacidad", 0f, 100f, default = 100f)
@@ -223,10 +299,12 @@ private fun LayerRow(m: EditorModel, l: Layer) {
 }
 
 @Composable
-private fun RetouchPanel(m: EditorModel) = Scroll {
+private fun RetouchPanel(m: EditorModel) = Column {
     val s = m.studio
+    SheetHeader("Refinar la máscara", null, {}, subtitle = "Pinta donde el cambio sobra o donde falta") {
+        IconAction(Icons.Rounded.Check, "Listo", tint = Ink.accent) { s.retouch(null) }
+    }
     ChipRow {
-        Chip("Listo", false, icon = Icons.Rounded.Check) { s.retouch(null) }
         Chip("Mostrar cambio", !s.erasing) { s.erasing = false }
         Chip("Volver a la original", s.erasing) { s.erasing = true }
         Chip("Ver máscara", s.showMask, icon = Icons.Rounded.Visibility) { s.showMask = !s.showMask }
@@ -234,12 +312,10 @@ private fun RetouchPanel(m: EditorModel) = Scroll {
     BrushControls(m)
     val layer = m.edit.layers.find { it.id == s.retouching }
     LaunchedEffect(layer, s.showMask) { s.refreshMask() }
-    Section("Empezar desde")
-    ChipRow { MaskStart.entries.forEach { f -> Chip(f.label, layer != null && s.startOf(layer) == f) { layer?.let { s.startMask(it.id, f) } } } }
-    Text(
-        "Pinta sobre la foto para recuperar la original donde el cambio sobra, o para mostrar más del cambio donde falta.",
-        style = MaterialTheme.typography.bodySmall, color = Ink.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-    )
+    ChipRow {
+        Text("Partir de", style = MaterialTheme.typography.labelMedium, color = Ink.soft)
+        MaskStart.entries.forEach { f -> Chip(f.label, layer != null && s.startOf(layer) == f) { layer?.let { s.startMask(it.id, f) } } }
+    }
 }
 
 // --- Resultados ---
@@ -250,7 +326,7 @@ private fun cost(v: Double) = if (v < 0.001) "menos de US$0.001" else "US$" + (i
 private fun ResultsPanel(m: EditorModel) {
     val s = m.studio
     var grid by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().padding(vertical = 8.dp)) {
+    Column(Modifier.padding(bottom = 8.dp)) {
         val total = s.candidates.mapNotNull { it.cost }.sum()
         Section(
             when {
@@ -261,15 +337,15 @@ private fun ResultsPanel(m: EditorModel) {
         ) {
             if (s.candidates.count { it.preview != null } > 1) QuietButton("Comparar", icon = Icons.Rounded.GridView) { grid = true }
         }
-        if (s.candidates.isEmpty()) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+        if (s.candidates.isEmpty()) Box(Modifier.fillMaxWidth().height(132.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.size(30.dp), color = Ink.accent, trackColor = Ink.line)
-        } else LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(s.candidates) { c -> CandidateCard(c, c === s.selected) { if (c.error != null) m.message = "${c.model.name}: ${c.error}" else s.select(c) } }
+        } else LazyRow(Modifier.height(132.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(s.candidates) { c -> CandidateCard(c, c === s.selected) { if (c.error != null) m.message = failure("${c.model.name}: ${c.error}") else s.select(c) } }
         }
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (total > 0) "Costo: ${cost(total)}. Mantén presionada la foto para ver la original." else "Puedes acercar la foto mientras esperas.",
-                Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Ink.faint,
+                Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Ink.soft,
             )
             if (s.selected != null) QuietButton("Refinar", icon = Icons.Rounded.Brush) { s.refine() }
         }
@@ -422,14 +498,18 @@ private fun ModelRow(r: Recommended, on: Boolean, several: Boolean, onClick: () 
 // --- Estilo ---
 
 @Composable
-private fun StylePanel(m: EditorModel) {
+private fun StylePanel(m: EditorModel, writing: Boolean) {
+    val s = m.studio
     val focus = LocalFocusManager.current
-    var text by rememberSaveable { mutableStateOf("") }
-    Prompt(text, "Describe el estilo: «cálida, con sombras suaves»") { text = it }
-    ChipRow { WISHES.forEach { w -> Chip(w, false) { text = w } } }
-    PrimaryButton("Ajustar", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), enabled = m.busy == null, icon = Icons.Rounded.AutoAwesome) { focus.clearFocus(); m.aiSuggest(text) }
+    Composer(m, "Describe el estilo: «cálida, con sombras suaves»", writing) {
+        Spacer(Modifier.weight(1f))
+        PrimaryButton("Ajustar", enabled = m.busy == null && !s.attaching, icon = Icons.Rounded.AutoAwesome) { focus.clearFocus(); m.aiSuggest(s.wish, s.extras()) }
+    }
+    if (writing) return Spacer(Modifier.height(12.dp))
+    ChipRow { WISHES.forEach { w -> Chip(w, false) { s.wish = w } } }
     Text(
-        "Solo mueve los controles de Luz, Color y Efectos: la foto conserva toda su calidad.",
-        style = MaterialTheme.typography.bodySmall, color = Ink.faint, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        if (s.attachments.isEmpty()) "Solo mueve los controles de Luz, Color y Efectos: la foto conserva toda su calidad."
+        else "Toma el estilo de las imágenes adjuntas, que se envían a OpenRouter. Solo mueve los controles.",
+        style = MaterialTheme.typography.bodySmall, color = Ink.soft, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
     )
 }

@@ -64,7 +64,8 @@ android {
         compose = true
         buildConfig = true
     }
-    androidResources { noCompress += "onnx" }
+    // El motor de IA va comprimido en el APK: son unos 18 MB menos en cada descarga.
+    packaging { jniLibs { useLegacyPackaging = true } }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
@@ -95,6 +96,8 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.test)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.test.runner)
     androidTestImplementation(libs.test.core)

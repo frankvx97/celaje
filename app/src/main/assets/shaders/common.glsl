@@ -1,7 +1,7 @@
 // Funciones y uniforms compartidos por todas las pasadas.
 #define MAX_MASKS 8
 #define MAX_STEPS 48
-#define LOCALS 16
+#define LOCALS 24
 
 uniform sampler2D uSrc;          // foto original (sRGB codificado, con mipmaps)
 uniform sampler2D uAi;           // R: cercanía (0 lejos, 1 cerca)  G: sujeto
