@@ -19,6 +19,8 @@ data class Frame(
     val height: Float,
     val showMask: Long? = null,
     val original: Boolean = false,
+    /** Se está moviendo algo que cambia el desenfoque: mientras tanto se calcula con menos detalle. */
+    val draft: Boolean = false,
 )
 
 @SuppressLint("ViewConstructor")
@@ -100,6 +102,7 @@ class PhotoView(
         val r = renderer ?: return
         val f = frame ?: return
         if (!r.ready || f.width <= 0f) return
+        r.draft = f.draft
         val v = View(-f.left / f.width, (h - f.top) / f.height, w / f.width, -h / f.height)
         r.draw(f.edit, v, f.width, f.height, w, h, 0, f.showMask, f.original, BACK)
 

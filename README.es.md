@@ -23,7 +23,8 @@ Cuando hay una versión nueva, la app te avisa en la galería y te cuenta qué c
 - **Presets**: 30 incluidos, con intensidad regulable, y los que tú guardes.
 - **Efectos y detalle**: textura, claridad, neblina, resplandor, viñeta, grano, enfoque y reducción de ruido.
 - **Máscaras**: ajusta solo el sujeto, el fondo, el cielo, un rango de luz o de color, o lo que pintes. Se pueden combinar, por ejemplo el cielo menos el sujeto.
-- **Fondo**: desenfoque según la profundidad, y luz aparte para el primer plano y el fondo.
+- **Desenfoque**: el teléfono mide a qué distancia está cada cosa y desenfoca de forma gradual, como un lente real. Elige qué queda nítido y una de cinco formas de lente para las luces del fondo.
+- **Luz por profundidad**: aclara u oscurece por separado el primer plano y el fondo.
 - **Encuadre y correcciones**: proporciones, enderezado, perspectiva y borrado de manchas o cables.
 - **Historial**: cada cambio queda en una lista. Guarda puntos con nombre y vuelve a ellos cuando quieras.
 

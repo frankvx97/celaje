@@ -70,7 +70,7 @@ import kotlin.math.min
 
 /** Herramientas del editor, en el orden de la barra. */
 enum class Tool(@param:StringRes private val title: Int) {
-    Presets(R.string.presets), Crop(R.string.crop), Light(R.string.light), Color(R.string.color), Effects(R.string.effects), Blur(R.string.background),
+    Presets(R.string.presets), Crop(R.string.crop), Light(R.string.light), Color(R.string.color), Effects(R.string.effects), Blur(R.string.blur),
     Masks(R.string.masks), Heal(R.string.heal), Detail(R.string.detail), Optics(R.string.optics), Ai(R.string.ai);
 
     val label get() = str(title)
@@ -172,12 +172,12 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     val canRedo get() = timeline.canRedo
     val stepThumbs = mutableStateMapOf<Long, Bitmap>()
     private var stepJob: Job? = null
-    private var gesture: Edit? = null
+    private var gesture by mutableStateOf<Edit?>(null)
 
     private var photo: Bitmap? = null
     private var shown: Bitmap? = null
     private var analysis: Analysis? = null
-    private var maps: AiMaps? = null
+    private var maps by mutableStateOf<AiMaps?>(null)
     private var mapsFor: Uri? = null
     private var view: PhotoView? = null
     private var detectJob: Job? = null
@@ -471,6 +471,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         return Frame(
             e, r.left, r.top, r.width, r.height,
             showMask = if (tool == Tool.Masks && brushOn) maskId else null, original = comparing,
+            draft = gesture?.let { g -> g.masks != edit.masks || Params.blurGroup.any { g[it] != edit[it] } } ?: false,
         )
     }
 
@@ -1132,18 +1133,38 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun autoFocus() = maps?.focus?.times(100f) ?: 100f
+    // --- Desenfoque ---
 
+    /** Qué hay a cada distancia, de lejos a cerca; null mientras no se ha analizado la foto. */
+    val distances get() = maps?.distances
+    val hasSubject get() = maps?.subjectZone != null
+
+    /** Zona nítida de lejos (0) a cerca (1). */
+    val focusZone get() = AiMaps.zone(edit, maps?.zone ?: 0.7f..1f)
+
+    fun withFocus(z: ClosedFloatingPointRange<Float>) =
+        edit.set(Params.focus, (z.start + z.endInclusive) * 50f).set(Params.focusRange, (z.endInclusive - z.start) * 50f).set(Params.protectSubject, 1f)
+
+    /** La zona nítida vuelve a seguir al sujeto. */
+    fun autoFocus() {
+        picking = false
+        apply(edit.set(Params.focus, Params.focus.default).set(Params.focusRange, Params.focusRange.default).set(Params.protectSubject, 1f))
+    }
+
+    /** Enfoca lo que está a la distancia del punto tocado. */
     fun focusAt(at: Offset) {
         val m = maps ?: return
         val p = toSource(at)
+        if (p.x !in 0f..1f || p.y !in 0f..1f) return
         val x = (p.x * m.w).toInt().coerceIn(0, m.w - 1)
         val y = (p.y * m.h).toInt().coerceIn(0, m.h - 1)
         val i = y * m.w + x
-        apply(
-            edit.set(Params.focus, m.depth.d[i] * 100f).set(Params.protectSubject, if (m.subject.d[i] > 0.4f) 1f else 0f)
-                .let { if (it[Params.lensBlur] == 0f) it.set(Params.lensBlur, 50f) else it },
-        )
+        val subject = m.subjectZone
+        // Tocar al sujeto lo enfoca entero, no solo la parte que está a esa distancia.
+        val zone = if (subject != null && m.subject.d[i] > 0.5f) m.zone
+        else (m.depth.d[i] - TOUCHED).coerceAtLeast(0f)..(m.depth.d[i] + TOUCHED).coerceAtMost(1f)
+        val e = withFocus(zone)
+        apply(if (e[Params.lensBlur] == 0f) e.set(Params.lensBlur, 30f) else e, Params.focus.label)
         picking = false
     }
 
@@ -1215,6 +1236,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     companion object {
         const val ORIGINAL = "original"
         const val MINE = "Míos"
+        /** Cuánto se extiende la zona nítida a cada lado de la distancia tocada. */
+        private const val TOUCHED = 0.07f
         private val CROWDED get() = str(R.string.masks_crowded)
         private val SIMPLE = mapOf("cielo" to MaskKind.Sky, "sujeto" to MaskKind.Subject, "fondo" to MaskKind.Background,
             "sky" to MaskKind.Sky, "subject" to MaskKind.Subject, "background" to MaskKind.Background)

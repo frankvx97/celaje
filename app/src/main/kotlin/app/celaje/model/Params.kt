@@ -39,12 +39,19 @@ class Param(
     }
 }
 
+/** Forma que toman las luces desenfocadas. El orden coincide con uLens en blur_gather.frag. */
+enum class Lens(@param:StringRes private val title: Int) {
+    Circle(R.string.lens_circle), Bubble(R.string.lens_bubble), Blades(R.string.lens_blades), Ring(R.string.lens_ring), Oval(R.string.lens_oval);
+
+    val label get() = str(title)
+}
+
 enum class Track { Plain, Temperature, Tint, Saturation, Hue }
 
 object Params {
     /**
      * Los primeros lugares de uGlobal existen también por máscara. Tiene que coincidir con LOCALS en common.glsl,
-     * con los índices de develop.frag y L_BLUR en blur_prepare.frag, y ser múltiplo de 4.
+     * con los índices de develop.frag y L_BLUR en blur_coc.frag, y ser múltiplo de 4.
      */
     const val LOCAL_SLOTS = 24
 
@@ -92,8 +99,12 @@ object Params {
     val far = Param("far", R.string.light_far, slot = 34)
     val depthSplit = Param("depth_split", R.string.depth_split, 0f, default = 50f, slot = 35)
     val lensBlur = Param("lens_blur", R.string.blur, 0f)
-    val focus = Param("focus", R.string.focus_point, 0f, default = -1f)
+    /** Centro de la zona nítida: 0 es lo más lejano y 100 lo más cercano. En -1 sigue al sujeto. */
+    val focus = Param("focus", R.string.focus_range, 0f, default = -1f)
+    /** Mitad del ancho de la zona nítida. */
     val focusRange = Param("focus_range", R.string.focus_range, 0f, default = 8f)
+    /** Forma del diafragma: posición en [Lens]. */
+    val lens = Param("lens", R.string.lens, 0f, 4f, scale = 1f)
     val protectSubject = Param("protect_subject", R.string.protect_subject, 0f, 1f, default = 1f, scale = 1f)
 
     // Color avanzado
@@ -140,7 +151,7 @@ object Params {
     val detail = listOf(sharpen, sharpRadius, sharpMask, noise, noiseColor)
     val optics = listOf(distort, fringe, lensVig)
     val relight = listOf(near, far, depthSplit)
-    val blurGroup = listOf(lensBlur, focus, focusRange)
+    val blurGroup = listOf(lensBlur, focus, focusRange, lens)
     val grading = zones.flatMap { listOf(it.hue, it.sat, it.lum) } + gradeBalance + gradeBlend
 
     /** Ajustes disponibles dentro de una máscara, en los mismos módulos que la foto completa. */

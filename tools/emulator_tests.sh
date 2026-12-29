@@ -38,7 +38,7 @@ tap "Skip"; sleep 3; snap 1_galeria
 tap "Photo"; sleep 12; snap 2_editor
 tap "Auto"; sleep 4
 adb shell input swipe 640 1440 200 1440 600; sleep 2   # la pestaña queda fuera de la pantalla
-tap "Background"; sleep 45; snap 3_fondo
+tap "Blur"; sleep 45; snap 3_desenfoque
 tap "Back"; sleep 6; snap 4_guardada
 tap "Edited"; sleep 3; snap 5_editadas
 adb shell pidof $REL >/dev/null || { echo "La versión final se cerró"; fail=1; }

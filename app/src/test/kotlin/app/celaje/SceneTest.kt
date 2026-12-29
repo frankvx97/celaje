@@ -54,6 +54,8 @@ class SceneTest {
             lap("análisis")
             keep("sujeto", maps.subject)
             keep("cielo", maps.sky)
+            keep("profundidad", maps.depth)
+            println("$name zona nítida: ${maps.zone}")
             for (wish in env("CONTRALUZ_SELECT")?.split('|').orEmpty()) {
                 val k = 1280f / max(photo.width, photo.height)
                 val small = photo.downscale((photo.width * k).toInt(), (photo.height * k).toInt())

@@ -69,6 +69,7 @@ class EnglishTest {
         app.settings.apiKey = key
         val photo = File(app.filesDir, "foto.jpg")
         File("src/androidTest/assets/landscape.jpg").copyTo(photo, true)
+        app.store.saveMaps(Uri.fromFile(photo), scene())
         val m = EditorModel(app)
         ui.setContent { ContraluzTheme { EditorScreen(m, {}, {}) } }
         ui.runOnUiThread { m.open(Uri.fromFile(photo)) }

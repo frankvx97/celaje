@@ -23,7 +23,8 @@ When there is a new version, the app tells you in the gallery and shows what cha
 - **Presets**: 30 included, with adjustable strength, plus the ones you save.
 - **Effects and detail**: texture, clarity, dehaze, glow, vignette, grain, sharpening and noise reduction.
 - **Masks**: adjust only the subject, the background, the sky, a light or color range, or what you paint. You can combine them, for example the sky minus the subject.
-- **Background**: depth-based blur, and separate light for the foreground and the background.
+- **Blur**: your phone measures how far away everything is and blurs gradually, like a real lens. Choose what stays in focus and one of five lens shapes for the lights in the background.
+- **Light by depth**: brighten or darken the foreground and the background separately.
 - **Crop and fixes**: aspect ratios, straightening, perspective, and removing spots or wires.
 - **History**: every change stays in a list. Save named points and go back to them whenever you like.
 

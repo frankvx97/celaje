@@ -68,6 +68,8 @@ object Changes {
         return when {
             keys.isEmpty() -> null
             p == null -> str(R.string.step_adjust)
+            keys.singleOrNull() == Params.lens.key -> str(R.string.lens_step, Lens.entries[(new[p.key] ?: 0f).toInt().coerceIn(Lens.entries.indices)].label)
+            keys.all { it == Params.focus.key || it == Params.focusRange.key || it == Params.protectSubject.key } -> Params.focus.label
             keys.size == 1 -> "${p.fullLabel} ${p.format(new[p.key] ?: p.default)}"
             // El tono y la fuerza de una rueda de color se mueven juntos.
             keys.all { it.substringBeforeLast('.') == p.key.substringBeforeLast('.') && '.' in it } -> p.fullLabel.substringBefore(':')
