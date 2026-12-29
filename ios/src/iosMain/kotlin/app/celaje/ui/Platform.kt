@@ -80,8 +80,6 @@ import platform.Foundation.NSURL
 import platform.Foundation.create
 import platform.Foundation.dateWithTimeIntervalSince1970
 import platform.Photos.PHAccessLevelReadWrite
-import platform.Photos.PHAuthorizationStatusAuthorized
-import platform.Photos.PHAuthorizationStatusLimited
 import platform.Photos.PHAuthorizationStatusNotDetermined
 import platform.Photos.PHPhotoLibrary
 import platform.PhotosUI.PHPickerConfiguration
@@ -471,8 +469,7 @@ fun rememberPhotoPicker(onPick: (Uri) -> Unit): () -> Unit = rememberPicker(1) {
 fun rememberPhotosPicker(max: Int, onPick: (List<Uri>) -> Unit): () -> Unit = rememberPicker(max, onPick)
 
 /** Hay permiso para ver al menos parte de la fototeca. */
-fun galleryAllowed(@Suppress("UNUSED_PARAMETER") context: Context) =
-    PHPhotoLibrary.authorizationStatusForAccessLevel(PHAccessLevelReadWrite).let { it == PHAuthorizationStatusAuthorized || it == PHAuthorizationStatusLimited }
+fun galleryAllowed(@Suppress("UNUSED_PARAMETER") context: Context) = Photos.allowed
 
 /** Abre la página de Contraluz en Ajustes: iOS pregunta una sola vez y después solo se cambia ahí. */
 private fun openSettings() {

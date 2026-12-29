@@ -6,7 +6,14 @@ final class TourTests: XCTestCase {
     private var app: XCUIApplication!
     private var step = 0
 
-    override func setUp() { continueAfterFailure = false }
+    override func setUp() {
+        continueAfterFailure = false
+        // Xcode contesta «No permitir» por su cuenta a los avisos del sistema que se encuentra.
+        addUIInterruptionMonitor(withDescription: "Permisos") { alert in
+            alert.buttons.element(boundBy: 1).tap()
+            return true
+        }
+    }
 
     private func open(_ trial: String, _ more: [String: String] = [:]) {
         app = XCUIApplication()

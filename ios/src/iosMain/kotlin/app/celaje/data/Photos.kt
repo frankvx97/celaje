@@ -83,6 +83,7 @@ import platform.Photos.PHAssetMediaTypeImage
 import platform.Photos.PHAssetResourceCreationOptions
 import platform.Photos.PHAssetResourceTypePhoto
 import platform.Photos.PHAuthorizationStatusAuthorized
+import platform.Photos.PHAuthorizationStatusLimited
 import platform.Photos.PHFetchResult
 import platform.Photos.PHImageContentModeAspectFill
 import platform.Photos.PHImageManager
@@ -99,7 +100,14 @@ object Photos {
 
     private fun PHFetchResult.assets(): List<PHAsset> = (0 until count.toInt()).map { objectAtIndex(it.convert()) as PHAsset }
 
+    /**
+     * Hay permiso para ver al menos parte de la fototeca. Se mira antes de cada consulta: sin respuesta todavía, consultar
+     * ya abre el aviso de iOS, y ese aviso tiene que salir solo cuando la persona toca el botón.
+     */
+    val allowed get() = PHPhotoLibrary.authorizationStatusForAccessLevel(PHAccessLevelReadWrite).let { it == PHAuthorizationStatusAuthorized || it == PHAuthorizationStatusLimited }
+
     fun gallery(@Suppress("UNUSED_PARAMETER") context: Context): List<Photo> = autoreleasepool {
+        if (!allowed) return@autoreleasepool emptyList()
         val album = HashMap<String, String>()
         // Una foto de iOS puede estar en varios álbumes: cuenta el primero, y antes los que creó la persona.
         for ((type, subtype) in listOf(PHAssetCollectionTypeAlbum to PHAssetCollectionSubtypeAny, PHAssetCollectionTypeSmartAlbum to PHAssetCollectionSubtypeSmartAlbumScreenshots)) {
@@ -118,7 +126,7 @@ object Photos {
 
     private fun uri(id: String) = Uri.parse("ph://$id")
     private fun asset(uri: Uri): PHAsset? =
-        if (uri.scheme != "ph") null else PHAsset.fetchAssetsWithLocalIdentifiers(listOf(uri.path!!), null).firstObject as? PHAsset
+        if (uri.scheme != "ph" || !allowed) null else PHAsset.fetchAssetsWithLocalIdentifiers(listOf(uri.path!!), null).firstObject as? PHAsset
 
     /** Copia una foto recibida de otra app para conservar el acceso a ella. */
     fun import(context: Context, uri: Uri): Uri {
