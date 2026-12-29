@@ -20,10 +20,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Tonality
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,14 +50,25 @@ import app.celaje.model.Mask
 import kotlinx.coroutines.delay
 
 /**
- * Botón flotante de las máscaras. Desplegado muestra cada una en miniatura y el botón para crear otra;
- * recogido, solo la que está abierta, para no tapar la foto.
+ * Botón flotante de las máscaras. Desplegado muestra cada una en miniatura y el botón para crear otra.
+ * Recogido no tapa la foto: queda la máscara abierta o, si no hay ninguna, un botón con cuántas son.
  */
 @Composable
 fun MaskRail(m: EditorModel, modifier: Modifier = Modifier) {
     val current = m.mask
-    AnimatedContent(m.maskRail || current == null, modifier, label = "máscaras") { open ->
-        Column(
+    AnimatedContent(m.maskRail, modifier, contentAlignment = Alignment.CenterEnd, label = "máscaras") { open ->
+        if (!open && current == null) Box(Modifier.size(60.dp), contentAlignment = Alignment.BottomStart) {
+            Box(
+                Modifier.size(56.dp).clip(CircleShape).background(Ink.dusk).clickable { m.maskRail = true }
+                    .semantics { contentDescription = "Ver las máscaras, ${m.edit.masks.size}" },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.Tonality, null, Modifier.size(26.dp), tint = Ink.back) }
+            // El número queda fuera del recorte del botón.
+            Text(
+                "${m.edit.masks.size}", Modifier.align(Alignment.TopEnd).background(Ink.raised, CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelSmall, color = Ink.text,
+            )
+        } else Column(
             Modifier.width(64.dp).clip(RoundedCornerShape(20.dp)).background(Ink.panel.copy(alpha = 0.92f)).padding(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -74,6 +86,7 @@ fun MaskRail(m: EditorModel, modifier: Modifier = Modifier) {
                         MaskTile(m, k, k.id == m.maskId, k.name) { if (k.id == m.maskId) m.maskRail = false else m.selectMask(k.id) }
                     }
                 }
+                IconAction(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Recoger las máscaras", tint = Ink.soft) { m.maskRail = false }
             }
         }
     }
@@ -90,7 +103,7 @@ private fun MaskTile(m: EditorModel, k: Mask, selected: Boolean, label: String, 
     ) {
         MaskThumb(m, k, Modifier.size(52.dp), selected)
         Text(
-            k.name.short(), style = MaterialTheme.typography.labelSmall, color = if (selected) Ink.accent else Ink.soft, maxLines = 1,
+            k.name.withoutMaskGroup(), style = MaterialTheme.typography.labelSmall, color = if (selected) Ink.accent else Ink.soft, maxLines = 1,
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp),
         )
         MaskMenu(m, k, menu) { menu = false }
@@ -98,7 +111,7 @@ private fun MaskTile(m: EditorModel, k: Mask, selected: Boolean, label: String, 
 }
 
 /** Sin la palabra que comparten varios tipos, para que en poco espacio se lea la que los distingue. */
-internal fun String.short() = removePrefix("Degradado ").removePrefix("Rango de ").replaceFirstChar(Char::uppercase)
+internal fun String.withoutMaskGroup() = removePrefix("Degradado ").removePrefix("Rango de ").replaceFirstChar(Char::uppercase)
 
 /** Lo que abarca una máscara, en blanco y negro. */
 @Composable
@@ -128,7 +141,7 @@ fun MaskMenu(m: EditorModel, k: Mask, open: Boolean, onClose: () -> Unit) {
     var naming by remember { mutableStateOf(false) }
     DropdownMenu(open, onClose, containerColor = Ink.raised) {
         @Composable
-        fun item(text: String, f: () -> Unit) = DropdownMenuItem({ Text(text, style = MaterialTheme.typography.bodyMedium) }, { onClose(); f() })
+        fun item(text: String, f: () -> Unit) = MenuItem(text) { onClose(); f() }
         item("Cambiar nombre") { naming = true }
         item("Duplicar") { m.duplicateMask(k) }
         item(if (k.visible) "Ocultar" else "Mostrar") { m.changeMask(k.id) { it.copy(visible = !it.visible) } }

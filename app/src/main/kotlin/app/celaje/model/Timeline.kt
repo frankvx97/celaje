@@ -44,7 +44,6 @@ data class Timeline(val steps: List<Step> = emptyList(), val now: Int = 0, val p
 /** Pone en palabras qué cambió entre dos estados de una foto. */
 object Changes {
     fun describe(old: Edit, new: Edit): String = when {
-        new.isIdentity && !old.isIdentity -> "Restablecer todo"
         new.baseFile != old.baseFile -> "Foto de base"
         new.layers != old.layers -> layers(old.layers, new.layers)
         new.masks != old.masks -> masks(old.masks, new.masks)

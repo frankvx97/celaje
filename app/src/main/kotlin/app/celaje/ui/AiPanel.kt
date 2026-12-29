@@ -30,7 +30,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -74,13 +73,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -150,27 +150,20 @@ fun AiPanel(m: EditorModel, writing: Boolean, onSettings: () -> Unit) {
     }
 }
 
-/** Caja del pedido: las imágenes adjuntas, el texto y, abajo, sus acciones. */
+/** Caja del pedido: las imágenes adjuntas, el texto y, abajo, sus acciones. Al escribir, las imágenes se encogen para cederle alto a la foto. */
 @Composable
-private fun Composer(m: EditorModel, hint: String, actions: @Composable RowScope.() -> Unit) {
+private fun Composer(m: EditorModel, hint: String, writing: Boolean, actions: @Composable RowScope.() -> Unit) {
     val s = m.studio
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).background(Ink.raised, RoundedCornerShape(22.dp)).padding(6.dp)) {
-        if (s.attachments.isNotEmpty() || s.attaching) LazyRow(contentPadding = PaddingValues(6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (writing && s.attachments.isNotEmpty()) Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            s.attachments.forEach { AttachmentImage(it, Modifier.size(32.dp)) }
+        } else if (s.attachments.isNotEmpty() || s.attaching) LazyRow(contentPadding = PaddingValues(start = 6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             items(s.attachments, key = { it.id }) { AttachmentTile(it, { s.drawing = it }) { s.detach(it) } }
             if (s.attaching) item {
-                Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), color = Ink.accent, strokeWidth = 2.5.dp) }
+                Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), color = Ink.accent, strokeWidth = 2.5.dp) }
             }
         }
-        BasicTextField(
-            s.wish, { s.wish = it }, Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp).semantics { contentDescription = "Tu pedido" },
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink.text), cursorBrush = SolidColor(Ink.accent), maxLines = 5,
-            decorationBox = { inner ->
-                Box {
-                    if (s.wish.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = Ink.soft)
-                    inner()
-                }
-            },
-        )
+        PromptField(s.wish, hint, "Tu pedido", Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp), maxLines = if (writing) 4 else 5) { s.wish = it }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             AttachButton(s)
             actions()
@@ -179,21 +172,26 @@ private fun Composer(m: EditorModel, hint: String, actions: @Composable RowScope
 }
 
 @Composable
+private fun AttachmentImage(a: Attachment, modifier: Modifier) = Image(
+    remember(a.image) { a.image.asImageBitmap() }, a.label, modifier.clip(RoundedCornerShape(10.dp)).border(1.dp, Ink.line, RoundedCornerShape(10.dp)),
+    contentScale = ContentScale.Crop,
+)
+
+/** Tocar la imagen permite dibujar encima; la X, en la esquina de afuera, la quita. */
+@Composable
 private fun AttachmentTile(a: Attachment, onDraw: () -> Unit, onRemove: () -> Unit) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
-    Box {
-        Image(
-            remember(a.image) { a.image.asImageBitmap() }, "${a.label}: dibujar encima",
-            Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Ink.line, RoundedCornerShape(12.dp)).clickable(onClick = onDraw),
-            contentScale = ContentScale.Crop,
-        )
-        // El área que responde al toque es mayor que la X.
-        Box(Modifier.align(Alignment.TopEnd).size(32.dp).clickable(onClick = onRemove), contentAlignment = Alignment.TopEnd) {
-            Box(Modifier.padding(4.dp).size(20.dp).background(Ink.back.copy(alpha = 0.8f), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Close, "Quitar ${a.label.lowercase()}", Modifier.size(13.dp), tint = Ink.text)
+    Box(Modifier.size(92.dp)) {
+        Box(
+            Modifier.align(Alignment.BottomStart).size(76.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onDraw)
+                .clearAndSetSemantics { contentDescription = "${a.label}: dibujar encima"; onClick { onDraw(); true } },
+        ) { AttachmentImage(a, Modifier.fillMaxSize()) }
+        Box(Modifier.align(Alignment.TopEnd).size(44.dp).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(24.dp).background(Ink.back, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Close, "Quitar ${a.label.lowercase()}", Modifier.size(15.dp), tint = Ink.text)
             }
         }
     }
-    Text(a.label, Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelSmall, color = Ink.soft)
+    Text(a.label, Modifier.padding(top = 3.dp, end = 16.dp), style = MaterialTheme.typography.labelSmall, color = Ink.soft)
 }
 
 @Composable
@@ -226,7 +224,7 @@ private fun ChangePanel(m: EditorModel, writing: Boolean) {
     val s = m.studio
     val focus = LocalFocusManager.current
     var choosing by remember { mutableStateOf(false) }
-    Composer(m, if (s.automatic) "Qué cambiar y dónde: «quita el poste de la derecha»" else "Qué cambiar en la zona marcada") {
+    Composer(m, if (s.automatic) "Qué cambiar y dónde: «quita el poste de la derecha»" else "Qué cambiar en la zona marcada", writing) {
         Row(
             Modifier.weight(1f).clip(CircleShape).clickable { focus.clearFocus(); choosing = true }
                 .semantics { contentDescription = "Elegir modelos" }.padding(horizontal = 10.dp, vertical = 12.dp),
@@ -503,7 +501,7 @@ private fun ModelRow(r: Recommended, on: Boolean, several: Boolean, onClick: () 
 private fun StylePanel(m: EditorModel, writing: Boolean) {
     val s = m.studio
     val focus = LocalFocusManager.current
-    Composer(m, "Describe el estilo: «cálida, con sombras suaves»") {
+    Composer(m, "Describe el estilo: «cálida, con sombras suaves»", writing) {
         Spacer(Modifier.weight(1f))
         PrimaryButton("Ajustar", enabled = m.busy == null && !s.attaching, icon = Icons.Rounded.AutoAwesome) { focus.clearFocus(); m.aiSuggest(s.wish, s.extras()) }
     }

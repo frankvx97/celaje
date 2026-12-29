@@ -39,12 +39,14 @@ object RegionEdit {
     }
 
     /** Las imágenes adjuntas que caben en lo que admite el modelo, empezando por las más importantes. */
-    fun room(model: Recommended, frame: Frame, extras: List<Extra>): List<Extra> =
+    fun fitting(model: Recommended, frame: Frame, extras: List<Extra>): List<Extra> =
         extras.sortedBy { it.role }.take(max(model.info.references - frame.sent.size, 0))
 
     /** El pedido, o lo que se entiende cuando no se escribió nada. */
     fun wish(text: String, extras: List<Extra>) = text.ifBlank {
         if (extras.any { it.role == Extra.Role.Notes || it.marked }) "do what the user's hand-drawn notes ask for"
+        else if (extras.any { it.role == Extra.Role.Reference }) "make what is marked look the way it does in the reference images"
+        else if (extras.isNotEmpty()) "bring back what is marked the way it is in the original photo"
         else "remove what is marked and fill in the natural background"
     }
 

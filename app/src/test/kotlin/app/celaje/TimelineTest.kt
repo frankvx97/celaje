@@ -64,7 +64,7 @@ class TimelineTest {
         assertEquals("Contraste +20", Changes.describe(e, e.set(Params.contrast, 20f)))
         assertEquals("2 ajustes", Changes.describe(e, e.set(Params.contrast, 20f).set(Params.shadows, 5f)))
         assertEquals("Enderezar", Changes.describe(e, e.copy(crop = Crop(angle = 2f))))
-        assertEquals("Restablecer todo", Changes.describe(e.set(Params.contrast, 20f), e))
+        assertEquals("Contraste 0", Changes.describe(e.set(Params.contrast, 20f), e))
         val k = Mask(1, MaskKind.Subject, "Sujeto")
         val with = e.copy(masks = listOf(k))
         assertEquals("Máscara: Sujeto", Changes.describe(e, with))

@@ -10,7 +10,7 @@ class Param(
     val max: Float = 100f,
     val default: Float = 0f,
     val decimals: Int = 0,
-    /** Posición en el arreglo uG del shader, o -1 si no va directo. */
+    /** Posición en el arreglo uGlobal del shader, o -1 si no va directo. */
     val slot: Int = -1,
     /** Divisor para pasar de unidades de interfaz a unidades del shader. */
     val scale: Float = 100f,
@@ -38,7 +38,7 @@ enum class Track { Plain, Temperature, Tint, Saturation, Hue }
 
 object Params {
     /**
-     * Los primeros lugares de uG existen también por máscara. Tiene que coincidir con LOCALS en common.glsl,
+     * Los primeros lugares de uGlobal existen también por máscara. Tiene que coincidir con LOCALS en common.glsl,
      * con los índices de develop.frag y L_BLUR en blur_prepare.frag, y ser múltiplo de 4.
      */
     const val LOCAL_SLOTS = 24
@@ -142,7 +142,7 @@ object Params {
     val local = light + localColor + effects + localDetail + localOptics
     private val onlyLocal = listOf(localBlur, localHue, localTintHue, localTint)
 
-    /** Los que se aplican a toda la foto y van directo a uG. */
+    /** Los que se aplican a toda la foto y van directo a uGlobal. */
     val global: List<Param> by lazy { (all - onlyLocal.toSet()).filter { it.slot >= 0 } }
 
     val all: List<Param> = light + color + effects + vignetteGroup + grainGroup + detail + optics + relight +

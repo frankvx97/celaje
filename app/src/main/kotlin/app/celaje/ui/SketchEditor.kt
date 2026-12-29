@@ -45,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -102,16 +103,18 @@ fun SketchEditor(a: Attachment, onClose: () -> Unit, onDone: (List<Mark>) -> Uni
             }
             PrimaryButton("Listo", icon = Icons.Rounded.Check) { onDone(marks) }
         }
-        Surface(a, marks + listOfNotNull(live), Modifier.weight(1f).fillMaxWidth()) { p, step ->
-            when (step) {
-                Step.Down -> live = Mark(tool, color, listOf(p))
-                Step.Move -> live = live?.to(p)
-                Step.Up -> { live?.takeIf { it.valid }?.let { marks = marks + it; undone = emptyList() }; live = null }
-                Step.Cancel -> live = null
+        SketchCanvas(a, marks + listOfNotNull(live), Modifier.weight(1f).fillMaxWidth()) { p, touch ->
+            when (touch) {
+                Touch.Down -> live = Mark(tool, color, listOf(p))
+                Touch.Move -> live = live?.to(p)
+                Touch.Up -> { live?.takeIf { it.valid }?.let { marks = marks + it; undone = emptyList() }; live = null }
+                Touch.Cancel -> live = null
             }
         }
-        if (marks.isEmpty() && live == null) Text(
-            "Marca lo que quieres cambiar. Usa dos dedos para acercar.", Modifier.fillMaxWidth().padding(top = 10.dp),
+        // Se borra sin soltar su lugar: el lienzo no puede cambiar de tamaño a mitad de un trazo.
+        Text(
+            "Marca lo que quieres cambiar. Usa dos dedos para acercar.",
+            Modifier.fillMaxWidth().padding(top = 10.dp).alpha(if (marks.isEmpty() && live == null) 1f else 0f),
             style = MaterialTheme.typography.bodySmall, color = Ink.soft, textAlign = TextAlign.Center,
         )
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -134,10 +137,10 @@ fun SketchEditor(a: Attachment, onClose: () -> Unit, onDone: (List<Mark>) -> Uni
     if (leaving) ConfirmDialog("¿Descartar el dibujo?", "Se perderá lo que dibujaste ahora.", "Descartar", { leaving = false }) { leaving = false; onClose() }
 }
 
-private enum class Step { Down, Move, Up, Cancel }
+private enum class Touch { Down, Move, Up, Cancel }
 
 @Composable
-private fun Surface(a: Attachment, marks: List<Mark>, modifier: Modifier, onMark: (Pt, Step) -> Unit) {
+private fun SketchCanvas(a: Attachment, marks: List<Mark>, modifier: Modifier, onMark: (Pt, Touch) -> Unit) {
     val image = remember(a.base) { a.base.asImageBitmap() }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
@@ -151,21 +154,22 @@ private fun Surface(a: Attachment, marks: List<Mark>, modifier: Modifier, onMark
 
     Canvas(
         modifier.clipToBounds().semantics { contentDescription = "Lienzo para dibujar" }.pointerInput(a.id) {
-            val full = Size(size.width.toFloat(), size.height.toFloat())
-            fun at(o: Offset) = area(full).let { r -> Pt(((o.x - r.left) / r.width).coerceIn(0f, 1f), ((o.y - r.top) / r.height).coerceIn(0f, 1f)) }
+            fun full() = Size(size.width.toFloat(), size.height.toFloat())
+            fun at(o: Offset) = area(full()).let { r -> Pt(((o.x - r.left) / r.width).coerceIn(0f, 1f), ((o.y - r.top) / r.height).coerceIn(0f, 1f)) }
             awaitEachGesture {
                 val down = awaitFirstDown()
                 down.consume()
                 var moving = false
-                onMark(at(down.position), Step.Down)
+                onMark(at(down.position), Touch.Down)
                 while (true) {
                     val ev = awaitPointerEvent()
                     if (ev.changes.count { it.pressed } >= 2 && !moving) {
                         moving = true
-                        onMark(Pt(0f, 0f), Step.Cancel)
+                        onMark(Pt(0f, 0f), Touch.Cancel)
                     }
                     if (moving) {
                         val c = ev.calculateCentroid()
+                        val full = full()
                         if (c != Offset.Unspecified) {
                             val next = (zoom * ev.calculateZoom()).coerceIn(1f, 8f)
                             val from = c - Offset(full.width / 2, full.height / 2)
@@ -177,10 +181,10 @@ private fun Surface(a: Attachment, marks: List<Mark>, modifier: Modifier, onMark
                             val my = ((r.height - full.height) / 2).coerceAtLeast(0f)
                             pan = Offset(pan.x.coerceIn(-mx, mx), pan.y.coerceIn(-my, my))
                         }
-                    } else ev.changes.firstOrNull { it.id == down.id }?.let { if (it.pressed && it.positionChanged()) onMark(at(it.position), Step.Move) }
+                    } else ev.changes.firstOrNull { it.id == down.id }?.let { if (it.pressed && it.positionChanged()) onMark(at(it.position), Touch.Move) }
                     ev.changes.forEach { it.consume() }
                     if (ev.changes.none { it.pressed }) {
-                        if (!moving) onMark(Pt(0f, 0f), Step.Up)
+                        if (!moving) onMark(Pt(0f, 0f), Touch.Up)
                         break
                     }
                 }

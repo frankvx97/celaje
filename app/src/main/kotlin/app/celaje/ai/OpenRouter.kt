@@ -74,7 +74,7 @@ open class OpenRouter(private val key: String) {
         Thread { list.forEach { runCatching { it.disconnect() } } }.start()
     }
 
-    /** Edita una imagen con el modelo indicado y devuelve el resultado con su costo. [extras] son las que caben: ver [RegionEdit.room]. */
+    /** Edita una imagen con el modelo indicado y devuelve el resultado con su costo. [extras] son las que caben: ver [RegionEdit.fitting]. */
     fun editImage(model: Recommended, prompt: String, frame: RegionEdit.Frame, extras: List<Extra> = emptyList()): Generated {
         val body = buildJsonObject {
             put("model", model.id)
@@ -165,8 +165,9 @@ open class OpenRouter(private val key: String) {
             Las claves grade.*.h son tonos en grados (0 rojo, 60 amarillo, 120 verde, 180 cian, 240 azul, 300 magenta).
             Usa valores moderados y naturales: casi siempre entre -45 y 45, y exposure entre -1 y 1. Cuida los tonos de piel.
         """.trimIndent() + if (extras.isEmpty()) "" else "\n" + """
-            La primera imagen es la foto que hay que revelar. Las demás las adjuntó la persona: toma de ellas la luz, el contraste y el color
-            que debe tener la foto. Si alguna tiene dibujos o notas a mano, son indicaciones sobre qué corregir.
+            La primera imagen es la foto que hay que revelar. Las demás las adjuntó la persona, en este orden:
+            ${extras.mapIndexed { i, e -> "${i + 2}) " + STYLE_ROLES.getValue(e.role) }.joinToString(" ")}
+            Los dibujos o notas a mano que haya en cualquiera son indicaciones sobre qué corregir.
         """.trimIndent()
         val text = chat(model, system, "Deseo: " + wish.ifBlank { "que la foto se vea lo mejor posible, con un acabado natural" }, listOf(photo) + extras.map { it.image }, 0.4)
         return parseSuggestion(text, edit)
@@ -269,6 +270,13 @@ open class OpenRouter(private val key: String) {
         private const val BASE = "https://openrouter.ai/api/v1"
         private val SUGGESTABLE = Params.light + Params.color + Params.effects + Params.vignette + Params.grain +
             Params.mixHue + Params.mixSat + Params.mixLum + Params.zones.flatMap { listOf(it.hue, it.sat) }
+
+        /** Qué aporta cada imagen adjunta cuando solo se mueven ajustes de revelado. */
+        private val STYLE_ROLES = mapOf(
+            Extra.Role.Notes to "la misma foto con notas sobre qué corregir; no es un estilo que imitar.",
+            Extra.Role.Original to "la misma foto sin ningún ajuste, solo para comparar; no es el resultado que se busca.",
+            Extra.Role.Reference to "una referencia: toma de ella la luz, el contraste y el color.",
+        )
 
         private val REFUSED = Regex("moderat|safety|content.?policy|content.?filter|prohibited", RegexOption.IGNORE_CASE)
 

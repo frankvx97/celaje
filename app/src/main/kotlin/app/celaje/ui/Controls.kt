@@ -23,8 +23,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,6 +44,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -47,12 +52,13 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import app.celaje.model.Param
 import app.celaje.model.Track
@@ -264,3 +270,26 @@ fun QuietButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = 
     if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = c)
     Text(text, style = MaterialTheme.typography.labelLarge, color = c, maxLines = 1)
 }
+
+/** Campo para escribir un pedido, sin marco propio. */
+@Composable
+fun PromptField(
+    text: String, hint: String, label: String, modifier: Modifier = Modifier, maxLines: Int = 5, enabled: Boolean = true,
+    onSend: (() -> Unit)? = null, onChange: (String) -> Unit,
+) = BasicTextField(
+    text, onChange, modifier.semantics { contentDescription = label }, enabled,
+    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink.text), cursorBrush = SolidColor(Ink.accent), maxLines = maxLines,
+    keyboardOptions = if (onSend == null) KeyboardOptions.Default else KeyboardOptions(imeAction = ImeAction.Send),
+    keyboardActions = KeyboardActions(onSend = { onSend?.invoke() }),
+    decorationBox = { inner ->
+        Box {
+            if (text.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = Ink.soft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            inner()
+        }
+    },
+)
+
+/** Opción de texto en un menú. */
+@Composable
+fun MenuItem(text: String, enabled: Boolean = true, onClick: () -> Unit) =
+    DropdownMenuItem({ Text(text, style = MaterialTheme.typography.bodyMedium) }, onClick, enabled = enabled)

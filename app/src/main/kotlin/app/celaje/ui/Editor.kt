@@ -50,7 +50,6 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -249,9 +248,7 @@ private fun TopBar(m: EditorModel, onClose: () -> Unit, onExport: () -> Unit, on
         IconAction(Icons.Rounded.MoreVert, "Más opciones") { open = true }
         DropdownMenu(open, { open = false }, containerColor = Ink.raised) {
             @Composable
-            fun item(t: String, enabled: Boolean = true, f: () -> Unit) = DropdownMenuItem(
-                { Text(t, style = MaterialTheme.typography.bodyMedium) }, { open = false; f() }, enabled = enabled,
-            )
+            fun item(t: String, enabled: Boolean = true, f: () -> Unit) = MenuItem(t, enabled) { open = false; f() }
             item("Copiar ajustes", !m.edit.look().isIdentity) { m.copyLook() }
             item("Pegar ajustes", m.canPaste) { m.pasteLook() }
             item("Guardar como preset", !m.edit.look().isIdentity, onSavePreset)

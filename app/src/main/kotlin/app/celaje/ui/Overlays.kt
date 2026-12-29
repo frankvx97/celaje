@@ -85,6 +85,7 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
     var cursor by remember { mutableStateOf<Offset?>(null) }
     val doTap by rememberUpdatedState { at: Offset ->
         when {
+            m.history -> Unit
             picking && m.tool == Tool.Masks -> m.pickColor(at)
             picking && m.tool == Tool.Blur -> m.focusAt(at)
             m.tool == Tool.Heal -> m.healTap(at)
@@ -130,7 +131,7 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
                             mode = 1
                             if (painting) m.strokeStart(down.position)
                             else {
-                                grab = Grab.find(m, down.position, 34.dp.toPx())
+                                grab = if (m.history) null else Grab.find(m, down.position, 34.dp.toPx())
                                 if (grab != null) m.begin()
                             }
                         }
@@ -173,7 +174,7 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
         },
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            if (m.canvas == Size.Zero || !m.ready || m.comparing) return@Canvas
+            if (m.canvas == Size.Zero || !m.ready || m.comparing || m.history) return@Canvas
             if (m.tool == Tool.Masks && !m.brushing) maskGuides(m)
             if (m.tool == Tool.Heal) healGuides(m)
             if (m.tool == Tool.Ai) zoneOverlay(m)

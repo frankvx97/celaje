@@ -260,6 +260,12 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     fun begin() { if (gesture == null) gesture = edit }
 
     fun change(e: Edit) {
+        // Deshacer con otro dedo cierra el gesto; si el primero sigue moviéndose, empieza uno nuevo.
+        begin()
+        put(e)
+    }
+
+    private fun put(e: Edit) {
         val old = edit
         edit = e
         if (e.heals != old.heals || e.layers != old.layers) reheal()
@@ -284,7 +290,6 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     /** Cambio de un solo paso. */
     fun apply(e: Edit, label: String? = null) {
-        begin()
         change(e)
         commit(label)
     }
@@ -297,6 +302,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         val e = to.current?.edit ?: return
         timeline = to
         show(e)
+        // Si el paso duró tan poco que no alcanzó a tener miniatura, ahora sí.
+        if (to.current?.id !in stepThumbs) captureStep()
         save()
     }
 
@@ -307,7 +314,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         val old = edit
         if (e.masks.none { it.id == maskId }) selectMask(null)
         healIndex = null
-        if (e.baseFile != old.baseFile) rebase(e) else change(e)
+        if (e.baseFile != old.baseFile) rebase(e) else put(e)
     }
 
     /** Guarda cómo está la foto ahora para poder volver a ella siempre. */
@@ -321,6 +328,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     /** Vuelve a un punto guardado. Es un paso más del historial, así que se puede deshacer. */
     fun restore(p: Step) {
+        gesture = null
         if (p.edit == edit) return
         show(p.edit)
         record("Punto: ${p.label}")
@@ -347,12 +355,14 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     private fun capture(s: Step): Job = viewModelScope.launch {
         delay(300)
         healJob?.join()
+        if (s.edit.needsAi) detectJob?.join()
         renderStep(s)
     }
 
     /** Dibuja la miniatura de [s] si la foto cargada tiene las mismas capas y parches. */
     private suspend fun renderStep(s: Step) {
         val u = uri ?: return
+        if (s.edit.needsAi && !hasAi) return
         if (comparing || trial != null || s.edit.layers != edit.layers || s.edit.heals != edit.heals || s.edit.baseFile != edit.baseFile) return
         val b = render { it.thumbnail(s.edit, 180) } ?: return
         stepThumbs[s.id] = b
@@ -503,6 +513,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         commit()
         if (on) {
             stopTools()
+            stopTracing()
             // Un resultado de IA sin aceptar no es parte de la foto: el historial muestra pasos reales.
             studio.leave()
             selectMask(null)
@@ -576,7 +587,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     fun copyLook() {
         host.clipboard = edit.look()
-        message = success("Ajustes copiados")
+        message = info("Ajustes copiados. Pégalos en otra foto desde Más opciones.")
     }
 
     val canPaste get() = host.clipboard != null
@@ -586,7 +597,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     fun reset() {
         selectMask(null)
         healIndex = null
-        if (edit.baseFile == null) apply(Edit()) else {
+        if (edit.baseFile == null) apply(Edit(), "Restablecer todo") else {
             rebase(Edit())
             record("Restablecer todo")
         }
@@ -805,10 +816,12 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     fun updateMask(f: (Mask) -> Mask) {
         val id = maskId ?: return
-        change(edit.copy(masks = edit.masks.map { if (it.id == id) f(it) else it }))
+        change(edit.withMask(id, f))
     }
 
-    fun changeMask(id: Long, f: (Mask) -> Mask) = apply(edit.copy(masks = edit.masks.map { if (it.id == id) f(it) else it }))
+    fun changeMask(id: Long, f: (Mask) -> Mask) = apply(edit.withMask(id, f))
+
+    private fun Edit.withMask(id: Long, f: (Mask) -> Mask) = copy(masks = masks.map { if (it.id == id) f(it) else it })
 
     fun duplicateMask(k: Mask) = addMask(k.copy(id = newId(), name = "${k.name} (copia)".take(30)))
 
@@ -883,6 +896,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     fun paints(pen: Boolean, button: Boolean): Boolean {
         val now = System.currentTimeMillis()
         if (pen) penAt = now
+        // Con el historial abierto la foto solo se mira.
+        if (history) return false
         val allowed = pen || now - penAt > 20_000
         if (tool == Tool.Ai) {
             if (pen) studio.penDown(button)
@@ -997,7 +1012,9 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     /** Una copia de la foto original, sin ningún cambio. */
     suspend fun original(side: Int): Bitmap? = withContext(Dispatchers.Default) {
-        val b = photo ?: return@withContext null
+        val u = uri ?: return@withContext null
+        // Las ediciones antiguas pueden partir de una imagen generada, que no es la original.
+        val b = (if (edit.baseFile == null) photo else runCatching { Photos.decode(getApplication(), u, side) }.getOrNull()) ?: return@withContext null
         val k = min(1f, side / max(b.width, b.height).toFloat())
         b.downscale((b.width * k).toInt(), (b.height * k).toInt()).let { if (it === b) it.copy(Bitmap.Config.ARGB_8888, false) else it }
     }

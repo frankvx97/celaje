@@ -19,7 +19,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
-import app.celaje.model.MaskKind
 import app.celaje.model.Params
 import app.celaje.ui.ContraluzTheme
 import app.celaje.ui.EditorModel
@@ -103,8 +102,13 @@ class EditorTest {
         ui.onNodeWithText("Puntos guardados · 1").performClick()
         press("Punto Versión 1")
         ui.runOnIdle { assertEquals(20f, m.edit[Params.contrast], 0f) }
+        // Con el historial abierto, tocar la foto no la edita.
+        ui.runOnUiThread { m.openHistory(false); m.selectTool(Tool.Heal); m.openHistory(true) }
+        val steps = m.timeline.steps.size
+        ui.onNodeWithContentDescription("Foto en edición").performTouchInput { down(center); up() }
+        ui.runOnIdle { assertEquals(steps, m.timeline.steps.size) }
         press("Cerrar historial")
-        ui.onNodeWithText("Exposición").assertExists()
+        ui.onNodeWithText("Historial").assertDoesNotExist()
     }
 
     @Test
@@ -128,6 +132,9 @@ class EditorTest {
         press("Listo")
         shot("mascaras_lista")
         assertTrue(photoHeight() > rootHeight() * 0.7f)
+        press("Recoger las máscaras")
+        shot("mascaras_recogidas")
+        press("Ver las máscaras, 2")
         press("Nueva máscara")
         ui.onNodeWithText("Pincel").assertExists()
         press("Cancelar")
@@ -152,12 +159,22 @@ class EditorTest {
         assertTrue(photoHeight() > rootHeight() * 0.4f)
         press("Original: dibujar encima")
         tap("Flecha")
+        // La foto ocupa todo el ancho del lienzo y queda centrada a lo alto.
+        val box = ui.onNodeWithContentDescription("Lienzo para dibujar").fetchSemanticsNode().size
+        val tall = box.width * m.srcSize.second / m.srcSize.first.toFloat()
+        val first = 0.5f + 0.1f * box.height / tall
         ui.onNodeWithContentDescription("Lienzo para dibujar").performTouchInput { swipe(Offset(width * 0.2f, height * 0.6f), Offset(width * 0.6f, height * 0.45f), 200) }
         tap("Círculo")
         ui.onNodeWithContentDescription("Lienzo para dibujar").performTouchInput { swipe(Offset(width * 0.6f, height * 0.4f), Offset(width * 0.8f, height * 0.5f), 200) }
         shot("ia_boceto")
         tap("Listo")
-        ui.runOnIdle { assertEquals(2, m.studio.attachments.single().marks.size) }
+        ui.runOnIdle {
+            val (arrow, circle) = m.studio.attachments.single().marks
+            // La marca queda donde se puso el dedo: el lienzo no cambia de tamaño al empezar.
+            assertEquals(arrow.pts[1].x, circle.pts[0].x, 0.02f)
+            assertEquals(0.2f, arrow.pts[0].x, 0.02f)
+            assertEquals(first, arrow.pts[0].y, 0.02f)
+        }
         ui.onNodeWithText("Pintar").performScrollTo().performClick()
         shot("ia_pintar")
         press("Listo")

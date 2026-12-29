@@ -58,8 +58,8 @@ class SketchTest {
         val zone = Bitmap.createBitmap(20, 10, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
         val frame = RegionEdit.frame(gray(), zone, model(4))
         assertEquals(2, frame.sent.size)
-        assertEquals(listOf(Extra.Role.Notes, Extra.Role.Original), RegionEdit.room(model(4), frame, all).map { it.role })
-        assertTrue(RegionEdit.room(model(1), frame, all).isEmpty())
+        assertEquals(listOf(Extra.Role.Notes, Extra.Role.Original), RegionEdit.fitting(model(4), frame, all).map { it.role })
+        assertTrue(RegionEdit.fitting(model(1), frame, all).isEmpty())
 
         val sent = ArrayList<JsonObject>()
         val api = object : OpenRouter("x") {
@@ -70,7 +70,7 @@ class SketchTest {
                 ).jsonObject
             }
         }
-        runCatching { api.editImage(model(4), "x", frame, RegionEdit.room(model(4), frame, all)) }
+        runCatching { api.editImage(model(4), "x", frame, RegionEdit.fitting(model(4), frame, all)) }
         assertEquals(4, sent[0]["input_references"]!!.jsonArray.size)
         api.locate("t", "", gray(), extras = all)
         val user = sent[1]["messages"]!!.jsonArray[1].jsonObject["content"]!!.jsonArray

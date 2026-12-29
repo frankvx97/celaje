@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -82,7 +81,7 @@ private fun Steps(m: EditorModel) {
     LaunchedEffect(t.now) { list.animateScrollToItem((t.now - 1).coerceAtLeast(0)) }
     LazyRow(Modifier.fillMaxWidth().height(STRIP), list, STRIP_PADDING, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         itemsIndexed(t.steps, key = { _, s -> s.id }) { i, s ->
-            StepCard(m, s, i == t.now, Modifier.alpha(if (i > t.now) 0.5f else 1f), "Paso ${i + 1}: ${s.label}") { m.goTo(i) }
+            StepCard(m, s, i == t.now, "Paso ${i + 1}: ${s.label}", undone = i > t.now) { m.goTo(i) }
         }
     }
 }
@@ -101,10 +100,10 @@ private fun Points(m: EditorModel, points: List<Step>) {
     LazyRow(Modifier.fillMaxWidth().height(STRIP), contentPadding = STRIP_PADDING, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(points, key = { it.id }) { p ->
             Box {
-                StepCard(m, p, p.edit == m.edit, Modifier, "Punto ${p.label}", { menu = p }) { m.restore(p) }
+                StepCard(m, p, p.edit == m.edit, "Punto ${p.label}", { menu = p }) { m.restore(p) }
                 DropdownMenu(menu == p, { menu = null }, containerColor = Ink.raised) {
-                    DropdownMenuItem({ Text("Cambiar nombre", style = MaterialTheme.typography.bodyMedium) }, { menu = null; naming = p })
-                    DropdownMenuItem({ Text("Eliminar punto", style = MaterialTheme.typography.bodyMedium) }, { menu = null; deleting = p })
+                    MenuItem("Cambiar nombre") { menu = null; naming = p }
+                    MenuItem("Eliminar punto") { menu = null; deleting = p }
                 }
             }
         }
@@ -117,11 +116,11 @@ private fun Points(m: EditorModel, points: List<Step>) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun StepCard(m: EditorModel, s: Step, current: Boolean, modifier: Modifier, description: String, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun StepCard(m: EditorModel, s: Step, current: Boolean, description: String, onLong: (() -> Unit)? = null, undone: Boolean = false, onClick: () -> Unit) {
     LaunchedEffect(s.id) { m.loadStepThumb(s) }
     val shape = RoundedCornerShape(12.dp)
     Column(
-        modifier.width(88.dp).clip(shape)
+        Modifier.width(88.dp).clip(shape)
             .combinedClickable(onLongClickLabel = if (onLong == null) null else "Opciones", onLongClick = onLong, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description; selected = current },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -131,14 +130,14 @@ private fun StepCard(m: EditorModel, s: Step, current: Boolean, modifier: Modifi
             contentAlignment = Alignment.Center,
         ) {
             val b = m.stepThumbs[s.id]
-            if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize().alpha(if (undone) 0.4f else 1f), contentScale = ContentScale.Crop)
             else Icon(Icons.Rounded.Image, null, tint = Ink.faint)
         }
         Text(
-            s.label, Modifier.padding(top = 5.dp), style = MaterialTheme.typography.labelMedium, color = if (current) Ink.accent else Ink.text,
+            s.label, Modifier.padding(top = 5.dp), style = MaterialTheme.typography.labelMedium, color = if (current) Ink.accent else if (undone) Ink.soft else Ink.text,
             maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
         )
-        Text(time(s.at), style = MaterialTheme.typography.labelSmall, color = Ink.faint, maxLines = 1)
+        Text(time(s.at), style = MaterialTheme.typography.labelSmall, color = Ink.soft, maxLines = 1)
     }
 }
 

@@ -16,9 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -54,14 +51,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.celaje.model.Mask
 import app.celaje.model.MaskKind
@@ -103,12 +97,12 @@ private fun MaskHome(m: EditorModel) = SheetHeader(
 
 @Composable
 private fun NewMask(m: EditorModel, writing: Boolean, onSettings: () -> Unit) = Column {
-    SheetHeader("Nueva máscara", "Cancelar", { if (m.edit.masks.isEmpty()) m.leaveTool() else m.addingMask = false })
+    SheetHeader("Nueva máscara", "Cancelar", { m.stopTracing(); if (m.edit.masks.isEmpty()) m.leaveTool() else m.addingMask = false })
     Composer(m, "Escribe qué seleccionar: «la blusa»", writing, onSettings) { m.describeMask(it) }
     if (!writing) for (row in MaskKind.entries.filter { it != MaskKind.Prompt }.chunked(4)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             row.forEach { k ->
-                ToolButton(k.icon, k.label.short(), Modifier.weight(1f)) { m.addMask(k) }
+                ToolButton(k.icon, k.label.withoutMaskGroup(), Modifier.weight(1f)) { m.addMask(k) }
             }
         }
     }
@@ -128,20 +122,10 @@ private fun Composer(m: EditorModel, hint: String, writing: Boolean, onSettings:
         Modifier.fillMaxWidth().padding(horizontal = 16.dp).background(Ink.raised, RoundedCornerShape(24.dp)).padding(start = 16.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicTextField(
-            text, { text = it }, Modifier.weight(1f).semantics { contentDescription = "Qué seleccionar" }, enabled = !m.tracing,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink.text), cursorBrush = SolidColor(Ink.accent), maxLines = 4,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }),
-            decorationBox = { inner ->
-                Box {
-                    if (text.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = Ink.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    inner()
-                }
-            },
-        )
+        PromptField(text, hint, "Qué seleccionar", Modifier.weight(1f), 4, !m.tracing, ::send) { text = it }
         val ready = text.isNotBlank() || m.tracing
         Box(
-            Modifier.padding(start = 8.dp).size(38.dp).clip(CircleShape)
+            Modifier.padding(start = 8.dp).size(44.dp).clip(CircleShape)
                 .then(if (ready) Modifier.background(Ink.dusk) else Modifier.background(Ink.line))
                 .clickable(enabled = ready) { if (m.tracing) m.stopTracing() else send() },
             contentAlignment = Alignment.Center,
@@ -154,7 +138,7 @@ private fun Composer(m: EditorModel, hint: String, writing: Boolean, onSettings:
     }
     val caption = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
     if (writing && m.hasKey) Spacer(Modifier.height(8.dp))
-    else if (m.hasKey) Text("Envía una copia reducida de la foto a OpenRouter.", caption, style = MaterialTheme.typography.bodySmall, color = Ink.faint)
+    else if (m.hasKey) Text("Envía una copia reducida de la foto a OpenRouter.", caption, style = MaterialTheme.typography.bodySmall, color = Ink.soft)
     else Text("Necesita tu clave de OpenRouter. Toca aquí para agregarla.", Modifier.clickable(onClick = onSettings).then(caption), style = MaterialTheme.typography.bodySmall, color = Ink.accent)
 }
 
