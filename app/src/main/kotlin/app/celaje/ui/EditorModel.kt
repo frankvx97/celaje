@@ -3,6 +3,8 @@ package app.celaje.ui
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.InputDevice
+import android.view.MotionEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -64,6 +66,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.round
 
 /** Herramientas del editor, en el orden de la barra. */
 enum class Tool(val label: String) {
@@ -133,7 +137,19 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     var erasing by mutableStateOf(false)
     var brushSize by mutableFloatStateOf(0.05f)
     var brushHard by mutableFloatStateOf(0.3f)
+    var brushOpacity by mutableFloatStateOf(1f)
+    /** Hay un lápiz que mide cuánto se presiona. */
+    val penPressure = InputDevice.getDeviceIds().any { id ->
+        InputDevice.getDevice(id)?.let { it.supportsSource(InputDevice.SOURCE_STYLUS) && it.getMotionRange(MotionEvent.AXIS_PRESSURE, InputDevice.SOURCE_STYLUS) != null } == true
+    }
+    /** La presión del lápiz cambia el grosor del trazo. */
+    var pressing by mutableStateOf(host.settings.penPressure)
+        private set
+    /** Grosor del trazo en curso según la presión, de 0 a 1. */
+    private var press = 1f
     var overlay by mutableStateOf(false)
+    /** Se está moviendo el borde de la máscara y hay que ver qué abarca. */
+    var refining by mutableStateOf(false)
     /** Se está eligiendo con qué combinar la máscara abierta. */
     var combining by mutableStateOf<MaskOp?>(null)
     /** Se está buscando en la foto lo que se pidió con palabras. */
@@ -460,7 +476,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     fun frame(): Frame {
         val r = imageRect()
         val e = if (cropping) edit.copy(crop = shownCrop(), values = edit.values - Params.vignette.key) else edit
-        val brushOn = overlay || brushing || combining != null
+        val brushOn = overlay || refining || brushing || combining != null
         return Frame(
             e, r.left, r.top, r.width, r.height,
             showMask = if (tool == Tool.Masks && brushOn) maskId else null, original = comparing,
@@ -526,6 +542,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     private fun stopTools() {
         brushShown = false
+        refining = false
         brushing = false
         picking = false
         healIndex = null
@@ -859,10 +876,27 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     /** Lo que ocupa el pincel en pantalla, en píxeles. */
     fun brushOnScreen() = screenRadius(brushRadius())
 
-    fun strokeStart(at: Offset) {
+    /** Lo mismo para el trazo en curso, que puede ser más fino por la presión del lápiz. */
+    fun strokeOnScreen() = brushOnScreen() * press
+
+    /** La zona para la IA solo indica dónde, así que siempre se marca entera. */
+    val strokeOpacity get() = if (tool == Tool.Ai && studio.retouching == null) 1f else brushOpacity
+
+    fun setPressure(on: Boolean) {
+        pressing = on
+        host.settings.penPressure = on
+    }
+
+    /** [pressure] es la del lápiz, o null si se pinta con el dedo. */
+    fun strokeStart(at: Offset, pressure: Float? = null) {
         // En una máscara invertida, pintar debe seguir agregando a lo que se ve seleccionado.
         val flip = tool == Tool.Masks && mask?.invert == true
-        val s = Stroke(listOf(toSource(at)), brushRadius(), brushHard, erasing != flip)
+        val varies = pressure != null && pressing && !(tool == Tool.Ai && studio.lasso)
+        press = if (varies) pressWidth(pressure!!) else 1f
+        val s = Stroke(
+            listOf(toSource(at)), brushRadius(), brushHard, erasing != flip, opacity = strokeOpacity,
+            press = if (varies) listOf(press) else emptyList(),
+        )
         if (tool == Tool.Ai) {
             studio.live = s.copy(fill = studio.lasso, erase = studio.erasing)
             return
@@ -871,15 +905,19 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         updateMask { it.copy(strokes = it.strokes + s) }
     }
 
-    fun strokeMove(at: Offset) {
+    fun strokeMove(at: Offset, pressure: Float? = null) {
         val p = toSource(at)
+        fun Stroke.plus() = copy(pts = pts + p, press = if (press.isEmpty()) press else press + this@EditorModel.press)
+        val drawing = if (tool == Tool.Ai) studio.live else mask?.strokes?.lastOrNull()
+        // Se acerca poco a poco a la presión medida, para que el borde no tiemble.
+        if (pressure != null && drawing?.press?.isNotEmpty() == true) press = round((press + (pressWidth(pressure) - press) * 0.4f) * 100f) / 100f
         if (tool == Tool.Ai) {
-            studio.live = studio.live?.let { it.copy(pts = it.pts + p) }
+            studio.live = studio.live?.plus()
             return
         }
         updateMask { k ->
             val s = k.strokes.lastOrNull() ?: return@updateMask k
-            k.copy(strokes = k.strokes.dropLast(1) + s.copy(pts = s.pts + p))
+            k.copy(strokes = k.strokes.dropLast(1) + s.plus())
         }
     }
 
@@ -1211,6 +1249,12 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         private const val CROWDED = "Esta foto ya tiene demasiadas máscaras combinadas. Elimina alguna para seguir."
         private val SIMPLE = mapOf("cielo" to MaskKind.Sky, "sujeto" to MaskKind.Subject, "fondo" to MaskKind.Background)
         private val ZERO = listOf(0f, 0f, 0f, 0f)
+
+        /**
+         * Parte del grosor del pincel que se usa con una presión de 0 a 1. Se llega al total antes del tope, que
+         * es incómodo de alcanzar, y un lápiz que no mide la presión informa siempre 1: pinta con el grosor completo.
+         */
+        fun pressWidth(pressure: Float) = round((0.2f + 0.8f * (pressure / 0.85f).coerceIn(0f, 1f).pow(0.8f)) * 100f) / 100f
     }
 }
 

@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -50,6 +51,7 @@ import app.celaje.model.Heal
 import app.celaje.model.MaskKind
 import app.celaje.model.Pt
 import app.celaje.render.Geometry
+import app.celaje.render.Layers
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -101,6 +103,9 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
                 val painting = m.paints(pen, down.type == PointerType.Eraser || currentEvent.buttons.isSecondaryPressed)
                 var mode = 0 // 0 sin decidir, 1 un dedo, 2 dos dedos, 3 comparando
                 var grab: Grab? = null
+                // Al levantar el lápiz la presión ya es cero: para un toque cuenta la mayor.
+                var firmest = down.pressure
+                fun force(p: Float) = if (pen) p else null
                 var moved = Offset.Zero
                 val longPress = down.uptimeMillis + 380
                 while (true) {
@@ -127,9 +132,10 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
                         val c = ev.changes.first()
                         val d = c.position - c.previousPosition
                         moved += d
+                        firmest = max(firmest, c.pressure)
                         if (mode == 0 && moved.getDistance() > viewConfiguration.touchSlop * (if (painting) 0.4f else 1f)) {
                             mode = 1
-                            if (painting) m.strokeStart(down.position)
+                            if (painting) m.strokeStart(down.position, force(down.pressure))
                             else {
                                 grab = if (m.history) null else Grab.find(m, down.position, 34.dp.toPx())
                                 if (grab != null) m.begin()
@@ -140,7 +146,7 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
                             when {
                                 painting -> {
                                     cursor = c.position
-                                    m.strokeMove(c.position)
+                                    m.strokeMove(c.position, force(c.pressure))
                                 }
                                 g != null -> g.drag(m, c.position, d)
                                 else -> m.transform(Offset(size.width / 2f, size.height / 2f), d, 1f)
@@ -153,7 +159,7 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
                             val at = ev.changes.first().position
                             val now = ev.changes.first().uptimeMillis
                             if (painting) {
-                                m.strokeStart(at)
+                                m.strokeStart(at, force(firmest))
                                 m.strokeEnd()
                             } else if (now - lastTap < 280 && (at - lastAt).getDistance() < 60.dp.toPx() && !picking && m.tool != Tool.Heal) {
                                 m.toggleZoom(at)
@@ -179,7 +185,7 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
             if (m.tool == Tool.Heal) healGuides(m)
             if (m.tool == Tool.Ai) zoneOverlay(m)
             cursor?.takeUnless { m.tool == Tool.Ai && m.studio.lasso }?.let {
-                brush(it, m.brushOnScreen(), 1f - m.brushHard, Ink.accent)
+                brush(it, m.strokeOnScreen(), 1f - m.brushHard, Ink.accent)
             }
         }
     }
@@ -205,6 +211,9 @@ private fun DrawScope.zoneOverlay(m: EditorModel) {
     if (live.fill) {
         drawPath(p, c.copy(alpha = 0.25f))
         guide(p)
+    } else if (live.press.isNotEmpty()) {
+        val at = live.pts.map { q -> m.toScreen(q).let { android.graphics.PointF(it.x, it.y) } }
+        drawPath(Layers.ribbon(at) { m.screenRadius(live.radiusAt(it)) }.asComposePath(), c.copy(alpha = 0.45f))
     } else if (live.pts.size == 1) drawCircle(c.copy(alpha = 0.45f), m.screenRadius(live.radius), m.toScreen(live.pts[0]))
     else drawPath(p, c.copy(alpha = 0.45f), style = Stroke(m.screenRadius(live.radius) * 2, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }

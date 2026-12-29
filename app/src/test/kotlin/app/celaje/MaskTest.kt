@@ -3,6 +3,7 @@ package app.celaje
 import app.celaje.ai.AiException
 import app.celaje.ai.OpenRouter
 import app.celaje.ai.Segmenter
+import app.celaje.ai.SkyMatte
 import app.celaje.ai.Target
 import app.celaje.data.json
 import app.celaje.model.Edit
@@ -12,10 +13,12 @@ import app.celaje.model.MaskOp
 import app.celaje.model.Pt
 import app.celaje.model.Stroke
 import app.celaje.render.AreaCodec
+import app.celaje.render.Filters
 import app.celaje.render.MaskProgram
 import app.celaje.render.MaskRaster
 import app.celaje.render.MaskSource
 import app.celaje.render.Plane
+import app.celaje.ui.EditorModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -38,7 +41,7 @@ class MaskTest {
         assertEquals(1, p.masks.size)
         val st = ArrayDeque<Float>()
         for (s in p.steps) when (s.code) {
-            MaskProgram.LAYER -> st.addLast(if (p.sources[s.layer] == MaskSource.Sky) sky else subject)
+            MaskProgram.LAYER -> st.addLast(if (p.sources[s.layer] is MaskSource.Sky) sky else subject)
             MaskProgram.EMPTY -> st.addLast(0f)
             MaskProgram.INVERT -> st.addLast(1f - st.removeLast())
             MaskProgram.STROKES -> {
@@ -90,7 +93,7 @@ class MaskTest {
         assertTrue(m.parts[0].shape.id != painted.id)
         assertTrue(m.parts[0].shape.values.isEmpty())
         val p = MaskProgram(listOf(painted, m))
-        assertEquals(1, p.sources.count { it == MaskSource.Subject })
+        assertEquals(1, p.sources.count { it is MaskSource.Subject })
         assertEquals(2, p.sources.count { it is MaskSource.Painted })
         assertTrue(Edit(masks = listOf(Mask(3, MaskKind.Brush, "").combine(MaskOp.Add, sky, id))).needsAi)
     }
@@ -106,7 +109,7 @@ class MaskTest {
         // La que no cabe se omite y las demás se dibujan bien.
         val p = MaskProgram(listOf(over, sky))
         assertEquals(listOf(sky), p.masks)
-        assertEquals(listOf<MaskSource>(MaskSource.Sky), p.sources)
+        assertEquals(listOf<MaskSource>(MaskSource.Sky()), p.sources)
         var deep = sky
         repeat(MaskProgram.MAX_DEPTH) { deep = subject.combine(MaskOp.Subtract, deep, id) }
         assertFalse(MaskProgram.fits(listOf(deep)))
@@ -145,6 +148,97 @@ class MaskTest {
         assertEquals(255, r.px[c + 1].toInt() and 255)
         r.update(emptyList())
         assertTrue(r.px.all { it == 0.toByte() })
+    }
+
+    /** Lo que da el shader con esa capa: dentro de una forma ([shape] 1) o fuera de ella. */
+    private fun MaskRaster.seen(x: Float, y: Float, shape: Float = 0f): Float {
+        val i = ((y * 1024).toInt() * 1024 + (x * 1024).toInt()) * 2
+        return maxOf(shape, (px[i].toInt() and 255) / 255f) * (1f - (px[i + 1].toInt() and 255) / 255f)
+    }
+
+    @Test
+    fun softStrokesBuildUpWithoutRepeatingThemselves() {
+        fun line(opacity: Float, erase: Boolean = false, n: Int = 3) =
+            Stroke(listOf(Pt(0.3f, 0.5f), Pt(0.6f, 0.5f), Pt(0.4f, 0.5f)).take(n), 0.1f, 0.9f, erase, opacity = opacity)
+        val r = MaskRaster(1f)
+        // El trazo vuelve sobre sí mismo y crece punto a punto: no se acumula.
+        for (n in 1..3) r.update(listOf(line(0.5f, n = n)))
+        assertEquals(0.5f, r.seen(0.5f, 0.5f), 0.01f)
+        assertEquals(1f, r.seen(0.5f, 0.5f, shape = 1f), 0.01f)
+        // Otro trazo encima sí.
+        r.update(listOf(line(0.5f), line(0.5f)))
+        assertEquals(0.75f, r.seen(0.5f, 0.5f), 0.01f)
+        // Borrar a medias deja la mitad, dentro y fuera de una forma, y volver a pintar recupera la mitad de lo que falta.
+        r.update(listOf(line(1f), line(0.5f, erase = true)))
+        assertEquals(0.5f, r.seen(0.5f, 0.5f), 0.01f)
+        assertEquals(0.5f, r.seen(0.5f, 0.5f, shape = 1f), 0.01f)
+        r.update(listOf(line(1f), line(1f, erase = true), line(0.5f)))
+        assertEquals(0.5f, r.seen(0.5f, 0.5f), 0.01f)
+        assertEquals(0.5f, r.seen(0.5f, 0.5f, shape = 1f), 0.01f)
+        // Pintar por partes da lo mismo que pintar todo de una vez.
+        val all = MaskRaster(1f).apply { update(listOf(line(1f), line(1f, erase = true), line(0.5f))) }
+        assertTrue(all.px.contentEquals(r.px))
+    }
+
+    @Test
+    fun pressureChangesTheWidth() {
+        val s = Stroke(listOf(Pt(0.2f, 0.5f), Pt(0.8f, 0.5f)), 0.1f, 0.98f, press = listOf(0.2f, 1f))
+        val r = MaskRaster(1f).apply { update(listOf(s)) }
+        fun width(x: Float) = (0 until 1024).count { r.seen(x, it / 1024f) > 0.5f } / 1024f
+        assertEquals(0.04f, width(0.2f), 0.01f)
+        assertEquals(0.12f, width(0.5f), 0.01f)
+        assertEquals(0.2f, width(0.8f), 0.01f)
+        // Más presión, más grueso; sin medida (siempre 1), el grosor completo.
+        val widths = listOf(0f, 0.1f, 0.3f, 0.5f, 0.85f, 1f).map(EditorModel::pressWidth)
+        assertEquals(widths.sorted(), widths)
+        assertEquals(0.2f, widths.first(), 0f)
+        assertEquals(1f, widths.last(), 0f)
+        assertEquals(1f, widths[4], 0f)
+    }
+
+    @Test
+    fun outlinesGrowShrinkAndSoften() {
+        val disc = Plane(200, 100, FloatArray(200 * 100) { if (hypot(it % 200 - 100f, it / 200 - 50f) <= 20f) 1f else 0f })
+        fun Plane.radius() = kotlin.math.sqrt(d.sum() / Math.PI.toFloat())
+        assertEquals(disc.radius() + 8f, Filters.grow(disc, 8f).radius(), 0.7f)
+        assertEquals(disc.radius() - 8f, Filters.grow(disc, -8f).radius(), 0.7f)
+        assertEquals(disc.radius() + 0.5f, Filters.grow(disc, 0.5f).radius(), 0.25f)
+        val soft = Filters.soften(disc, 4f)
+        assertEquals(1f, soft.d[50 * 200 + 100], 0.01f)
+        assertTrue(soft.d[50 * 200 + 120] in 0.3f..0.7f)
+
+        // El fondo crece hacia el sujeto, y las ediciones guardadas sin estos campos siguen igual.
+        val bg = Mask(1, MaskKind.Background, "Fondo", grow = 0.01f)
+        assertEquals(listOf<MaskSource>(MaskSource.Subject(-0.01f)), MaskProgram(listOf(bg)).sources)
+        assertEquals(sky, json.decodeFromString(Mask.serializer(), """{"id":1,"kind":"Sky","name":"Cielo"}"""))
+        assertTrue(bg.copy(invert = true).flipped)
+        assertFalse(bg.copy(invert = true).combine(MaskOp.Add, sky, id).copy(invert = true).flipped)
+    }
+
+    /** Cielo en degradado con una reja oscura que tapa la parte de abajo; el contorno solo conoce la de arriba. */
+    @Test
+    fun skyIsFoundBetweenBranches() {
+        val w = 300
+        val h = 400
+        fun branch(x: Int, y: Int) = y in 150..299 && (x % 24 < 6 || y % 24 < 6)
+        val px = IntArray(w * h) {
+            val x = it % w
+            val y = it / w
+            when {
+                y >= 300 -> 0xFF6B7F3A.toInt()
+                branch(x, y) -> 0xFF2C3320.toInt()
+                else -> (255 shl 24) or ((60 + y / 4) shl 16) or ((130 + y / 5) shl 8) or 235
+            }
+        }
+        val outline = Plane(w, h, FloatArray(w * h) { if (it / w < 150) 1f else 0f })
+        val sky = SkyMatte(px, w, h).refine(outline, Plane(w, h))
+        fun at(x: Int, y: Int) = sky.d[y * w + x]
+        assertTrue(at(150, 60) > 0.95f)
+        for (y in listOf(183, 231, 279)) for (x in listOf(39, 159, 255)) {
+            assertTrue("hueco $x,$y: ${at(x, y)}", at(x, y) > 0.9f)
+            assertTrue("rama $x,$y: ${at(x - x % 24 + 3, y)}", at(x - x % 24 + 3, y) < 0.1f)
+        }
+        assertTrue((0 until w).all { at(it, 350) < 0.05f })
     }
 
     @Test

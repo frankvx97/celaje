@@ -63,6 +63,7 @@ import app.celaje.model.MaskOp
 import app.celaje.model.Param
 import app.celaje.model.Params
 import kotlin.math.max
+import kotlin.math.round
 
 val MaskKind.icon: ImageVector
     get() = when (this) {
@@ -206,7 +207,7 @@ private val MaskModule.icon: ImageVector
         MaskModule.Optics -> Tool.Optics.icon
     }
 
-private fun MaskModule.touched(k: Mask) = if (this == MaskModule.Shape) k.parts.isNotEmpty() else params.any { it.key in k.values }
+private fun MaskModule.touched(k: Mask) = if (this == MaskModule.Shape) k.parts.isNotEmpty() || k.grow != 0f || k.smooth != 0f else params.any { it.key in k.values }
 
 private fun Mask.with(p: Param, v: Float) = copy(values = if (v == 0f) values - p.key else values + (p.key to v))
 
@@ -239,11 +240,13 @@ private fun ShapeModule(m: EditorModel, mask: Mask) {
         if (m.brushing) {
             Chip("Pintar", !m.erasing) { m.erasing = false }
             Chip("Borrar", m.erasing) { m.erasing = true }
+            PressureChip(m)
         }
         if (mask.kind == MaskKind.Color) Chip("Elegir color", m.picking, icon = Icons.Rounded.Colorize) { m.picking = !m.picking; m.brushing = false }
     }
     if (m.brushing) return BrushControls(m)
     Combine(m, mask)
+    if (mask.refinable) Refine(m, mask)
     fun shape(p: Param, get: (Mask) -> Float, set: (Mask, Float) -> Mask): @Composable () -> Unit = {
         ParamSlider(p, get(mask), { m.begin() }, { v -> m.updateMask { set(it, v) } }, { m.commit() })
     }
@@ -258,6 +261,21 @@ private fun ShapeModule(m: EditorModel, mask: Mask) {
         MaskKind.Color -> if (mask.a[3] > 0f) shape(TOLERANCE, { it.a[3] * 250f }, { k, v -> k.copy(a = k.a.with(3, max(v, 2f) / 250f)) })()
         else -> Unit
     }
+}
+
+/** Ajusta el borde de lo que se detectó. Mientras se mueve, la máscara se ve en rojo. */
+@Composable
+private fun Refine(m: EditorModel, mask: Mask) {
+    val side = max(m.srcSize.first, m.srcSize.second).toFloat()
+    // En píxeles de la foto, hasta el 1,5 % de su lado largo.
+    val reach = remember(side) { Param("mask.grow", "Expandir o contraer", -round(side * 0.015f), round(side * 0.015f)) }
+    val start = { m.begin(); m.refining = true }
+    val end = { m.commit(); m.refining = false }
+    // Con la máscara invertida, expandir lo que se ve es contraer lo detectado.
+    val way = if (mask.flipped) -side else side
+    val px = mask.grow * way
+    ParamSlider(reach, px, start, { v -> m.updateMask { it.copy(grow = if (v == 0f) 0f else v / way) } }, end, text = "${reach.format(px)} px")
+    ParamSlider(SMOOTH, mask.smooth * 100f, start, { v -> m.updateMask { it.copy(smooth = v / 100f) } }, end)
 }
 
 /** Botones para combinar la máscara con otra y lista de lo que ya se combinó. */
@@ -305,6 +323,7 @@ private fun OpIcon(op: MaskOp, modifier: Modifier) = Canvas(modifier) {
     for (p in listOf(a, b)) drawPath(p, Ink.soft, style = Stroke(1.2.dp.toPx()))
 }
 
+private val SMOOTH = Param("mask.smooth", "Suavizar el borde", 0f, 100f)
 private val FEATHER = Param("mask.feather", "Difuminado", 1f, 100f, default = 50f)
 private val LUM_MIN = Param("mask.lum.min", "Desde", 0f, 100f, default = 60f)
 private val LUM_MAX = Param("mask.lum.max", "Hasta", 0f, 100f, default = 100f)

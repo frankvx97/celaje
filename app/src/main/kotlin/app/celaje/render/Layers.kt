@@ -8,14 +8,17 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PointF
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.util.LruCache
 import app.celaje.model.Edit
 import app.celaje.model.Layer
+import app.celaje.model.Pt
 import app.celaje.model.Stroke
 import java.io.File
+import kotlin.math.hypot
 import kotlin.math.max
 
 /** Compone parches y capas generadas sobre la foto, en el orden en que se hicieron. */
@@ -114,23 +117,49 @@ object Layers {
             if (s.pts.isEmpty()) continue
             val r = s.radius * side
             val soft = r * (1f - s.hardness.coerceIn(0f, 0.98f)) * 0.5f
+            val shaped = s.fill || s.press.isNotEmpty()
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                style = if (s.fill) Paint.Style.FILL else Paint.Style.STROKE
+                alpha = (s.opacity * 255f + 0.5f).toInt().coerceIn(0, 255)
+                style = if (shaped) Paint.Style.FILL else Paint.Style.STROKE
                 strokeWidth = max(2f * (r - soft), 1f)
                 strokeCap = Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
                 if (soft > 0.6f && !s.fill) maskFilter = BlurMaskFilter(soft, BlurMaskFilter.Blur.NORMAL)
                 if (s.erase) xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
             }
-            val path = Path()
-            s.pts.forEachIndexed { i, q ->
-                val x = (q.x - view.left) * kx
-                val y = (q.y - view.top) * ky
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            fun place(q: Pt) = PointF((q.x - view.left) * kx, (q.y - view.top) * ky)
+            if (s.press.isNotEmpty() && !s.fill) {
+                c.drawPath(ribbon(s.pts.map(::place)) { max((r - soft) * s.radiusAt(it) / s.radius, 0.5f) }, p)
+                continue
             }
+            val path = Path()
+            s.pts.forEachIndexed { i, q -> place(q).let { if (i == 0) path.moveTo(it.x, it.y) else path.lineTo(it.x, it.y) } }
             if (s.fill) path.close() else if (s.pts.size == 1) path.rLineTo(0.01f, 0f)
             c.drawPath(path, p)
         }
+    }
+
+    /** Contorno de un trazo que cambia de grosor: un círculo en cada punto y un tramo recto entre cada par. */
+    fun ribbon(pts: List<PointF>, radius: (Int) -> Float): Path {
+        val path = Path()
+        for (i in pts.indices) {
+            val b = pts[i]
+            val rb = radius(i)
+            path.addCircle(b.x, b.y, rb, Path.Direction.CW)
+            val a = pts.getOrNull(i - 1) ?: continue
+            val ra = radius(i - 1)
+            val len = hypot(b.x - a.x, b.y - a.y)
+            if (len < 1e-3f) continue
+            val nx = (b.y - a.y) / len
+            val ny = (a.x - b.x) / len
+            // Siempre en el mismo sentido que los círculos, para que al encimarse no se abran huecos.
+            path.moveTo(a.x + nx * ra, a.y + ny * ra)
+            path.lineTo(b.x + nx * rb, b.y + ny * rb)
+            path.lineTo(b.x - nx * rb, b.y - ny * rb)
+            path.lineTo(a.x - nx * ra, a.y - ny * ra)
+            path.close()
+        }
+        return path
     }
 }

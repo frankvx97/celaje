@@ -133,6 +133,7 @@ fun EditorScreen(m: EditorModel, onClose: () -> Unit, onSettings: () -> Unit) {
             BrushPreview(
                 m.brushOnScreen(), 1f - m.brushHard, m.brushShown && !m.comparing, Modifier.fillMaxSize(),
                 if (if (m.tool == Tool.Ai) m.studio.erasing else m.erasing) Color.White else Ink.accent,
+                m.strokeOpacity,
             )
             if (!m.ready) CircularProgressIndicator(Modifier.align(Alignment.Center).size(34.dp), color = Ink.accent, trackColor = Ink.line)
             if (m.ready && !writing) PhotoButtons(m, Modifier.align(Alignment.BottomStart).padding(10.dp))
