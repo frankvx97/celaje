@@ -1,68 +1,117 @@
 <p align="center"><img src="docs/icon.png" width="120" alt=""></p>
 <h1 align="center">Contraluz</h1>
-<p align="center">Editor de fotos para Android: libre, sin anuncios, sin cuentas y sin suscripciones.</p>
+<p align="center">A photo editor for Android. Free, with no ads, no account and no subscription.</p>
+<p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
 
-*Contraluz*: la luz que llega desde atrás y dibuja la silueta de lo que tiene delante.
+*Contraluz* is Spanish for backlight: the light that comes from behind and draws the outline of whatever stands in front of it.
 
-## Qué hace
+## Install it
 
-- **Luz y color**: exposición, luces, sombras, curvas por canal, mezclador de 8 colores, gradación por zonas y blanco y negro.
-- **Efectos y detalle**: textura, claridad, neblina, resplandor, viñeta, grano, enfoque y reducción de ruido.
-- **Presets**: 30 incluidos, con intensidad regulable, y los que tú guardes.
-- **Máscaras**: sujeto, fondo, cielo, pincel, degradados y rangos de luz o de color, cada una con sus propios ajustes de luz, color, efectos, detalle y óptica.
-  - Combínalas: a una máscara se le resta, se le suma o se le cruza otra, por ejemplo el cielo menos el sujeto.
-  - El pincel se ve sobre la foto, con su tamaño y su difuminado, mientras lo ajustas.
-- **Historial**: cada cambio queda en una lista con su miniatura. Guarda puntos con nombre y vuelve a ellos cuando quieras, aunque cierres la foto.
-- **Fondo**: desenfoque con profundidad real y luz independiente para el primer plano y el fondo.
-- **Encuadre**: proporciones, enderezado y perspectiva.
-- **Corregir**: parches que igualan el color y la textura de alrededor.
-- **IA opcional**, con tu propia clave de [OpenRouter](https://openrouter.ai):
-  - Pide un cambio con palabras y se aplica solo en la zona que corresponde. También puedes pintarla o rodearla con el dedo o un lápiz.
-  - Acompaña el pedido con imágenes de referencia, con la foto original o con flechas y bocetos dibujados sobre la foto.
-  - Cada cambio es una capa: se oculta, se atenúa, se retoca su borde o se elimina.
-  - Compara hasta cuatro modelos a la vez y quédate con el mejor resultado.
-  - Escribe qué quieres seleccionar, como «la blusa» o «las plantas», y se crea la máscara.
-  - Describe un estilo y se ajustan los controles por ti.
+1. On your phone, [download the latest version](../../releases/latest/download/contraluz.apk) and open the file.
+2. The first time, Android asks for permission to install apps from your browser. Allow it.
+3. Open Contraluz. A short guide shows what you can do.
 
-Las ediciones nunca tocan la foto original y se pueden deshacer. La detección de sujeto, profundidad y cielo corre en el teléfono, sin conexión, igual que el trazado del contorno de lo que seleccionas con palabras. Solo se envía a internet una copia reducida de la foto, junto con las imágenes que adjuntes, cuando usas las funciones de OpenRouter. Aparte de eso, la app solo consulta en GitHub si hay una versión nueva.
+You need Android 10 or later and a 64-bit ARM processor. It works on any brand; a mid-range or high-end phone with 6 GB of memory or more is recommended. The app is in English and Spanish: it follows your phone's language, and you can change it in Settings.
 
-## Instalar
+When there is a new version, the app tells you in the gallery and shows what changed.
 
-Desde el teléfono, [descarga la última versión](../../releases/latest/download/contraluz.apk) y ábrela. La primera vez, Android pide permiso para instalar apps desde el navegador. Todas las versiones están en [Releases](../../releases).
+## What you can do
 
-Cuando hay una versión nueva, la app la muestra en la galería con sus novedades. En Ajustes puedes activar además una notificación.
+**Without a key or an account, offline:**
 
-Requiere Android 10 o posterior y un procesador ARM de 64 bits. Funciona en cualquier marca; se recomienda gama media o alta con 6 GB de memoria o más. La resolución de trabajo se ajusta sola a cada teléfono.
+- **Light and color**: exposure, highlights, shadows, curves, an 8-color mixer, grading, and black and white.
+- **Presets**: 30 included, with adjustable strength, plus the ones you save.
+- **Effects and detail**: texture, clarity, dehaze, glow, vignette, grain, sharpening and noise reduction.
+- **Masks**: adjust only the subject, the background, the sky, a light or color range, or what you paint. You can combine them, for example the sky minus the subject.
+- **Background**: depth-based blur, and separate light for the foreground and the background.
+- **Crop and fixes**: aspect ratios, straightening, perspective, and removing spots or wires.
+- **History**: every change stays in a list. Save named points and go back to them whenever you like.
 
-## Compilar
+**With your own OpenRouter key:**
 
-Necesitas JDK 17 o posterior, el SDK de Android 36 y Python 3.
+- **Ask for changes in your own words**, such as “remove the people in the background”. The app finds the area, or you paint it yourself.
+- **Add reference images**, or draw arrows and sketches on the photo to show what you mean.
+- **Describe a style** and the controls move for you.
+- **Select with words**: type “the shirt” and its mask is created.
+- **Compare up to four models** at once and keep the best result.
+
+Each AI change is a layer that you can hide, fade, refine or delete. Your original photo is never touched.
+
+## Why you bring your own key
+
+Color, light, crop, masks and everything in the first list run on your phone and cost nothing. Generating images with online AI is different: every request has a price. Contraluz is a free project, so instead of charging a subscription or limiting the app, it lets you connect your own key. That means:
+
+- **You choose the model.** One key gives you models from Google, OpenAI, Microsoft, Black Forest Labs and others, and you can switch on every edit.
+- **You pay only for what you use**, directly to OpenRouter. Contraluz doesn't add anything on top.
+- **The key is yours.** It is stored encrypted on your phone and used only to talk to OpenRouter. If you already have an OpenRouter key, you can use it.
+
+Contraluz currently works with [OpenRouter](https://openrouter.ai) keys only. Without a key, the online AI features stay locked and the rest of the app works normally.
+
+## Create your key
+
+1. Create an account at [openrouter.ai](https://openrouter.ai).
+2. Add credit on the [Credits page](https://openrouter.ai/settings/credits). $5 is plenty to start.
+3. Go to [Keys](https://openrouter.ai/settings/keys) and create one. You can set a spending limit on it, which is a good idea.
+4. Copy it right away, because OpenRouter shows it only once.
+5. In Contraluz, open **Settings**, paste it under **API key** and tap **Save**.
+
+Treat the key like a password: anyone who has it can spend your credit. You can delete it from OpenRouter at any time.
+
+### How much does it cost?
+
+These estimates come from our own tests with real photos in December 2026, using the model that is selected by default (Nano Banana 3):
+
+| What you do | Approximate cost |
+| --- | --- |
+| One AI edit | $0.08 to $0.10 |
+| 5 photos, right on the first try | $0.50 |
+| 5 photos, three tries each | $1.50 |
+| One edit comparing the four suggested models | $0.25 |
+
+So $5 covers around 50 edits. OpenRouter adds [its own fee](https://openrouter.ai/docs/faq) when you buy credit: a $5 card purchase came to $5.80 when we checked. Prices change from time to time; the app shows an estimate when you choose a model and the cost of the image when it finishes.
+
+## Your photos and your privacy
+
+- Your photos stay on your phone. Detecting the subject, the sky and the depth also happens there.
+- Only when you use online AI, a reduced copy of the photo, or of the part you are editing, is sent to OpenRouter along with the images you attach.
+- Apart from that, the app only asks GitHub whether there is a new version.
+
+## Ideas or problems?
+
+[Open an issue](../../issues) and tell us what happened, your phone model and your app version. If the app closed or runs slowly, you can attach the report from **Settings > Diagnostics**; it never includes your photos or your key. Issues on GitHub are public, so don't attach photos you wouldn't want others to see.
+
+---
+
+## Technical details
+
+Contraluz is open source under the [MIT license](LICENSE), and you are welcome to fork it. Pull requests from other people are not being accepted for now; ideas and bug reports are, as issues. Third-party components are listed in [NOTICE.md](NOTICE.md).
+
+### Build
+
+You need JDK 17 or later, Android SDK 36 and Python 3.
 
 ```sh
 pip install onnx numpy
-python3 tools/prepare_models.py   # descarga los modelos de IA (una sola vez)
+python3 tools/prepare_models.py   # downloads the on-device AI models (only once)
 ./gradlew assembleDebug
 ```
 
-Para firmar una versión final define `CONTRALUZ_KEYSTORE` y `CONTRALUZ_KEYSTORE_PASSWORD` y ejecuta `./gradlew assembleRelease`. El icono se genera con `python3 tools/make_icon.py`.
+To sign a release build, set `CONTRALUZ_KEYSTORE` and `CONTRALUZ_KEYSTORE_PASSWORD` and run `./gradlew assembleRelease`. The icon is generated with `python3 tools/make_icon.py`.
 
-## Publicar versiones
+### Releases
 
-Cada fusión a `main` que cambia la app publica una versión nueva en unos minutos: `.github/workflows/release.yml` corre las pruebas, firma el APK y crea el release con los títulos de las PR incluidas como novedades.
+Every merge to `main` that changes the app publishes a new version within minutes: `.github/workflows/release.yml` runs the tests, signs the APK and creates the release, with the titles of the included PRs as release notes.
 
-- El número sube solo (0.5.0, 0.5.1, 0.5.2…). Para un cambio grande, sube `contraluz.version` en `gradle.properties` dentro de la PR.
-- Los cambios que solo tocan documentación no publican nada. Para omitir otra fusión, incluye `[skip ci]` en su mensaje.
-- Necesita los secretos `CONTRALUZ_KEYSTORE_BASE64` y `CONTRALUZ_KEYSTORE_PASSWORD`. Las PR de otras personas no tienen acceso a ellos.
+- The number goes up by itself (0.5.0, 0.5.1, 0.5.2…). For a big change, raise `contraluz.version` in `gradle.properties` within the PR.
+- Changes that only touch documentation publish nothing. To skip any other merge, include `[skip ci]` in its message.
+- It needs the secrets `CONTRALUZ_KEYSTORE_BASE64` and `CONTRALUZ_KEYSTORE_PASSWORD`.
 
-## Cómo está hecho
+### How it is made
 
-| Carpeta | Contenido |
+| Folder | Contents |
 | --- | --- |
-| `model/` | Ajustes, presets y curvas. `Edit` es inmutable y describe todo lo que se le hizo a una foto. |
-| `render/` | Motor en OpenGL ES 3. Un solo shader revela la foto en pantalla y al exportar. |
-| `ai/` | Análisis de escena con ONNX Runtime, cliente de OpenRouter y ajuste de lo generado a la foto. La lista de modelos recomendados está en `assets/models.json`. |
-| `ui/` | Interfaz en Jetpack Compose. |
-
-## Licencia
-
-[MIT](LICENSE). Los componentes de terceros se listan en [NOTICE.md](NOTICE.md).
+| `model/` | Adjustments, presets and curves. `Edit` is immutable and describes everything done to a photo. |
+| `render/` | OpenGL ES 3 engine. A single shader develops the photo on screen and on export. |
+| `ai/` | Scene analysis with ONNX Runtime, the OpenRouter client, and fitting what is generated to the photo. The list of suggested models is in `assets/models.json`. |
+| `ui/` | Jetpack Compose interface. |
+| `res/values`, `res/values-es` | The app's texts, in English and Spanish. |

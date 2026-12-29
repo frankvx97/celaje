@@ -43,11 +43,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.celaje.BuildConfig
 import app.celaje.ContraluzApp
+import app.celaje.R
 import app.celaje.data.Updates
+import app.celaje.str
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 @Composable
 private fun updates(): Updates = (LocalContext.current.applicationContext as ContraluzApp).updates
@@ -65,13 +67,13 @@ fun UpdateBanner() {
     ) {
         Icon(Icons.Rounded.SystemUpdate, null, Modifier.size(22.dp), tint = Ink.accent)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text("Contraluz ${r.version} está lista", style = MaterialTheme.typography.titleSmall, color = Ink.text)
+            Text(str(R.string.update_ready, r.version), style = MaterialTheme.typography.titleSmall, color = Ink.text)
             Text(
-                r.notes.firstOrNull() ?: "Toca para actualizar", style = MaterialTheme.typography.bodySmall, color = Ink.soft,
+                r.notes.firstOrNull() ?: str(R.string.update_tap), style = MaterialTheme.typography.bodySmall, color = Ink.soft,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        IconAction(Icons.Rounded.Close, "Cerrar aviso", tint = Ink.soft) { updates.dismiss() }
+        IconAction(Icons.Rounded.Close, str(R.string.notice_close), tint = Ink.soft) { updates.dismiss() }
     }
 }
 
@@ -92,19 +94,19 @@ fun UpdateSheet() {
         ) {
             Column {
                 Text("Contraluz ${r.version}", style = MaterialTheme.typography.titleLarge, color = Ink.text)
-                val size = if (r.bytes > 0) " · Descarga de ${(r.bytes / 1e6).roundToInt()} MB" else ""
-                Text("Tienes la ${BuildConfig.VERSION_NAME}$size", style = MaterialTheme.typography.bodySmall, color = Ink.soft)
+                val size = if (r.bytes > 0) str(R.string.update_size, (r.bytes / 1e6).roundToInt()) else ""
+                Text(str(R.string.update_current, BuildConfig.VERSION_NAME, size), style = MaterialTheme.typography.bodySmall, color = Ink.soft)
             }
             r.notes.forEach { Text("•  $it", style = MaterialTheme.typography.bodyMedium, color = Ink.text) }
             Text(
-                "Cuando termine la descarga, ábrela para instalarla encima de la actual. Tus ediciones y ajustes se conservan.",
+                str(R.string.update_note),
                 style = MaterialTheme.typography.bodyMedium, color = Ink.soft,
             )
-            if (failed) Text("No se encontró un navegador para abrir la descarga.", style = MaterialTheme.typography.bodySmall, color = Ink.accent)
+            if (failed) Text(str(R.string.update_no_browser), style = MaterialTheme.typography.bodySmall, color = Ink.accent)
             NoticeSwitch()
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                QuietButton("Ver en GitHub", Modifier.weight(1f)) { open(r.page) }
-                PrimaryButton("Descargar", Modifier.weight(1f), icon = Icons.Rounded.Download) { open(r.download) }
+                QuietButton(str(R.string.update_github), Modifier.weight(1f)) { open(r.page) }
+                PrimaryButton(str(R.string.update_download), Modifier.weight(1f), icon = Icons.Rounded.Download) { open(r.download) }
             }
         }
     }
@@ -118,18 +120,18 @@ fun UpdateSection() {
     var checking by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     val r = updates.available
-    Text("Actualizaciones", style = MaterialTheme.typography.titleMedium, color = Ink.text)
+    Text(str(R.string.updates), style = MaterialTheme.typography.titleMedium, color = Ink.text)
     Text(
-        if (r != null) "Tienes la ${BuildConfig.VERSION_NAME} y ya está lista la ${r.version}." else status ?: "Tienes la versión ${BuildConfig.VERSION_NAME}.",
+        if (r != null) str(R.string.update_available, BuildConfig.VERSION_NAME, r.version) else status ?: str(R.string.version_installed, BuildConfig.VERSION_NAME),
         style = MaterialTheme.typography.bodyMedium, color = Ink.soft,
     )
-    if (r != null) PrimaryButton("Ver la versión ${r.version}") { updates.showing = true }
-    else QuietButton(if (checking) "Buscando…" else "Buscar actualizaciones", enabled = !checking) {
+    if (r != null) PrimaryButton(str(R.string.update_view, r.version)) { updates.showing = true }
+    else QuietButton(if (checking) str(R.string.update_checking) else str(R.string.update_check), enabled = !checking) {
         checking = true
         scope.launch {
             status = withContext(Dispatchers.IO) { runCatching { updates.check(force = true) } }.fold(
-                { "Tienes la versión ${BuildConfig.VERSION_NAME}, la más reciente." },
-                { "No se pudo consultar GitHub. Revisa tu conexión e inténtalo de nuevo." },
+                { str(R.string.version_latest, BuildConfig.VERSION_NAME) },
+                { str(R.string.update_failed) },
             )
             checking = false
         }
@@ -152,17 +154,17 @@ private fun NoticeSwitch() {
         on = updates.notices
         problem = when {
             !v || on -> null
-            updates.allowed() -> "No se pudo activar el aviso en este teléfono."
-            else -> "Permite las notificaciones de Contraluz en los ajustes del teléfono."
+            updates.allowed() -> str(R.string.notices_failed)
+            else -> str(R.string.notices_permission)
         }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { set(true) }
     fun toggle(v: Boolean) = if (v && !updates.allowed() && Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else set(v)
     Row(Modifier.fillMaxWidth().clickable { toggle(!on) }, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("Avisarme de versiones nuevas", style = MaterialTheme.typography.bodyMedium, color = Ink.text)
+            Text(str(R.string.notices), style = MaterialTheme.typography.bodyMedium, color = Ink.text)
             Text(
-                problem ?: "Una notificación por versión, como mucho una vez al día",
+                problem ?: str(R.string.notices_note),
                 style = MaterialTheme.typography.bodySmall, color = if (problem != null) Ink.accent else Ink.soft,
             )
         }

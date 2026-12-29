@@ -21,7 +21,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.celaje.ContraluzApp
+import app.celaje.R
 import app.celaje.data.Photos
+import app.celaje.str
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -32,7 +34,8 @@ fun ContraluzRoot(incoming: Uri?, consumed: () -> Unit) = ContraluzTheme {
     val context = LocalContext.current
     val editor: EditorModel = viewModel()
     val library: LibraryModel = viewModel()
-    val updates = (context.applicationContext as ContraluzApp).updates
+    val app = context.applicationContext as ContraluzApp
+    val updates = app.updates
     val scope = rememberCoroutineScope()
     var screen by rememberSaveable { mutableStateOf(Screen.Library) }
     var back by rememberSaveable { mutableStateOf(Screen.Library) }
@@ -42,6 +45,19 @@ fun ContraluzRoot(incoming: Uri?, consumed: () -> Unit) = ContraluzTheme {
         screen = Screen.Editor
     }
 
+    // La primera vez, salvo que se haya llegado con una foto para editar.
+    LaunchedEffect(Unit) {
+        if (!app.settings.guideSeen && incoming == null) {
+            app.settings.guideSeen = true
+            app.guide = GuidePage.Free
+        }
+    }
+    app.guide?.let { page ->
+        Guide(page, { app.guide = null }) {
+            app.guide = null
+            if (screen != Screen.Settings) { back = screen; screen = Screen.Settings }
+        }
+    }
     CrashNotice()
     UpdateSheet()
     // Al volver a la app también se busca, sin repetir la consulta más de una vez por hora.
@@ -56,7 +72,7 @@ fun ContraluzRoot(incoming: Uri?, consumed: () -> Unit) = ContraluzTheme {
         if (incoming == null) return@LaunchedEffect
         runCatching { Photos.import(context, incoming) }
             .onSuccess { u -> if (editor.uri != null) editor.close { edit(u) } else edit(u) }
-            .onFailure { library.message = failure("No se pudo abrir esa foto") }
+            .onFailure { library.message = failure(str(R.string.photo_open_failed_short)) }
         consumed()
     }
 

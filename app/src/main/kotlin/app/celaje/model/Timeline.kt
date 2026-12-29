@@ -1,5 +1,7 @@
 package app.celaje.model
 
+import app.celaje.R
+import app.celaje.str
 import kotlinx.serialization.Serializable
 
 /** Un estado de la foto dentro de su historial, o un punto de restauración con nombre propio. */
@@ -44,67 +46,68 @@ data class Timeline(val steps: List<Step> = emptyList(), val now: Int = 0, val p
 /** Pone en palabras qué cambió entre dos estados de una foto. */
 object Changes {
     fun describe(old: Edit, new: Edit): String = when {
-        new.baseFile != old.baseFile -> "Foto de base"
+        new.baseFile != old.baseFile -> str(R.string.step_base)
         new.layers != old.layers -> layers(old.layers, new.layers)
         new.masks != old.masks -> masks(old.masks, new.masks)
         new.heals != old.heals -> when {
-            new.heals.size > old.heals.size -> if (new.heals.last().clone) "Clonar" else "Corregir"
-            new.heals.size < old.heals.size -> "Corrección eliminada"
-            else -> "Corrección ajustada"
+            new.heals.size > old.heals.size -> if (new.heals.last().clone) str(R.string.clone) else str(R.string.heal)
+            new.heals.size < old.heals.size -> str(R.string.step_heal_removed)
+            else -> str(R.string.step_heal_changed)
         }
         new.crop != old.crop -> crop(old.crop, new.crop)
-        new.preset != old.preset -> new.preset?.let { "Preset ${presetName(it)}" } ?: "Sin preset"
-        new.presetAmount != old.presetAmount -> "Intensidad del preset"
-        else -> values(old.values, new.values) ?: if (new.curves != old.curves) "Curvas" else "Ajuste"
+        new.preset != old.preset -> new.preset?.let { str(R.string.preset_step, presetName(it)) } ?: str(R.string.step_no_preset)
+        new.presetAmount != old.presetAmount -> str(R.string.step_preset_amount)
+        else -> values(old.values, new.values) ?: if (new.curves != old.curves) str(R.string.curves) else str(R.string.step_adjust)
     }
 
-    private fun presetName(id: String) = Presets.builtIn.find { it.id == id }?.name ?: "propio"
+    private fun presetName(id: String) = Presets.builtIn.find { it.id == id }?.title ?: str(R.string.step_preset_own)
 
     private fun values(old: Map<String, Float>, new: Map<String, Float>): String? {
         val keys = (old.keys + new.keys).filter { old[it] != new[it] }
         val p = keys.firstOrNull()?.let { Params.byKey[it] }
         return when {
             keys.isEmpty() -> null
-            p == null -> "Ajuste"
+            p == null -> str(R.string.step_adjust)
             keys.size == 1 -> "${p.fullLabel} ${p.format(new[p.key] ?: p.default)}"
             // El tono y la fuerza de una rueda de color se mueven juntos.
             keys.all { it.substringBeforeLast('.') == p.key.substringBeforeLast('.') && '.' in it } -> p.fullLabel.substringBefore(':')
-            else -> "${keys.size} ajustes"
+            else -> str(R.string.step_adjusts, keys.size)
         }
     }
 
     private fun crop(a: Crop, b: Crop) = when {
-        a.quarter != b.quarter -> "Girar"
-        a.flipH != b.flipH || a.flipV != b.flipV -> "Voltear"
-        a.angle != b.angle -> "Enderezar"
-        a.perspV != b.perspV || a.perspH != b.perspH -> "Perspectiva"
-        else -> "Recorte"
+        a.quarter != b.quarter -> str(R.string.rotate)
+        a.flipH != b.flipH || a.flipV != b.flipV -> str(R.string.flip)
+        a.angle != b.angle -> str(R.string.straighten)
+        a.perspV != b.perspV || a.perspH != b.perspH -> str(R.string.step_perspective)
+        else -> str(R.string.step_crop)
     }
 
     private fun masks(a: List<Mask>, b: List<Mask>): String {
-        if (b.size > a.size) return "Máscara: ${b.first { m -> a.none { it.id == m.id } }.name}"
-        if (b.size < a.size) return "Máscara eliminada: ${a.first { m -> b.none { it.id == m.id } }.name}"
-        val (x, y) = a.zip(b).firstOrNull { (x, y) -> x != y } ?: return "Máscaras"
+        if (b.size > a.size) return str(R.string.step_mask, b.first { m -> a.none { it.id == m.id } }.name)
+        if (b.size < a.size) return str(R.string.step_mask_removed, a.first { m -> b.none { it.id == m.id } }.name)
+        val (x, y) = a.zip(b).firstOrNull { (x, y) -> x != y } ?: return str(R.string.masks)
         val what = when {
-            y.visible != x.visible -> if (y.visible) "mostrar" else "ocultar"
-            y.name != x.name -> "nombre"
-            y.invert != x.invert && y.parts == x.parts -> "invertir"
+            y.visible != x.visible -> if (y.visible) str(R.string.step_show) else str(R.string.step_hide)
+            y.name != x.name -> str(R.string.step_name)
+            y.invert != x.invert && y.parts == x.parts -> str(R.string.step_invert)
             y.parts.size > x.parts.size -> y.parts.last().let { "${it.op.word} ${it.shape.name}" }
-            y.parts.size < x.parts.size -> "sin combinar"
-            y.strokes != x.strokes -> "pincel"
-            else -> values(x.values, y.values)?.replaceFirstChar(Char::lowercase) ?: "forma"
+            y.parts.size < x.parts.size -> str(R.string.step_uncombined)
+            y.strokes != x.strokes -> str(R.string.step_brush)
+            else -> values(x.values, y.values)?.replaceFirstChar(Char::lowercase) ?: str(R.string.step_shape)
         }
         return "${y.name}: $what"
     }
 
     private fun layers(a: List<Layer>, b: List<Layer>): String {
-        if (b.size > a.size) return "IA: ${b.last().name}"
-        if (b.size < a.size) return "Capa eliminada: ${a.first { l -> b.none { it.id == l.id } }.name}"
-        val (x, y) = a.zip(b).firstOrNull { (x, y) -> x != y } ?: return "Capas"
-        return "${y.name}: " + when {
-            x.visible != y.visible -> if (y.visible) "mostrar" else "ocultar"
-            x.opacity != y.opacity -> "opacidad ${(y.opacity * 100).toInt()}"
-            else -> "máscara"
+        if (b.size > a.size) return str(R.string.step_ai, b.last().name)
+        if (b.size < a.size) return str(R.string.step_layer_removed, a.first { l -> b.none { it.id == l.id } }.name)
+        val (x, y) = a.zip(b).firstOrNull { (x, y) -> x != y } ?: return str(R.string.step_layers)
+        val what = when {
+            x.visible != y.visible -> if (y.visible) str(R.string.step_show) else str(R.string.step_hide)
+            x.opacity != y.opacity -> str(R.string.step_opacity, (y.opacity * 100).toInt())
+            else -> str(R.string.step_mask_word)
         }
+        return "${y.name}: $what"
     }
 }

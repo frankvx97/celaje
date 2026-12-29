@@ -6,8 +6,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,7 +46,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.celaje.R
 import app.celaje.model.Mask
+import app.celaje.str
 import kotlinx.coroutines.delay
 
 /**
@@ -60,7 +62,7 @@ fun MaskRail(m: EditorModel, modifier: Modifier = Modifier) {
         if (!open && current == null) Box(Modifier.size(60.dp), contentAlignment = Alignment.BottomStart) {
             Box(
                 Modifier.size(56.dp).clip(CircleShape).background(Ink.dusk).clickable { m.maskRail = true }
-                    .semantics { contentDescription = "Ver las máscaras, ${m.edit.masks.size}" },
+                    .semantics { contentDescription = str(R.string.masks_view_count, m.edit.masks.size) },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Rounded.Tonality, null, Modifier.size(26.dp), tint = Ink.back) }
             // El número queda fuera del recorte del botón.
@@ -72,12 +74,12 @@ fun MaskRail(m: EditorModel, modifier: Modifier = Modifier) {
             Modifier.width(64.dp).clip(RoundedCornerShape(20.dp)).background(Ink.panel.copy(alpha = 0.92f)).padding(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (!open && current != null) MaskTile(m, current, true, "Ver todas las máscaras, ${m.edit.masks.size}") { m.maskRail = true }
+            if (!open && current != null) MaskTile(m, current, true, str(R.string.masks_view_all, m.edit.masks.size)) { m.maskRail = true }
             else {
                 Box(
                     Modifier.size(52.dp).clip(CircleShape).background(Ink.dusk).clickable { m.selectMask(null); m.addingMask = true },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.Add, "Nueva máscara", Modifier.size(26.dp), tint = Ink.back) }
+                ) { Icon(Icons.Rounded.Add, str(R.string.mask_new), Modifier.size(26.dp), tint = Ink.back) }
                 Column(
                     Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -86,7 +88,7 @@ fun MaskRail(m: EditorModel, modifier: Modifier = Modifier) {
                         MaskTile(m, k, k.id == m.maskId, k.name) { if (k.id == m.maskId) m.maskRail = false else m.selectMask(k.id) }
                     }
                 }
-                IconAction(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Recoger las máscaras", tint = Ink.soft) { m.maskRail = false }
+                IconAction(Icons.AutoMirrored.Rounded.KeyboardArrowRight, str(R.string.masks_collapse), tint = Ink.soft) { m.maskRail = false }
             }
         }
     }
@@ -97,7 +99,7 @@ fun MaskRail(m: EditorModel, modifier: Modifier = Modifier) {
 private fun MaskTile(m: EditorModel, k: Mask, selected: Boolean, label: String, onClick: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Column(
-        Modifier.width(52.dp).clip(RoundedCornerShape(12.dp)).combinedClickable(onLongClickLabel = "Opciones", onLongClick = { menu = true }, onClick = onClick)
+        Modifier.width(52.dp).clip(RoundedCornerShape(12.dp)).combinedClickable(onLongClickLabel = str(R.string.options), onLongClick = { menu = true }, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = label; this.selected = selected },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -111,7 +113,9 @@ private fun MaskTile(m: EditorModel, k: Mask, selected: Boolean, label: String, 
 }
 
 /** Sin la palabra que comparten varios tipos, para que en poco espacio se lea la que los distingue. */
-internal fun String.withoutMaskGroup() = removePrefix("Degradado ").removePrefix("Rango de ").replaceFirstChar(Char::uppercase)
+internal fun String.withoutMaskGroup() =
+    // El nombre se guarda en el idioma en que se creó la máscara: se quitan las palabras de los dos.
+    removePrefix("Degradado ").removePrefix("Rango de ").replace(" gradient", "").replace(" range", "").replaceFirstChar(Char::uppercase)
 
 /** Lo que abarca una máscara, en blanco y negro. */
 @Composable
@@ -131,7 +135,7 @@ fun MaskThumb(m: EditorModel, k: Mask, modifier: Modifier = Modifier, selected: 
         val b = thumb
         if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize().alpha(if (k.visible) 1f else 0.35f), contentScale = ContentScale.Crop)
         else Icon(k.kind.icon, null, Modifier.size(20.dp), tint = Ink.soft)
-        if (!k.visible) Icon(Icons.Rounded.VisibilityOff, "Oculta", Modifier.size(20.dp), tint = Ink.text)
+        if (!k.visible) Icon(Icons.Rounded.VisibilityOff, str(R.string.hidden), Modifier.size(20.dp), tint = Ink.text)
     }
 }
 
@@ -142,12 +146,12 @@ fun MaskMenu(m: EditorModel, k: Mask, open: Boolean, onClose: () -> Unit) {
     DropdownMenu(open, onClose, containerColor = Ink.raised) {
         @Composable
         fun item(text: String, f: () -> Unit) = MenuItem(text) { onClose(); f() }
-        item("Cambiar nombre") { naming = true }
-        item("Duplicar") { m.duplicateMask(k) }
-        item(if (k.visible) "Ocultar" else "Mostrar") { m.changeMask(k.id) { it.copy(visible = !it.visible) } }
-        item("Eliminar máscara") { m.deleteMask(k.id) }
+        item(str(R.string.rename)) { naming = true }
+        item(str(R.string.duplicate)) { m.duplicateMask(k) }
+        item(if (k.visible) str(R.string.hide) else str(R.string.show)) { m.changeMask(k.id) { it.copy(visible = !it.visible) } }
+        item(str(R.string.mask_delete)) { m.deleteMask(k.id) }
     }
-    if (naming) NameDialog("Cambiar nombre", "Nombre de la máscara", "Guardar", { naming = false }, k.name) { n ->
+    if (naming) NameDialog(str(R.string.rename), str(R.string.mask_name), str(R.string.save), { naming = false }, k.name) { n ->
         m.changeMask(k.id) { it.copy(name = n.trim()) }
         naming = false
     }

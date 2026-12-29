@@ -18,8 +18,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.celaje.R
 import app.celaje.model.Param
 import app.celaje.render.Filters
+import app.celaje.str
 import kotlinx.coroutines.delay
 
 /**
@@ -30,7 +32,7 @@ import kotlinx.coroutines.delay
 fun BrushPreview(radius: Float, softness: Float, visible: Boolean, modifier: Modifier = Modifier, color: Color = Ink.accent) {
     val show by animateFloatAsState(if (visible) 1f else 0f, tween(if (visible) 80 else 350), label = "pincel")
     if (show == 0f) return
-    Canvas(modifier.semantics { contentDescription = "Vista previa del pincel" }) { brush(center, radius, softness, color, show, fill = true) }
+    Canvas(modifier.semantics { contentDescription = str(R.string.brush_preview) }) { brush(center, radius, softness, color, show, fill = true) }
 }
 
 /** Contorno del pincel, con su relleno si hace falta. */
@@ -54,8 +56,8 @@ fun DrawScope.brush(at: Offset, radius: Float, softness: Float, color: Color, al
 
 private const val STOPS = 16
 
-private val SIZE = Param("brush.size", "Tamaño del pincel", 2f, 100f, default = 20f)
-private val SOFT = Param("brush.soft", "Difuminado", 0f, 100f, default = 70f)
+private val SIZE = Param("brush.size", R.string.brush_size, 2f, 100f, default = 20f)
+private val SOFT = Param("brush.soft", R.string.feather, 0f, 100f, default = 70f)
 
 /** Tamaño y difuminado del pincel. Mientras se ajustan, el pincel se ve sobre la foto. */
 @Composable

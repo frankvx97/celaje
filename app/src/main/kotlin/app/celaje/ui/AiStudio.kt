@@ -7,11 +7,13 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.celaje.ContraluzApp
+import app.celaje.R
 import app.celaje.ai.AiException
 import app.celaje.ai.Extra
 import app.celaje.ai.Mark
@@ -29,23 +31,32 @@ import app.celaje.render.Device
 import app.celaje.render.Layers
 import app.celaje.render.Plane
 import app.celaje.render.downscale
+import app.celaje.str
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 /** Parte de la foto que se reconoce sola, como punto de partida de la zona. */
-enum class ZoneBase(val label: String) { Subject("Sujeto"), Background("Fondo"), Sky("Cielo"), All("Toda la foto") }
+enum class ZoneBase(@param:StringRes private val title: Int) {
+    Subject(R.string.subject), Background(R.string.background), Sky(R.string.sky), All(R.string.zone_all);
+
+    val label get() = str(title)
+}
 
 enum class Pen { Paint, Lasso }
 
 /** De dónde parte la máscara de una capa, antes de retocarla con el pincel. */
-enum class MaskStart(val label: String) { Change("Lo que cambió"), All("Todo"), NoSubject("Sin el sujeto"), Sky("Solo el cielo") }
+enum class MaskStart(@param:StringRes private val title: Int) {
+    Change(R.string.start_change), All(R.string.start_all), NoSubject(R.string.start_no_subject), Sky(R.string.start_sky);
+
+    val label get() = str(title)
+}
 
 /** Resultado de un modelo para el pedido en curso. */
 class Candidate(val model: Recommended) {
@@ -62,9 +73,9 @@ data class Attachment(val id: Long, val role: Extra.Role, val base: Bitmap, val 
     /** La imagen tal como se envía. */
     val image: Bitmap = Sketch.over(base, marks)
     val label get() = when (role) {
-        Extra.Role.Notes -> "Boceto"
-        Extra.Role.Original -> "Original"
-        Extra.Role.Reference -> "Referencia"
+        Extra.Role.Notes -> str(R.string.attachment_sketch)
+        Extra.Role.Original -> str(R.string.original)
+        Extra.Role.Reference -> str(R.string.attachment_reference)
     }
     fun extra() = Extra(image, role, marks.isNotEmpty())
 }
@@ -142,8 +153,8 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
     fun addPhotos(uris: List<Uri>) = attach {
         val fit = uris.take(roomForImages)
         val read = withContext(Dispatchers.IO) { fit.mapNotNull { u -> runCatching { Photos.decode(app, u, RegionEdit.SEND) }.getOrNull() } }
-        if (read.size < fit.size) m.message = failure(if (fit.size == 1) "No se pudo abrir esa imagen" else "Algunas imágenes no se pudieron abrir")
-        else if (fit.size < uris.size) m.message = warning("Se pueden adjuntar hasta $MAX_IMAGES imágenes")
+        if (read.size < fit.size) m.message = failure(if (fit.size == 1) str(R.string.image_open_failed) else str(R.string.images_open_failed))
+        else if (fit.size < uris.size) m.message = warning(str(R.string.images_limit, MAX_IMAGES))
         read.forEach { add(Extra.Role.Reference, it) }
     }
 
@@ -152,7 +163,7 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
     /** Toma la foto como se ve ahora y la abre para dibujar encima. */
     fun startSketch() = attach {
         val b = m.capture(RegionEdit.SEND)
-        if (b == null) m.message = failure("No se pudo preparar la foto para dibujar")
+        if (b == null) m.message = failure(str(R.string.sketch_failed))
         else drawing = Attachment(System.nanoTime(), Extra.Role.Notes, b)
     }
 
@@ -273,7 +284,7 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
 
     /** Máscara de toda la foto en el canal alfa. */
     private suspend fun zone(base: ZoneBase?, strokes: List<Stroke>): Bitmap {
-        val maps = if (base != null) m.sceneMaps() ?: throw AiException("No se pudo detectar esa parte. Píntala sobre la foto.") else null
+        val maps = if (base != null) m.sceneMaps() ?: throw AiException(str(R.string.detect_failed_paint_it)) else null
         val (sw, sh) = m.srcSize
         return withContext(Dispatchers.Default) {
             val k = 1024f / max(sw, sh)
@@ -301,7 +312,7 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
     fun create(prompt: String = wish) {
         if (working) return
         val key = app.settings.apiKey ?: run {
-            m.message = warning("Agrega tu clave de OpenRouter en Ajustes para usar esta función")
+            m.message = warning(str(R.string.key_needed))
             return
         }
         clearResults()
@@ -309,7 +320,7 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
         val client = app.openRouter(key)
         api = client
         val extras = extras()
-        status = "Preparando…"
+        status = str(R.string.status_preparing)
         job = scope.launch {
             try {
                 withContext(Dispatchers.IO) { runCatching { app.models.load(client) } }
@@ -321,9 +332,9 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
                 var spare = false
                 // La luz cambia pareja en toda la foto solo si nadie marcó una zona.
                 var light = false
-                name = prompt.ifBlank { if (drawn) "Según tu boceto" else "Quitar" }
+                name = prompt.ifBlank { if (drawn) str(R.string.layer_from_sketch) else str(R.string.remove) }
                 if (kind == null && marks.isEmpty()) {
-                    status = "Buscando la zona…"
+                    status = str(R.string.status_zone)
                     val t = locate(client, prompt, null, extras) ?: return@launch
                     detail = t.instruction
                     spare = t.keepSubject
@@ -332,7 +343,7 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
                     kind = baseOf(t.kind)
                     if (kind == null) marks = t.boxes.map { it.stroke() }
                 } else if (!exact && kind != ZoneBase.All || extras.isNotEmpty()) {
-                    status = "Interpretando tu pedido…"
+                    status = str(R.string.status_request)
                     // Es una ayuda: si falla, se sigue con lo que se marcó.
                     val t = try {
                         locate(client, prompt, if (kind == ZoneBase.All) null else zone(kind, marks), extras) ?: return@launch
@@ -371,7 +382,7 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
                 val frames = m.withComposed { frames(it, area, chosen, reach, light) } ?: return@launch
                 candidates.addAll(chosen.map(::Candidate))
                 warnImages(chosen.zip(frames).associate { (c, f) -> c.name to RegionEdit.fitting(c, f, extras).size }, extras.size)
-                status = if (chosen.size == 1) "Creando con ${chosen[0].name}…" else "Creando con ${chosen.size} modelos…"
+                status = if (chosen.size == 1) str(R.string.status_creating_one, chosen[0].name) else str(R.string.status_creating, chosen.size)
                 val runs = candidates.toList().zip(frames).map { (c, f) -> launch { run(client, c, f, area, reach, prompt, detail, extras, keep, subject) } }
                 runs.forEach { it.join() }
                 if (candidates.none { it.layer != null } && candidates.size == 1) {
@@ -386,8 +397,8 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
                 m.message = failure(
                     when (t) {
                         is AiException -> t.message.orEmpty()
-                        is OutOfMemoryError -> "No hay memoria suficiente para editar esta foto con IA."
-                        else -> "No se pudo preparar la edición"
+                        is OutOfMemoryError -> str(R.string.memory_ai)
+                        else -> str(R.string.ai_prepare_failed)
                     },
                 )
                 clearResults()
@@ -401,10 +412,11 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
     private fun warnImages(sent: Map<String, Int>, all: Int) {
         val none = sent.filterValues { it == 0 }.keys
         val some = sent.filterValues { it in 1 until all }.keys
+        val and = " ${str(R.string.and)} "
         m.message = when {
             all == 0 -> return
-            none.isNotEmpty() -> info("${none.joinToString(" y ")}: no caben imágenes adjuntas, así que recibe una descripción de ellas")
-            some.isNotEmpty() -> info("${some.joinToString(" y ")}: solo caben algunas imágenes, así que recibe las más importantes")
+            none.isNotEmpty() -> info(str(R.string.images_none_fit, none.joinToString(and)))
+            some.isNotEmpty() -> info(str(R.string.images_some_fit, some.joinToString(and)))
             else -> return
         }
     }
@@ -454,7 +466,7 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
         } catch (t: Throwable) {
             android.util.Log.w("Contraluz", "Modelo ${c.model.id}", t)
             app.diary.note("${c.model.id}: ${t.javaClass.simpleName}")
-            c.error = if (t is AiException) t.message else "No se pudo leer el resultado de este modelo."
+            c.error = if (t is AiException) t.message else str(R.string.result_unreadable)
         }
     }
 
@@ -487,7 +499,7 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
         candidates.clear()
         selected = null
         m.addLayer(l)
-        m.message = success("Cambio aplicado en una capa nueva")
+        m.message = success(str(R.string.layer_added))
         attachments = emptyList()
         wish = ""
         automaticZone()
@@ -537,7 +549,7 @@ class AiStudio(private val m: EditorModel, private val app: ContraluzApp, privat
             val l = m.edit.layers.find { it.id == id } ?: return@launch
             val maps = if (from == MaskStart.NoSubject || from == MaskStart.Sky) m.sceneMaps() else null
             if (maps == null && (from == MaskStart.NoSubject || from == MaskStart.Sky)) {
-                m.message = warning("No se pudo detectar esa parte. Pinta sobre la foto.")
+                m.message = warning(str(R.string.detect_failed_paint))
                 return@launch
             }
             val first = app.store.firstMask(l.image)

@@ -24,6 +24,11 @@ import app.celaje.BuildConfig
 import app.celaje.ContraluzApp
 import app.celaje.MainActivity
 import app.celaje.R
+import app.celaje.str
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -31,10 +36,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.concurrent.TimeUnit
 
 /** Una versión publicada en GitHub. */
 data class Release(val version: String, val notes: List<String>, val page: String, val download: String, val bytes: Long) {
@@ -154,18 +155,18 @@ class Updates(private val context: Context) {
         val r = available ?: return
         if (!notices || prefs.getString("announced", null) == r.version) return
         val manager = NotificationManagerCompat.from(context)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Versiones nuevas", NotificationManager.IMPORTANCE_DEFAULT))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, str(R.string.notices_channel), NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(
             context, 0, Intent(context, MainActivity::class.java).setAction(MainActivity.SHOW_UPDATE),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val text = r.notes.joinToString("\n").ifEmpty { "Toca para ver los detalles." }
+        val text = r.notes.joinToString("\n").ifEmpty { str(R.string.notices_tap) }
         try {
             manager.notify(
                 1,
                 NotificationCompat.Builder(context, CHANNEL)
                     .setSmallIcon(R.drawable.ic_notice)
-                    .setContentTitle("Contraluz ${r.version} está lista")
+                    .setContentTitle(str(R.string.update_ready, r.version))
                     .setContentText(text.lineSequence().first())
                     .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                     .setContentIntent(open)

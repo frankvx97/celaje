@@ -1,5 +1,6 @@
 package app.celaje.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,14 +44,18 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.celaje.R
+import app.celaje.str
 import kotlinx.coroutines.delay
 
 /** Qué clase de noticia es un aviso. Lo que exige leer más dura más. */
-enum class Tone(val label: String, val back: Color, val tint: Color, val icon: ImageVector, val millis: Long) {
-    Success("Éxito", Color(0xFF17402B), Color(0xFF6FDB9C), Icons.Rounded.CheckCircle, 3500),
-    Info("Información", Color(0xFF1B3554), Color(0xFF86BDFF), Icons.Rounded.Info, 4500),
-    Warning("Atención", Color(0xFF4A3610), Color(0xFFFFCB5C), Icons.Rounded.Warning, 6000),
-    Error("Error", Color(0xFF511F22), Color(0xFFFF9A94), Icons.Rounded.Error, 8000),
+enum class Tone(@param:StringRes private val title: Int, val back: Color, val tint: Color, val icon: ImageVector, val millis: Long) {
+    Success(R.string.tone_success, Color(0xFF17402B), Color(0xFF6FDB9C), Icons.Rounded.CheckCircle, 3500),
+    Info(R.string.tone_info, Color(0xFF1B3554), Color(0xFF86BDFF), Icons.Rounded.Info, 4500),
+    Warning(R.string.tone_warning, Color(0xFF4A3610), Color(0xFFFFCB5C), Icons.Rounded.Warning, 6000),
+    Error(R.string.tone_error, Color(0xFF511F22), Color(0xFFFF9A94), Icons.Rounded.Error, 8000);
+
+    val label get() = str(title)
 }
 
 /** Aviso breve. No es una data class a propósito: repetir el mismo texto vuelve a mostrarlo. */
@@ -92,7 +97,7 @@ private fun ToastCard(t: Toast, onClose: () -> Unit) {
         )
         Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical = 10.dp).background(t.tone.tint.copy(alpha = 0.35f)))
         Box(Modifier.size(48.dp).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Close, "Cerrar aviso", Modifier.size(18.dp), tint = Ink.text)
+            Icon(Icons.Rounded.Close, str(R.string.notice_close), Modifier.size(18.dp), tint = Ink.text)
         }
     }
 }

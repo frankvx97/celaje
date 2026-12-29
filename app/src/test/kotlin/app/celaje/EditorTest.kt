@@ -46,7 +46,7 @@ import java.io.File
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w384dp-h832dp-xhdpi", shadows = [FakeImageDecoder::class])
+@Config(sdk = [35], qualifiers = "es-rMX-w384dp-h832dp-xhdpi", shadows = [FakeImageDecoder::class])
 class EditorTest {
     @get:Rule
     val ui = createAndroidComposeRule<ComponentActivity>()

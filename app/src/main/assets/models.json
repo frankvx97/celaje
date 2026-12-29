@@ -5,7 +5,10 @@
       "id": "google/gemini-nano-banana-3",
       "nombre": "Nano Banana 3",
       "marca": "Google",
-      "descripcion": "El más fiel: cambia lo pedido y deja el resto casi igual.",
+      "descripcion": {
+        "es": "El más fiel: cambia lo pedido y deja el resto casi igual.",
+        "en": "The most faithful: changes what you ask and leaves the rest almost untouched."
+      },
       "usd_aprox": [
         0.042,
         0.068
@@ -20,7 +23,10 @@
       "id": "openai/gpt-image-2.6-sunburst",
       "nombre": "GPT Image 2.6",
       "marca": "OpenAI",
-      "descripcion": "El mejor para agregar, quitar o cambiar objetos.",
+      "descripcion": {
+        "es": "El mejor para agregar, quitar o cambiar objetos.",
+        "en": "The best for adding, removing or changing objects."
+      },
       "usd_aprox": [
         0.045,
         0.069
@@ -35,7 +41,10 @@
       "id": "microsoft/mai-image-2.7",
       "nombre": "MAI Image 2.7",
       "marca": "Microsoft",
-      "descripcion": "El mejor para restaurar y mejorar. Puede rechazar fotos con menores.",
+      "descripcion": {
+        "es": "El mejor para restaurar y mejorar. Puede rechazar fotos con menores.",
+        "en": "The best for restoring and enhancing. It may decline photos with minors."
+      },
       "usd_aprox": [
         0.045,
         0.073
@@ -47,7 +56,10 @@
       "id": "black-forest-labs/flux-3-1-image",
       "nombre": "FLUX 3.1",
       "marca": "Black Forest Labs",
-      "descripcion": "Respeta la zona pintada con máscara exacta.",
+      "descripcion": {
+        "es": "Respeta la zona pintada con máscara exacta.",
+        "en": "Keeps to the painted area with an exact mask."
+      },
       "usd_aprox": [
         0.0225,
         0.0315
@@ -63,7 +75,10 @@
       "id": "bytedance-seed/seedream-5-5",
       "nombre": "Seedream 5.5",
       "marca": "ByteDance",
-      "descripcion": "Buena alternativa para quitar personas u objetos.",
+      "descripcion": {
+        "es": "Buena alternativa para quitar personas u objetos.",
+        "en": "A good alternative for removing people or objects."
+      },
       "usd_aprox": [
         0.028,
         0.043
@@ -77,7 +92,10 @@
       "id": "meta/muse-image-2",
       "nombre": "Muse Image 2",
       "marca": "Meta",
-      "descripcion": "El económico, para probar ideas. Bloquea a personas famosas.",
+      "descripcion": {
+        "es": "El económico, para probar ideas. Bloquea a personas famosas.",
+        "en": "The affordable one, for trying ideas. It blocks famous people."
+      },
       "usd_aprox": [
         0.01,
         0.01

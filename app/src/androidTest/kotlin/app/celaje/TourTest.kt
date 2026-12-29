@@ -62,6 +62,13 @@ class TourTest {
     private val app = inst.targetContext.applicationContext as ContraluzApp
     private val out = File(app.getExternalFilesDir(null), "shots").apply { mkdirs() }
 
+    /** El recorrido busca los controles en español, sea cual sea el idioma del emulador. */
+    @Before
+    fun spanish() {
+        Texts.language = "es"
+        app.settings.guideSeen = true
+    }
+
     @Before
     fun gallery() {
         val r = app.contentResolver
@@ -344,8 +351,29 @@ class TourTest {
         shot("22_ajustes")
         ui.onNodeWithText("Buscar actualizaciones").performScrollTo()
         shot("22b_actualizaciones")
+        guideAndLanguage()
         ui.onNodeWithContentDescription("Volver").performClick()
         update()
+    }
+
+    /** La guía de principio a fin y el cambio de idioma, que vuelve a abrir la pantalla. */
+    private fun guideAndLanguage() {
+        ui.onNodeWithText("Ver la guía").performScrollTo().performClick()
+        ui.waitUntilAtLeastOneExists(hasText("Sin cuenta ni clave"), 10_000)
+        shot("22c_guia")
+        tap("Siguiente")
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Página 2 de 3"), 10_000)
+        shot("22d_guia_ia")
+        tap("Siguiente")
+        ui.waitUntilAtLeastOneExists(hasText("Ahora no"), 10_000)
+        shot("22e_guia_clave")
+        tap("Ahora no")
+        ui.onNodeWithText("English").performScrollTo().performClick()
+        ui.waitUntilAtLeastOneExists(hasText("Same as phone"), 15_000)
+        shot("22f_ingles", 2500)
+        ui.onNodeWithText("Español").performScrollTo().performClick()
+        ui.waitUntilAtLeastOneExists(hasText("El del teléfono"), 15_000)
+        shot("22g_espanol", 2500)
     }
 
     /** Aparece una versión nueva: aviso en la galería y detalle con sus novedades. */

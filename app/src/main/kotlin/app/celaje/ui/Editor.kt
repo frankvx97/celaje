@@ -15,11 +15,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -77,9 +77,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.celaje.R
 import app.celaje.model.Edit
 import app.celaje.render.Histogram
 import app.celaje.render.PhotoView
+import app.celaje.str
 
 val Tool.icon: ImageVector
     get() = when (this) {
@@ -163,7 +165,7 @@ fun EditorScreen(m: EditorModel, onClose: () -> Unit, onSettings: () -> Unit) {
     m.studio.drawing?.let { SketchEditor(it, { m.studio.drawing = null }) { marks -> m.studio.sketched(it, marks) } }
     Box(Modifier.fillMaxSize()) { Working(m.busy, m.progress) }
     if (exporting) ExportSheet(m) { exporting = false }
-    if (naming) NameDialog("Guardar como preset", "Nombre", "Guardar", { naming = false }) { m.savePreset(it); naming = false }
+    if (naming) NameDialog(str(R.string.preset_save), str(R.string.name), str(R.string.save), { naming = false }) { m.savePreset(it); naming = false }
 }
 
 /** Lo que está pasando con la foto, arriba de ella. */
@@ -171,11 +173,11 @@ fun EditorScreen(m: EditorModel, onClose: () -> Unit, onSettings: () -> Unit) {
 private fun Status(m: EditorModel, modifier: Modifier) {
     val status = m.studio.status
     when {
-        m.comparing -> Hint("Original", modifier)
+        m.comparing -> Hint(str(R.string.original), modifier)
         m.tool == Tool.Ai && status != null -> Hint(status, modifier, true)
-        m.tracing -> Hint("Buscando en la foto…", modifier, true)
-        m.detecting -> Hint("Detectando sujeto y profundidad…", modifier, true)
-        m.picking -> Hint(if (m.tool == Tool.Blur) "Toca lo que quieres enfocar" else "Toca un color de la foto", modifier)
+        m.tracing -> Hint(str(R.string.looking_in_photo), modifier, true)
+        m.detecting -> Hint(str(R.string.detecting), modifier, true)
+        m.picking -> Hint(if (m.tool == Tool.Blur) str(R.string.tap_focus) else str(R.string.tap_color), modifier)
     }
 }
 
@@ -195,11 +197,11 @@ private fun PhotoButtons(m: EditorModel, modifier: Modifier) = Row(modifier, hor
             }
         },
         contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Rounded.Compare, "Mantén presionado para ver la original", Modifier.size(22.dp), tint = Ink.text) }
+    ) { Icon(Icons.Rounded.Compare, str(R.string.hold_original), Modifier.size(22.dp), tint = Ink.text) }
     val mask = m.mask
     if (mask != null && m.combining == null) {
-        IconAction(if (m.overlay) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, "Mostrar la máscara", Modifier.onPhoto(), tint = if (m.overlay) Ink.accent else Ink.text) { m.overlay = !m.overlay }
-        IconAction(Icons.Rounded.InvertColors, "Invertir la máscara", Modifier.onPhoto(), tint = if (mask.invert) Ink.accent else Ink.text) { m.changeMask(mask.id) { it.copy(invert = !it.invert) } }
+        IconAction(if (m.overlay) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, str(R.string.mask_show), Modifier.onPhoto(), tint = if (m.overlay) Ink.accent else Ink.text) { m.overlay = !m.overlay }
+        IconAction(Icons.Rounded.InvertColors, str(R.string.mask_invert), Modifier.onPhoto(), tint = if (mask.invert) Ink.accent else Ink.text) { m.changeMask(mask.id) { it.copy(invert = !it.invert) } }
     }
 }
 
@@ -220,14 +222,14 @@ private fun PhotoCanvas(m: EditorModel) {
         factory = { c ->
             PhotoView(c, { m.onContext() }, { h -> view?.post { m.histogram = h } }, { e ->
                 android.util.Log.e("Contraluz", e)
-                view?.post { m.message = failure("Este teléfono no pudo dibujar la foto: ${e.take(120)}") }
+                view?.post { m.message = failure(str(R.string.draw_failed, e.take(120))) }
             }).also {
                 view = it
                 m.attach(it)
             }
         },
         modifier = Modifier.fillMaxSize().onSizeChanged { m.canvas = Size(it.width.toFloat(), it.height.toFloat()) }
-            .semantics { contentDescription = "Foto en edición" },
+            .semantics { contentDescription = str(R.string.photo_editing) },
         update = { it.show(frame) },
     )
     LifecycleResumeEffect(view) {
@@ -242,31 +244,31 @@ private fun TopBar(m: EditorModel, onClose: () -> Unit, onExport: () -> Unit, on
     Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 4.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    IconAction(Icons.AutoMirrored.Rounded.ArrowBack, "Volver", onClick = onClose)
+    IconAction(Icons.AutoMirrored.Rounded.ArrowBack, str(R.string.back), onClick = onClose)
     Box(Modifier.weight(1f))
-    IconAction(Icons.AutoMirrored.Rounded.Undo, "Deshacer", enabled = m.canUndo) { m.undo() }
-    IconAction(Icons.AutoMirrored.Rounded.Redo, "Rehacer", enabled = m.canRedo) { m.redo() }
-    IconAction(Icons.Rounded.History, "Historial", enabled = m.ready, tint = if (m.history) Ink.accent else Ink.text) { m.openHistory(!m.history) }
+    IconAction(Icons.AutoMirrored.Rounded.Undo, str(R.string.undo), enabled = m.canUndo) { m.undo() }
+    IconAction(Icons.AutoMirrored.Rounded.Redo, str(R.string.redo), enabled = m.canRedo) { m.redo() }
+    IconAction(Icons.Rounded.History, str(R.string.history), enabled = m.ready, tint = if (m.history) Ink.accent else Ink.text) { m.openHistory(!m.history) }
     Box {
         var open by remember { mutableStateOf(false) }
-        IconAction(Icons.Rounded.MoreVert, "Más opciones") { open = true }
+        IconAction(Icons.Rounded.MoreVert, str(R.string.more_options)) { open = true }
         DropdownMenu(open, { open = false }, containerColor = Ink.raised) {
             @Composable
             fun item(t: String, enabled: Boolean = true, f: () -> Unit) = MenuItem(t, enabled) { open = false; f() }
-            item("Copiar ajustes", !m.edit.look().isIdentity) { m.copyLook() }
-            item("Pegar ajustes", m.canPaste) { m.pasteLook() }
-            item("Guardar como preset", !m.edit.look().isIdentity, onSavePreset)
-            item("Restablecer todo", !m.edit.isIdentity) { m.reset() }
+            item(str(R.string.look_copy), !m.edit.look().isIdentity) { m.copyLook() }
+            item(str(R.string.look_paste), m.canPaste) { m.pasteLook() }
+            item(str(R.string.preset_save), !m.edit.look().isIdentity, onSavePreset)
+            item(str(R.string.reset_all), !m.edit.isIdentity) { m.reset() }
         }
     }
-    PrimaryButton("Exportar", Modifier.padding(start = 4.dp, end = 8.dp), enabled = m.ready, onClick = onExport)
+    PrimaryButton(str(R.string.export), Modifier.padding(start = 4.dp, end = 8.dp), enabled = m.ready, onClick = onExport)
 }
 
 @Composable
 private fun ToolBar(m: EditorModel) = Row(
     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
 ) {
-    ToolButton(Icons.Rounded.AutoFixHigh, "Auto", enabled = m.ready) { m.auto() }
+    ToolButton(Icons.Rounded.AutoFixHigh, str(R.string.automatic), enabled = m.ready) { m.auto() }
     for (t in Tool.entries) ToolButton(t.icon, t.label, selected = m.tool == t, enabled = m.ready, marked = t.touched(m.edit)) { m.selectTool(t) }
 }
 

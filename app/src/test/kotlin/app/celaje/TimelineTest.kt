@@ -14,7 +14,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class TimelineTest {
     private fun step(n: Int) = Step(n.toLong(), "paso $n", n.toLong(), Edit().set(Params.exposure, n / 100f))
     private fun line(n: Int) = (0 until n).fold(Timeline()) { t, i -> t.push(step(i)) }

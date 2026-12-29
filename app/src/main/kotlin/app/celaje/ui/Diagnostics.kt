@@ -11,13 +11,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import app.celaje.ContraluzApp
+import app.celaje.R
+import app.celaje.str
 
 private fun shareReport(c: Context) {
     val text = (c.applicationContext as ContraluzApp).diary.report()
     c.startActivity(
         Intent.createChooser(
             Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-                .putExtra(Intent.EXTRA_SUBJECT, "Informe de Contraluz"),
+                .putExtra(Intent.EXTRA_SUBJECT, str(R.string.report_subject)),
             null,
         ),
     )
@@ -29,9 +31,9 @@ fun CrashNotice() {
     val context = LocalContext.current
     var open by rememberSaveable { mutableStateOf((context.applicationContext as ContraluzApp).diary.lastCrash != null) }
     if (open) ConfirmDialog(
-        "Contraluz se cerró de forma inesperada",
-        "Tus ediciones están guardadas. Puedes compartir un informe técnico para corregir el problema. No incluye tus fotos ni tu clave.",
-        "Compartir informe", { open = false },
+        str(R.string.crash_title),
+        str(R.string.crash_body),
+        str(R.string.report_share), { open = false },
     ) { open = false; shareReport(context) }
 }
 
@@ -39,10 +41,10 @@ fun CrashNotice() {
 @Composable
 fun DiagnosticsSection() {
     val context = LocalContext.current
-    Text("Diagnóstico", style = MaterialTheme.typography.titleMedium, color = Ink.text)
+    Text(str(R.string.diagnostics), style = MaterialTheme.typography.titleMedium, color = Ink.text)
     Text(
-        "Si algo se cierra o va lento, comparte este informe. Incluye el modelo del teléfono, los tiempos y los errores, nunca tus fotos ni tu clave.",
+        str(R.string.diagnostics_note),
         style = MaterialTheme.typography.bodyMedium, color = Ink.soft,
     )
-    QuietButton("Compartir informe") { shareReport(context) }
+    QuietButton(str(R.string.report_share)) { shareReport(context) }
 }

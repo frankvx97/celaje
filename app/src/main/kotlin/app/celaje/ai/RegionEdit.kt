@@ -10,10 +10,12 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
+import app.celaje.R
 import app.celaje.render.Filters
 import app.celaje.render.Plane
 import app.celaje.render.Relight
 import app.celaje.render.downscale
+import app.celaje.str
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.max
@@ -322,7 +324,7 @@ object RegionEdit {
             val y = i / zone.width
             l = min(l, x); r = max(r, x + 1); t = min(t, y); b = max(b, y + 1)
         }
-        if (r <= l) throw AiException("La zona está vacía. Píntala o rodéala primero.")
+        if (r <= l) throw AiException(str(R.string.error_zone_empty))
         val kx = w / zone.width.toFloat()
         val ky = h / zone.height.toFloat()
         val grow = max(max((r - l) * kx, (b - t) * ky) * (if (reach == Reach.Guide) 0.5f else 0.4f), min(w, h) * (if (reach == Reach.Guide) 0.18f else 0.14f))

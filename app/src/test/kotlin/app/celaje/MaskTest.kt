@@ -16,15 +16,18 @@ import app.celaje.render.MaskProgram
 import app.celaje.render.MaskRaster
 import app.celaje.render.MaskSource
 import app.celaje.render.Plane
+import kotlin.math.abs
+import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.abs
-import kotlin.math.hypot
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class MaskTest {
     private var next = 100L
     private val id = { next++ }

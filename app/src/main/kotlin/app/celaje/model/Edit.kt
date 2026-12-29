@@ -1,5 +1,8 @@
 package app.celaje.model
 
+import androidx.annotation.StringRes
+import app.celaje.R
+import app.celaje.str
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -48,12 +51,14 @@ data class Crop(
 }
 
 @Serializable
-enum class MaskKind(val label: String) {
-    Subject("Sujeto"), Background("Fondo"), Sky("Cielo"),
-    Brush("Pincel"), Linear("Degradado lineal"), Radial("Degradado radial"),
-    Luminance("Rango de luz"), Color("Rango de color"),
+enum class MaskKind(@param:StringRes private val title: Int) {
+    Subject(R.string.subject), Background(R.string.background), Sky(R.string.sky),
+    Brush(R.string.brush), Linear(R.string.mask_linear), Radial(R.string.mask_radial),
+    Luminance(R.string.mask_luminance), Color(R.string.mask_color),
     /** Zona que se pidió con palabras; su contorno va en [Mask.area]. */
-    Prompt("Con palabras");
+    Prompt(R.string.mask_words);
+
+    val label get() = str(title)
 
     val usesAi get() = this == Subject || this == Background || this == Sky
 }
@@ -67,7 +72,12 @@ data class Stroke(
 )
 
 @Serializable
-enum class MaskOp(val label: String, val word: String) { Subtract("Restar", "menos"), Add("Sumar", "más"), Intersect("Cruzar", "en común con") }
+enum class MaskOp(@param:StringRes private val title: Int, @param:StringRes private val joint: Int) {
+    Subtract(R.string.op_subtract, R.string.op_subtract_word), Add(R.string.op_add, R.string.op_add_word), Intersect(R.string.op_intersect, R.string.op_intersect_word);
+
+    val label get() = str(title)
+    val word get() = str(joint)
+}
 
 /** Una máscara completa que se combina con otra. Es una copia: cambiar la original después no la afecta. */
 @Serializable

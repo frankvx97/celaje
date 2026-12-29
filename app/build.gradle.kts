@@ -64,6 +64,11 @@ android {
         compose = true
         buildConfig = true
     }
+    androidResources {
+        // Desde Android 13, el idioma de la app también se elige en los ajustes del teléfono.
+        generateLocaleConfig = true
+        localeFilters += listOf("en", "es")
+    }
     // El motor de IA va comprimido en el APK: son unos 18 MB menos en cada descarga.
     packaging { jniLibs { useLegacyPackaging = true } }
     testOptions {
