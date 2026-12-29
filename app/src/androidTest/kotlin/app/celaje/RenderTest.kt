@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.celaje.ai.SkyMatte
 import app.celaje.data.ExportOptions
 import app.celaje.data.Photos
 import app.celaje.model.Crop
@@ -17,6 +18,7 @@ import app.celaje.model.Params
 import app.celaje.model.Presets
 import app.celaje.model.Pt
 import app.celaje.model.Stroke
+import app.celaje.render.AiMaps
 import app.celaje.render.Analysis
 import app.celaje.render.AreaCodec
 import app.celaje.render.Device
@@ -70,6 +72,15 @@ class RenderTest {
         assertEquals(p.height * 0.5f / p.width, r.width / r.height.toFloat(), 0.01f)
     }
 
+    /** Un encuadre guardado que se sale un poco de la foto no deja una línea negra al exportar. */
+    @Test
+    fun aCropPastTheEdgeLeavesNoLine() {
+        val p = Bitmap.createBitmap(2000, 3000, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFB4B4B4.toInt()) }
+        val r = Exporter.render(app.assets, p, Edit(crop = Crop(-0.0009f, 0.02f, 0.98f, 1.0009f)), null, null)
+        for ((x, y) in listOf(r.width / 2 to r.height - 1, r.width / 2 to 0, 0 to r.height / 2, r.width - 1 to r.height / 2))
+            assertTrue("en $x, $y", (r.getPixel(x, y) shr 8 and 255) > 170)
+    }
+
     @Test
     fun sceneIsDetectedAndBackgroundBlurs() {
         val p = photo("portrait.jpg")
@@ -120,6 +131,37 @@ class RenderTest {
         assertEquals(listOf(true, true, true), darkened(circle.combine(MaskOp.Add, left) { id++ }))
         assertEquals(listOf(true, false, false), darkened(circle.combine(MaskOp.Intersect, left) { id++ }))
         assertEquals(listOf(true, false, true), darkened(circle.combine(MaskOp.Subtract, left) { id++ }.copy(invert = true)))
+    }
+
+    /** Oscurecer solo el cielo no toca una rama más fina que un píxel del mapa, y expandir mueve el borde. */
+    @Test
+    fun masksFollowThinBranchesAndCanGrow() {
+        val w = 3072
+        val photo = Bitmap.createBitmap(w, 1024, Bitmap.Config.ARGB_8888)
+        val sky = 0xFF5AA0EB.toInt()
+        val branch = 0xFF2C3320.toInt()
+        val row = IntArray(w) { if (it % 60 in 30..31) branch else sky }
+        for (y in 0 until 1024) photo.setPixels(row, 0, w, 0, y, w, 1)
+        val mw = 1024
+        val mh = 341
+        val px = IntArray(mw * mh).also { Bitmap.createScaledBitmap(photo, mw, mh, true).getPixels(it, 0, mw, 0, 0, mw, mh) }
+        val matte = SkyMatte(px, mw, mh)
+        val found = matte.refine(Plane(mw, mh, FloatArray(mw * mh) { 1f }), Plane(mw, mh))
+        val ai = AiMaps(mw, mh, Plane(mw, mh), Plane(mw, mh), found, 1f, matte.edge(found))
+        val dark = mapOf("exposure" to -4f)
+        val r = Exporter.render(app.assets, photo, Edit(masks = listOf(Mask(1, MaskKind.Sky, "Cielo", values = dark))), ai, null)
+        keep("render_ramas", Bitmap.createBitmap(r, 1500, 400, 300, 200))
+        // Se compara lo que baja cada uno respecto a su propio brillo.
+        fun kept(x: Int) = (r.getPixel(x, 512) shr 8 and 255) / (row[x] shr 8 and 255).toFloat()
+        assertTrue("cielo ${kept(1560)}", kept(1560) < 0.5f)
+        assertTrue("rama ${kept(1530)} ${kept(1531)}", maxOf(kept(1530), kept(1531)) > 0.7f)
+
+        val half = AreaCodec.encode(Plane(64, 64, FloatArray(64 * 64) { if (it % 64 < 32) 1f else 0f }))
+        fun edge(grow: Float) = Exporter.render(app.assets, photo, Edit(masks = listOf(Mask(1, MaskKind.Prompt, "mitad", area = half, grow = grow, values = dark))), null, null)
+            .let { b -> (0 until w).count { it % 60 == 0 && (b.getPixel(it, 512) shr 8 and 255) < 100 } * 60f / w }
+        assertEquals(0.5f, edge(0f), 0.03f)
+        assertEquals(0.6f, edge(0.1f), 0.03f)
+        assertEquals(0.4f, edge(-0.1f), 0.03f)
     }
 
     /** Color dentro de una máscara: solo cambia lo que ella abarca, y su miniatura es blanco sobre negro. */

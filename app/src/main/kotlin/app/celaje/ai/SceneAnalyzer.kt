@@ -87,8 +87,9 @@ class SceneAnalyzer(context: Context, private val diary: Diary) {
         }
         val hasSubject = total / subject.d.size > 0.004f
         val depth = separate(rawDepth, subject, guide)
-        val sky = sky(reading, small, px, rawDepth, subject)
-        return AiMaps(w, h, depth, subject, sky, if (hasSubject) focus / total else 1f)
+        val matte = SkyMatte(px, w, h)
+        val sky = sky(reading, small, matte, rawDepth, subject)
+        return AiMaps(w, h, depth, subject, sky, if (hasSubject) focus / total else 1f, matte.edge(sky))
     }
 
     private fun infer(name: String, photo: Bitmap, side: Int, norm: (Int, Float) -> Float): Plane {
@@ -159,9 +160,9 @@ class SceneAnalyzer(context: Context, private val diary: Diary) {
     /**
      * Cielo. Primero se busca una región lejana, lisa y luminosa o azul que llegue al borde superior, y desde
      * ahí se traza el contorno. Una montaña clara o quemada por el sol se parece al cielo en todo menos en el
-     * tono, que es más cálido.
+     * tono, que es más cálido. Lo que hay entre hojas y ramas lo separa después [SkyMatte].
      */
-    private fun sky(r: Segmenter.Reading, small: Bitmap, px: IntArray, depth: Plane, subject: Plane): Plane {
+    private fun sky(r: Segmenter.Reading, small: Bitmap, matte: SkyMatte, depth: Plane, subject: Plane): Plane {
         val s = 256f / max(small.width, small.height)
         val w = max((small.width * s).toInt(), 4)
         val h = max((small.height * s).toInt(), 4)
@@ -224,25 +225,11 @@ class SceneAnalyzer(context: Context, private val diary: Diary) {
         )
         if (rest != null && rest.mean() > 0.005f) trace(rest)?.let { t -> found = found!!.zip(t) { a, b -> max(a, b) } }
         val closed = (found?.let(Segmenter::soft) ?: Filters.extreme(Filters.extreme(broad, 2, true), 2, false)).resize(small.width, small.height)
-        val guide = Plane(small.width, small.height, FloatArray(px.size) {
-            ((px[it] shr 16 and 255) * 0.1f + (px[it] shr 8 and 255) * 0.3f + (px[it] and 255) * 0.6f) / 255f
-        })
-        val side = max(small.width, small.height)
-        val near = Filters.gauss(Filters.extreme(closed.map { if (it > 0.5f) 1f else 0f }, side / 40, true), side / 200f)
-        val dark = Filters.box(guide.map { if (it < 0.62f) 1f else 0f }, side / 32)
-        val (a, b) = Filters.guided(guide, closed, side / 60, 0.0008f)
-        return Plane(small.width, small.height, FloatArray(px.size) {
-            val red = (px[it] shr 16 and 255) / 255f
-            val blue = (px[it] and 255) / 255f
-            // Entre hojas y ramas el contorno se queda corto: ahí manda el color, claro y sin tono cálido. Junto a
-            // algo claro, como una montaña al sol, el color no distingue nada y se deja el contorno.
-            val gap = near.d[it] * Filters.smoothstep(0.05f, 0.15f, dark.d[it]) * Filters.smoothstep(-0.04f, 0f, blue - red) * Filters.smoothstep(0.78f, 0.92f, blue)
-            max(Filters.smoothstep(0.25f, 0.8f, a.d[it] * guide.d[it] + b.d[it]), gap) *
-                (1f - Filters.smoothstep(0.3f, 0.7f, subject.d[it]))
-        })
+        return matte.refine(closed, subject)
     }
 
     private companion object {
+        /** Lado largo de los mapas. Tiene que coincidir con MAP_SIDE en common.glsl. */
         const val SIDE = 1024
         const val JOB = "analisis"
     }

@@ -11,7 +11,8 @@ import kotlin.math.max
  * píxeles y alterar un poco el color incluso donde no se les pidió nada; lo que queda fuera de la
  * zona sirve de referencia para corregir ambas cosas.
  *
- * Las imágenes son píxeles ARGB y las máscaras van de 0 a 1.
+ * Las imágenes son píxeles ARGB y las máscaras van de 0 a 1. Donde se recibe un mapa known, vale 0 en los puntos
+ * en que el resultado no dice nada, como la franja adonde no llegó al alinearlo: no se miden ni cuentan como cambio.
  */
 object Blend {
     class Pixels(val w: Int, val h: Int, val px: IntArray) {
@@ -100,7 +101,7 @@ object Blend {
      * Corrección de color, suave en el espacio, que iguala el resultado con la foto en el contorno de
      * la zona. Devuelve lo que hay que sumar a cada canal (R, G, B).
      */
-    fun colorField(photo: Pixels, result: Pixels, zone: Plane): Array<Plane> {
+    fun colorField(photo: Pixels, result: Pixels, zone: Plane, known: Plane? = null): Array<Plane> {
         val w = photo.w
         val h = photo.h
         val diff = Array(3) { c -> photo.plane(16 - 8 * c).zip(result.plane(16 - 8 * c)) { p, r -> p - r } }
@@ -108,7 +109,7 @@ object Blend {
         for (i in weight.d.indices) {
             if (zone.d[i] >= 0.02f) continue
             val m = max(abs(diff[0].d[i]), max(abs(diff[1].d[i]), abs(diff[2].d[i])))
-            weight.d[i] = 1f - Filters.smoothstep(24f, 60f, m)
+            weight.d[i] = (1f - Filters.smoothstep(24f, 60f, m)) * (known?.d?.get(i) ?: 1f)
         }
         val total = weight.d.sum()
         if (total < w * h * 0.02f) return Array(3) { Plane(w, h) }
@@ -208,7 +209,7 @@ object Blend {
      * a la foto original sin perder su detalle. [mix] es la mezcla de canales ya medida y [part], el mapa de la
      * persona: su luz se mide aparte, para que un cambio en ella o en el fondo no deje un halo en el contorno.
      */
-    fun light(photo: Pixels, result: Pixels, mix: FloatArray, part: Plane? = null): Relight {
+    fun light(photo: Pixels, result: Pixels, mix: FloatArray, part: Plane? = null, known: Plane? = null): Relight {
         val x = Array(3) { c ->
             calm(Plane(photo.w, photo.h, FloatArray(photo.px.size) {
                 val p = photo.px[it]
@@ -216,7 +217,7 @@ object Blend {
             }))
         }
         val y = Array(3) { calm(result.plane(16 - 8 * it)) }
-        val base = sure(photo)
+        val base = sure(photo).let { s -> if (known == null) s else s.zip(known) { a, b -> a * b } }
         val inside = part?.let { steadyLight(x, y, base.zip(it) { b, k -> b * k * k }) }
         val outside = part?.let { steadyLight(x, y, base.zip(it) { b, k -> b * (1f - k) * (1f - k) }) }
         val (a, b) = if (part == null || inside == null || outside == null) {
@@ -291,7 +292,7 @@ object Blend {
      * ya coinciden. [reach] dice hasta dónde se permite (1) o no (0) salirse. Si no se distingue
      * ningún cambio, devuelve la guía tal cual. Con [guide] en null busca en toda la foto y puede no haber nada.
      */
-    fun follow(photo: Pixels, result: Pixels, field: Array<Plane>, guide: Plane?, reach: Plane): Plane {
+    fun follow(photo: Pixels, result: Pixels, field: Array<Plane>, guide: Plane?, reach: Plane, known: Plane? = null): Plane {
         val w = photo.w
         val h = photo.h
         val side = max(w, h)
@@ -301,7 +302,7 @@ object Blend {
         for (c in 0..2) {
             val p = photo.plane(16 - 8 * c)
             val r = result.plane(16 - 8 * c)
-            val e = Plane(w, h, FloatArray(w * h) { r.d[it] + field[c].d[it] - p.d[it] })
+            val e = Plane(w, h, FloatArray(w * h) { (r.d[it] + field[c].d[it] - p.d[it]) * (known?.d?.get(it) ?: 1f) })
             val flat = Filters.box(e, max(side / 64, 1))
             for (i in d.d.indices) {
                 d.d[i] = max(d.d[i], abs(e.d[i]))

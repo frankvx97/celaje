@@ -19,7 +19,11 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
+import app.celaje.model.Mask
+import app.celaje.model.MaskKind
 import app.celaje.model.Params
+import app.celaje.render.AreaCodec
+import app.celaje.render.Plane
 import app.celaje.ui.ContraluzTheme
 import app.celaje.ui.EditorModel
 import app.celaje.ui.EditorScreen
@@ -28,6 +32,7 @@ import app.celaje.ui.failure
 import app.celaje.ui.success
 import app.celaje.ui.warning
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -140,6 +145,39 @@ class EditorTest {
         press("Cancelar")
         press("Cerrar máscaras")
         ui.onNodeWithText("Exposición").assertExists()
+    }
+
+    @Test
+    fun detectedMasksCanBeRefinedAndPaintedSoftly() {
+        val disc = AreaCodec.encode(Plane(64, 64, FloatArray(64 * 64) { if (it % 64 in 16..47 && it / 64 in 16..47) 1f else 0f }))
+        ui.runOnUiThread { m.selectTool(Tool.Masks); m.duplicateMask(Mask(1, MaskKind.Prompt, "Casa", area = disc)) }
+        tap("Forma")
+        ui.onNodeWithContentDescription("Expandir o contraer").performScrollTo().performTouchInput { swipe(center, Offset(center.x + width * 0.2f, center.y), 200) }
+        ui.runOnIdle { assertTrue(m.mask!!.grow > 0f); assertFalse(m.refining) }
+        ui.onNodeWithContentDescription("Suavizar el borde").performScrollTo().performTouchInput { swipe(center, Offset(center.x + width * 0.2f, center.y), 200) }
+        ui.runOnIdle { assertTrue(m.mask!!.smooth > 0f) }
+        shot("mascara_borde")
+        assertTrue(photoHeight() > rootHeight() * 0.4f)
+        // Volver a entrar deja el panel arriba, donde está el pincel.
+        tap("Luz")
+        tap("Forma")
+        tap("Pincel")
+        shot("mascara_pincel")
+        ui.onNodeWithContentDescription("Opacidad").performTouchInput { swipe(center, Offset(center.x - width * 0.2f, center.y), 200) }
+        ui.runOnIdle { assertTrue(m.brushOpacity < 1f) }
+        assertTrue(photoHeight() > rootHeight() * 0.4f)
+        // Un toque y un arrastre con lápiz guardan la opacidad y el grosor; con el dedo, el grosor es parejo.
+        ui.runOnUiThread {
+            m.strokeStart(Offset(200f, 200f), 0.1f); m.strokeMove(Offset(260f, 200f), 0.8f); m.strokeEnd()
+            m.strokeStart(Offset(200f, 300f)); m.strokeMove(Offset(260f, 300f)); m.strokeEnd()
+        }
+        ui.runOnIdle {
+            val (pen, finger) = m.mask!!.strokes
+            assertEquals(pen.pts.size, pen.press.size)
+            assertTrue(pen.press[1] > pen.press[0])
+            assertEquals(m.brushOpacity, pen.opacity, 0f)
+            assertTrue(finger.press.isEmpty())
+        }
     }
 
     @Test

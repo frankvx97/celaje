@@ -1,6 +1,7 @@
 package app.celaje.ai
 
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -10,11 +11,14 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import app.celaje.render.Filters
 import app.celaje.render.Plane
 import app.celaje.render.Relight
 import app.celaje.render.downscale
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -225,26 +229,26 @@ object RegionEdit {
         val shift = Blend.align(mix?.let { Blend.mixed(sent, it) } ?: sent, answer, soft)
 
         val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
-        val base = cut.downscale(w, h)
-        Canvas(image).apply {
-            // Debajo queda la foto, por si el resultado movido no llega a algún borde.
-            drawBitmap(inner, null, Rect(0, 0, w, h), smooth)
-            drawBitmap(
-                base,
-                Matrix().apply {
-                    postTranslate(-w * (0.5f + shift.dx), -h * (0.5f + shift.dy))
-                    postScale(1f / shift.scale, 1f / shift.scale)
-                    postTranslate(w * 0.5f, h * 0.5f)
-                },
-                smooth,
-            )
+        val move = Matrix().apply {
+            postTranslate(-w * (0.5f + shift.dx), -h * (0.5f + shift.dy))
+            postScale(1f / shift.scale, 1f / shift.scale)
+            postTranslate(w * 0.5f, h * 0.5f)
         }
+        // Si el resultado movido no llega a algún borde, sigue en espejo: la foto de antes asomaría como un marco.
+        val whole = BitmapShader(cut.downscale(w, h), Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply { setLocalMatrix(move) }
+        Canvas(image).drawPaint(Paint(Paint.FILTER_BITMAP_FLAG).apply { shader = whole })
+        // Lo que quedó en espejo no se compara con la foto. La holgura es por el redondeo.
+        val covered = RectF(0f, 0f, w.toFloat(), h.toFloat()).also { move.mapRect(it) }
+        fun reached(n: Int, from: Float, to: Float) =
+            ceil(from * n - 0.01f).toInt().coerceIn(0, n - 1)..(floor(to * n + 0.01f).toInt() - 1).coerceIn(0, n - 1)
+        val xs = reached(mw, covered.left / w, covered.right / w)
+        val ys = reached(mh, covered.top / h, covered.bottom / h)
+        val known = Plane(mw, mh, FloatArray(mw * mh) { if (it % mw in xs && it / mw in ys) 1f else 0f })
         val after = pixels(image.downscale(mw, mh))
-        val light = mix?.let { Blend.light(sent, after, it, subject?.let { m -> sample(m, size, mw, mh) }) }
+        val light = mix?.let { Blend.light(sent, after, it, subject?.let { m -> sample(m, size, mw, mh) }, known) }
         // Con la luz ya igualada, lo que todavía difiere es lo que cambió de contenido.
         val before = light?.let { Blend.lit(sent, it) } ?: sent
-        val field = Blend.colorField(before, after, soft)
+        val field = Blend.colorField(before, after, soft, known)
         correct(image, field)
         val limit = when (reach) {
             Reach.Exact -> null
@@ -262,9 +266,16 @@ object RegionEdit {
             val safe = Filters.gauss(core, feather)
             for (i in limit.d.indices) limit.d[i] *= 1f - safe.d[i].coerceIn(0f, 1f)
         }
-        val mask = if (limit == null) soft else Blend.follow(before, after, field, soft.takeIf { zone != null }, limit)
+        val mask = if (limit == null) soft else extend(Blend.follow(before, after, field, soft.takeIf { zone != null }, limit, known), xs, ys, limit)
         return Patch(image, alpha(mask), size, light)
     }
+
+    /** Donde no llegó el resultado movido, la máscara repite la del punto más cercano al que sí llegó. */
+    private fun extend(mask: Plane, xs: IntRange, ys: IntRange, limit: Plane) = Plane(mask.w, mask.h, FloatArray(mask.d.size) {
+        val x = it % mask.w
+        val y = it / mask.w
+        if (x in xs && y in ys) mask.d[it] else min(mask.d[y.coerceIn(ys) * mask.w + x.coerceIn(xs)], limit.d[it])
+    })
 
     /** 1 en toda la ventana, con un desvanecido en los lados que no son el borde de la foto: ahí no puede haber corte. */
     private fun inside(f: Frame, w: Int, h: Int) =

@@ -92,6 +92,8 @@ object Changes {
             y.parts.size > x.parts.size -> y.parts.last().let { "${it.op.word} ${it.shape.name}" }
             y.parts.size < x.parts.size -> "sin combinar"
             y.strokes != x.strokes -> "pincel"
+            y.grow != x.grow -> if (y.grow > x.grow != y.flipped) "expandir" else "contraer"
+            y.smooth != x.smooth -> "suavizar"
             else -> values(x.values, y.values)?.replaceFirstChar(Char::lowercase) ?: "forma"
         }
         return "${y.name}: $what"

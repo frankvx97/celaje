@@ -1,6 +1,7 @@
 package app.celaje.render
 
 import java.util.stream.IntStream
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -127,6 +128,49 @@ object Filters {
         if (maximum) for (i in out.indices) out[i] = -out[i]
         return Plane(w, h, out)
     }
+
+    /** Expande lo claro [r] píxeles, o lo contrae si es negativo, sin perder los bordes suaves. */
+    fun grow(p: Plane, r: Float): Plane {
+        if (r == 0f) return p
+        val s = if (r > 0f) 1f else -1f
+        val w = p.w
+        val h = p.h
+        var from = FloatArray(p.d.size) { p.d[it] * s }
+        var to = FloatArray(p.d.size)
+        var left = abs(r)
+        var diagonal = 0f
+        while (left > 0.01f) {
+            // Dos cruces por cada cuadrado, más o menos, abren un octágono: casi un círculo.
+            // El último paso puede ser una fracción de píxel.
+            val part = min(left, 1f)
+            val a = from
+            val b = to
+            diagonal += 0.414f
+            val corners = diagonal >= 1f
+            if (corners) diagonal -= 1f
+            split(h) { y0, y1 -> for (y in y0 until y1) {
+                val o = y * w
+                val up = max(y - 1, 0) * w
+                val down = min(y + 1, h - 1) * w
+                for (x in 0 until w) {
+                    val l = max(x - 1, 0)
+                    val q = min(x + 1, w - 1)
+                    val v = a[o + x]
+                    var m = max(max(max(a[o + l], a[o + q]), max(a[up + x], a[down + x])), v)
+                    if (corners) m = max(m, max(max(a[up + l], a[up + q]), max(a[down + l], a[down + q])))
+                    b[o + x] = v + (m - v) * part
+                }
+            } }
+            from = b
+            to = a
+            left -= part
+        }
+        return Plane(w, h, FloatArray(from.size) { from[it] * s })
+    }
+
+    /** Desenfoca con cualquier [sigma]; por debajo de un píxel mezcla con el original. */
+    fun soften(p: Plane, sigma: Float): Plane =
+        if (sigma <= 0f) p else gauss(p, sigma).let { g -> if (sigma >= 1f) g else p.zip(g) { a, b -> a + (b - a) * sigma } }
 
     /** Filtro guiado: coeficientes (a, b) tales que salida = a * guía + b. */
     fun guided(guide: Plane, input: Plane, r: Int, eps: Float): Pair<Plane, Plane> {
