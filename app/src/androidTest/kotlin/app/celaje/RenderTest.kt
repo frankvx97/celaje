@@ -17,9 +17,12 @@ import app.celaje.model.Params
 import app.celaje.model.Presets
 import app.celaje.model.Pt
 import app.celaje.model.Stroke
+import app.celaje.render.Analysis
 import app.celaje.render.AreaCodec
 import app.celaje.render.Device
 import app.celaje.render.Exporter
+import app.celaje.render.OffscreenContext
+import app.celaje.render.PhotoRenderer
 import app.celaje.render.Plane
 import app.celaje.ui.Export
 import org.junit.Assert.assertEquals
@@ -117,6 +120,27 @@ class RenderTest {
         assertEquals(listOf(true, true, true), darkened(circle.combine(MaskOp.Add, left) { id++ }))
         assertEquals(listOf(true, false, false), darkened(circle.combine(MaskOp.Intersect, left) { id++ }))
         assertEquals(listOf(true, false, true), darkened(circle.combine(MaskOp.Subtract, left) { id++ }.copy(invert = true)))
+    }
+
+    /** Color dentro de una máscara: solo cambia lo que ella abarca, y su miniatura es blanco sobre negro. */
+    @Test
+    fun colorInsideAMaskStaysInside() {
+        val p = Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFB05050.toInt()) }
+        fun circle(vararg v: Pair<String, Float>) = Edit(
+            masks = listOf(Mask(7, MaskKind.Radial, "círculo", a = listOf(0.5f, 0.5f, 0.3f, 0.3f), b = listOf(0f, 0.05f, 0f, 0f), values = mapOf(*v))),
+        )
+        fun Bitmap.rgb(x: Int, y: Int) = getPixel(x, y).let { Triple(it shr 16 and 255, it shr 8 and 255, it and 255) }
+        for ((name, e) in listOf("tono" to circle(Params.localHue.key to 120f), "tinte" to circle(Params.localTintHue.key to 240f, Params.localTint.key to 100f))) {
+            val r = Exporter.render(app.assets, p, e, null, null)
+            keep("render_$name", r)
+            val (r0, _, b0) = r.rgb(5, 5)
+            val (r1, _, b1) = r.rgb(300, 200)
+            assertTrue("$name fuera: $r0 $b0", abs(r0 - 0xB0) < 5 && abs(b0 - 0x50) < 5)
+            assertTrue("$name dentro: $r1 $b1", r1 < r0 - 15 || b1 > b0 + 15)
+        }
+        val mask = OffscreenContext().use { PhotoRenderer(app.assets).run { setPhoto(p, Analysis.of(p)); maskPreview(circle(), 7, 120) } }
+        assertEquals(Triple(255, 255, 255), mask.rgb(mask.width / 2, mask.height / 2))
+        assertEquals(Triple(0, 0, 0), mask.rgb(1, 1))
     }
 
     @Test
