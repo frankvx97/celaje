@@ -24,7 +24,7 @@ Hace falta `ANDROID_HOME` o `local.properties` con el SDK 36. No hay linter conf
 
 El job de emulador de GitHub tarda unos 13 minutos por empujón. En un Mac con Apple Silicon, lo mismo toma unos 5 (9 la primera vez). Por eso GitHub es la segunda comprobación, no el sitio donde se depura:
 
-1. En cualquier máquina: `./gradlew testDebugUnitTest assembleDebugAndroidTest`.
+1. En cualquier máquina: `./gradlew testDebugUnitTest assembleDebugAndroidTest`. `EditorTest` abre los paneles reales sin emulador y deja capturas en `app/build/paneles/`: es lo más rápido para revisar la interfaz (la foto sale vacía porque no hay OpenGL).
 2. Con emulador (acelerado; sin KVM ni Apple Silicon no es viable):
 
    ```sh
@@ -50,7 +50,9 @@ El job de emulador de GitHub tarda unos 13 minutos por empujón. En un Mac con A
 
 **Un solo shader revela en pantalla y al exportar.** `PhotoRenderer` pasa `Edit` a uniforms de `assets/shaders/develop.frag` y `common.glsl`. Los parámetros viven en `model/Params.kt`: los que también existen por máscara ocupan los primeros `LOCAL_SLOTS` lugares, y ese número tiene que coincidir en `Params.kt`, `common.glsl`, `develop.frag` y `blur_prepare.frag`. Las máscaras combinadas se compilan a una lista de pasos (`MaskProgram`) que el shader ejecuta con una pila.
 
-**`ui/EditorModel` es el dueño del estado del editor.** Un cambio pasa por `apply` (acción completa) o por `begin`/`change`/`commit` (un gesto continuo que cuenta como un solo paso del historial). Todo lo que toca OpenGL se encola al hilo del `PhotoView`. `ui/AiStudio` lleva la parte de IA y le entrega capas al modelo.
+**`ui/EditorModel` es el dueño del estado del editor.** Un cambio pasa por `apply` (acción completa) o por `begin`/`change`/`commit` (un gesto continuo que cuenta como un solo paso del historial). Todo lo que toca OpenGL se encola al hilo del `PhotoView`. `ui/AiStudio` lleva la parte de IA y le entrega capas al modelo. Máscaras e IA (`Tool.alone`) ocupan todo el panel, sin la barra de herramientas, y se cierran con su X.
+
+**El historial es `model/Timeline`**: los pasos, en cuál se está y los puntos con nombre. `Changes.describe` nombra cada paso a partir de lo que cambió entre dos `Edit`; un ajuste nuevo sale bien solo si está en `Params.all`. Se guarda en `filesDir/history`, fuera de `Edit`.
 
 **La IA tiene dos mitades.** En el teléfono: sujeto, profundidad, cielo y contornos con ONNX Runtime (`SceneAnalyzer`, `Segmenter`). En la red, solo con la clave de la persona: `OpenRouter`. Una zona se edita así: `RegionEdit.frame` recorta la foto, el modelo devuelve la imagen, `Blend` la alinea e iguala el color, y queda una `Layer` con su máscara. Lo pintado es una guía para el modelo, no un borde exacto.
 

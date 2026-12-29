@@ -9,20 +9,22 @@
 - **Luz y color**: exposición, luces, sombras, curvas por canal, mezclador de 8 colores, gradación por zonas y blanco y negro.
 - **Efectos y detalle**: textura, claridad, neblina, resplandor, viñeta, grano, enfoque y reducción de ruido.
 - **Presets**: 30 incluidos, con intensidad regulable, y los que tú guardes.
-- **Máscaras**: sujeto, fondo, cielo, pincel, degradados y rangos de luz o de color, cada una con sus propios ajustes.
+- **Máscaras**: sujeto, fondo, cielo, pincel, degradados y rangos de luz o de color, cada una con sus propios ajustes de luz, color, efectos, detalle y óptica.
   - Combínalas: a una máscara se le resta, se le suma o se le cruza otra, por ejemplo el cielo menos el sujeto.
   - El pincel se ve sobre la foto, con su tamaño y su difuminado, mientras lo ajustas.
+- **Historial**: cada cambio queda en una lista con su miniatura. Guarda puntos con nombre y vuelve a ellos cuando quieras, aunque cierres la foto.
 - **Fondo**: desenfoque con profundidad real y luz independiente para el primer plano y el fondo.
 - **Encuadre**: proporciones, enderezado y perspectiva.
 - **Corregir**: parches que igualan el color y la textura de alrededor.
 - **IA opcional**, con tu propia clave de [OpenRouter](https://openrouter.ai):
   - Pide un cambio con palabras y se aplica solo en la zona que corresponde. También puedes pintarla o rodearla con el dedo o un lápiz.
+  - Acompaña el pedido con imágenes de referencia, con la foto original o con flechas y bocetos dibujados sobre la foto.
   - Cada cambio es una capa: se oculta, se atenúa, se retoca su borde o se elimina.
   - Compara hasta cuatro modelos a la vez y quédate con el mejor resultado.
   - Escribe qué quieres seleccionar, como «la blusa» o «las plantas», y se crea la máscara.
   - Describe un estilo y se ajustan los controles por ti.
 
-Las ediciones nunca tocan la foto original y se pueden deshacer. La detección de sujeto, profundidad y cielo corre en el teléfono, sin conexión, igual que el trazado del contorno de lo que seleccionas con palabras. Solo se envía una copia reducida de la foto a internet cuando usas las funciones de OpenRouter. Aparte de eso, la app solo consulta en GitHub si hay una versión nueva.
+Las ediciones nunca tocan la foto original y se pueden deshacer. La detección de sujeto, profundidad y cielo corre en el teléfono, sin conexión, igual que el trazado del contorno de lo que seleccionas con palabras. Solo se envía a internet una copia reducida de la foto, junto con las imágenes que adjuntes, cuando usas las funciones de OpenRouter. Aparte de eso, la app solo consulta en GitHub si hay una versión nueva.
 
 ## Instalar
 
