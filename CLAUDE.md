@@ -1,0 +1,73 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Contraluz es un editor de fotos para Android en Kotlin y Jetpack Compose. La interfaz, los comentarios, los commits y las PR van en español.
+
+## Comandos
+
+```sh
+pip install onnx numpy && python3 tools/prepare_models.py   # modelos de IA en assets/models; una vez por copia del repo
+./gradlew assembleDebug
+./gradlew testDebugUnitTest                                 # pruebas de la JVM (con Robolectric)
+./gradlew testDebugUnitTest --tests '*MaskTest'             # una clase
+./gradlew testDebugUnitTest --tests '*MaskTest.nombre*'     # una prueba
+./gradlew assembleDebugAndroidTest                          # comprueba que compilan las pruebas del emulador
+python3 tools/test_release.py                               # numeración y notas de los releases
+```
+
+Hace falta `ANDROID_HOME` o `local.properties` con el SDK 36. No hay linter configurado: el compilador es la única revisión estática.
+
+`LiveTest` y `SceneTest` se omiten salvo que definas sus variables `CONTRALUZ_*`. `LiveTest` y `CONTRALUZ_SELECT` gastan crédito real de OpenRouter: no los actives sin permiso.
+
+## Pruebas: primero en local
+
+El job de emulador de GitHub tarda unos 13 minutos por empujón. En un Mac con Apple Silicon, lo mismo toma unos 5 (9 la primera vez). Por eso GitHub es la segunda comprobación, no el sitio donde se depura:
+
+1. En cualquier máquina: `./gradlew testDebugUnitTest assembleDebugAndroidTest`.
+2. Con emulador (acelerado; sin KVM ni Apple Silicon no es viable):
+
+   ```sh
+   ./gradlew assembleDebug assembleDebugAndroidTest assembleRelease -PemulatorRelease
+   bash tools/emulator_tests.sh      # usa el emulador conectado y deja capturas en shots/
+   ```
+
+   En el Mac del proyecto todo eso está en `~/Library/Android/celaje-mac-tests.sh`: prepara los modelos, compila, arranca su propio emulador (Android 14, puerto 5580), corre las pruebas y lo apaga. Solo una corrida a la vez.
+3. Si algo falla, repite solo eso mientras lo arreglas:
+
+   ```sh
+   adb shell am instrument -w -e class app.celaje.TourTest \
+     app.celaje.debug.test/androidx.test.runner.AndroidJUnitRunner
+   ```
+4. Mira las capturas de `shots/` cuando cambie la interfaz: `TourTest` comprueba el recorrido, no el aspecto.
+5. Empuja cuando lo anterior pase. Junta los arreglos en un solo empujón: cada uno cancela y reinicia el job.
+
+`TourTest` y `tools/emulator_tests.sh` buscan los controles por su texto o su `contentDescription`. Si cambias uno, actualízalos.
+
+## Arquitectura
+
+**`model/Edit` es toda la edición**: inmutable, serializable y relativa a la foto original, que nunca se toca. Deshacer, el historial, los puntos de restauración, los presets y el guardado manejan valores de `Edit`. Todo campo nuevo necesita un valor por omisión, o las ediciones guardadas dejan de abrir.
+
+**Un solo shader revela en pantalla y al exportar.** `PhotoRenderer` pasa `Edit` a uniforms de `assets/shaders/develop.frag` y `common.glsl`. Los parámetros viven en `model/Params.kt`: los que también existen por máscara ocupan los primeros `LOCAL_SLOTS` lugares, y ese número tiene que coincidir en `Params.kt`, `common.glsl`, `develop.frag` y `blur_prepare.frag`. Las máscaras combinadas se compilan a una lista de pasos (`MaskProgram`) que el shader ejecuta con una pila.
+
+**`ui/EditorModel` es el dueño del estado del editor.** Un cambio pasa por `apply` (acción completa) o por `begin`/`change`/`commit` (un gesto continuo que cuenta como un solo paso del historial). Todo lo que toca OpenGL se encola al hilo del `PhotoView`. `ui/AiStudio` lleva la parte de IA y le entrega capas al modelo.
+
+**La IA tiene dos mitades.** En el teléfono: sujeto, profundidad, cielo y contornos con ONNX Runtime (`SceneAnalyzer`, `Segmenter`). En la red, solo con la clave de la persona: `OpenRouter`. Una zona se edita así: `RegionEdit.frame` recorta la foto, el modelo devuelve la imagen, `Blend` la alinea e iguala el color, y queda una `Layer` con su máscara. Lo pintado es una guía para el modelo, no un borde exacto.
+
+**Archivos de las capas.** Cada `Layer` apunta a su imagen y su máscara en `filesDir/layers`; `Store.pruneLayers` borra los que nadie usa. Cualquier lugar nuevo que guarde un `Edit` debe contar en esa limpieza.
+
+## Lo que no se debe cambiar
+
+- `applicationId` y paquete `app.celaje`, los alias `celaje` (firma) y `celaje_api_key`, y el id de preset `Atardecer/Celaje`. La app se llamó Celaje: cambiarlos impediría actualizar o borraría datos de quien ya la usa.
+- ONNX Runtime 1.28.0 con `mlas.disable_kleidiai=1` (`ai/Onnx.kt`): versiones anteriores cierran la app en algunos procesadores ARM con SME.
+- Nada específico de una marca o un modelo de teléfono. Los límites por memoria y GPU están en `render/Device.kt`.
+
+## Publicar
+
+Fusionar a `main` publica un release firmado. El título de la PR es la novedad que se lee dentro de la app: escríbelo en español y para quien la usa. No subas `versionCode`; para un cambio grande, sube `contraluz.version` en `gradle.properties`.
+
+Los textos de la app, el README y las PR cuentan qué hace Contraluz, sin compararla con otras apps. Las fotos y capturas personales, la clave de OpenRouter y la firma no entran al repo ni a los artefactos del CI.
+
+## Diseño
+
+Para trabajo de interfaz usa el skill `.claude/skills/mobile-app-ui-design`. En este editor la foto manda: los paneles son bajos, lo secundario se abre solo cuando se pide y ningún panel deja la foto en miniatura, tampoco con el teclado abierto.
