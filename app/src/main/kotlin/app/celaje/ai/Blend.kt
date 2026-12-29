@@ -207,8 +207,9 @@ object Blend {
      * Qué luz le dio el modelo a la escena, medida donde el contenido es el mismo. Sirve para aplicársela
      * a la foto original sin perder su detalle. [mix] es la mezcla de canales ya medida y [part], el mapa de la
      * persona: su luz se mide aparte, para que un cambio en ella o en el fondo no deje un halo en el contorno.
+     * [known] vale 0 donde [result] no dice nada, como la franja adonde no llegó.
      */
-    fun light(photo: Pixels, result: Pixels, mix: FloatArray, part: Plane? = null): Relight {
+    fun light(photo: Pixels, result: Pixels, mix: FloatArray, part: Plane? = null, known: Plane? = null): Relight {
         val x = Array(3) { c ->
             calm(Plane(photo.w, photo.h, FloatArray(photo.px.size) {
                 val p = photo.px[it]
@@ -216,7 +217,7 @@ object Blend {
             }))
         }
         val y = Array(3) { calm(result.plane(16 - 8 * it)) }
-        val base = sure(photo)
+        val base = sure(photo).let { s -> if (known == null) s else s.zip(known) { a, b -> a * b } }
         val inside = part?.let { steadyLight(x, y, base.zip(it) { b, k -> b * k * k }) }
         val outside = part?.let { steadyLight(x, y, base.zip(it) { b, k -> b * (1f - k) * (1f - k) }) }
         val (a, b) = if (part == null || inside == null || outside == null) {

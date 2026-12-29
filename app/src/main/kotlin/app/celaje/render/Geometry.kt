@@ -104,6 +104,28 @@ object Geometry {
         else -> shrinkToFit(srcW, srcH, c)
     }
 
+    /**
+     * Lo más lejos que se puede llevar el encuadre de [from] hacia [to] sin salirse de la foto. Con [slide], lo que
+     * no cabe en un sentido no frena el otro: el encuadre resbala por el borde. Sin él se conserva la proporción.
+     */
+    fun approach(srcW: Int, srcH: Int, from: Crop, to: Crop, slide: Boolean): Crop {
+        fun toward(a: Crop, b: Crop): Crop {
+            if (fits(srcW, srcH, b)) return b
+            fun mix(s: Float) = b.copy(l = a.l + (b.l - a.l) * s, t = a.t + (b.t - a.t) * s, r = a.r + (b.r - a.r) * s, b = a.b + (b.b - a.b) * s)
+            var lo = 0f
+            var hi = 1f
+            repeat(16) {
+                val mid = (lo + hi) / 2
+                if (fits(srcW, srcH, mix(mid))) lo = mid else hi = mid
+            }
+            return if (lo == 0f) a else mix(lo)
+        }
+        val near = toward(from, to)
+        if (!slide || near == to) return near
+        val side = toward(near, near.copy(l = to.l, r = to.r))
+        return toward(side, side.copy(t = to.t, b = to.b))
+    }
+
     /** Reduce el encuadre alrededor de su centro hasta que no asome ninguna esquina vacía. */
     fun shrinkToFit(srcW: Int, srcH: Int, c: Crop): Crop {
         if (fits(srcW, srcH, c)) return c
