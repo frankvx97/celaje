@@ -64,7 +64,8 @@ android {
         compose = true
         buildConfig = true
     }
-    androidResources { noCompress += "onnx" }
+    // El motor de IA va comprimido en el APK: son unos 18 MB menos en cada descarga.
+    packaging { jniLibs { useLegacyPackaging = true } }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Descarga los modelos de IA y guarda sus pesos en media precisión (fp16).
+"""Descarga los modelos de IA y guarda sus pesos en 8 bits.
 
-El grafo sigue operando en fp32: cada peso se guarda en fp16 y se convierte
-al cargar, así el archivo ocupa la mitad sin perder compatibilidad.
+El grafo sigue operando en fp32: los pesos se convierten una sola vez, al
+abrir el modelo, así el archivo ocupa la cuarta parte y corre igual de rápido.
+Los pesos más sensibles, que ocupan poco, se guardan en 16 bits (fp16).
 
 Uso:  pip install onnx numpy && python3 tools/prepare_models.py
 Los resultados quedan en app/src/main/assets/models (no se versionan en git).
@@ -47,24 +48,81 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def halve(model):
+# Por debajo de este tamaño no compensa perder precisión.
+SMALL = 40_000
+
+
+def channel_axis(node, dims):
+    """Eje de los canales de salida del peso de [node], o None si no lleva pesos."""
+    if node.op_type == "Conv":
+        return 0
+    if node.op_type == "ConvTranspose":
+        return 1
+    if node.op_type == "MatMul":
+        return dims - 1
+    if node.op_type == "Gemm":
+        return 0 if any(a.name == "transB" and a.i for a in node.attribute) else 1
+    return None
+
+
+def to_int8(data, axis):
+    """Pesos en 8 bits con una escala por canal: la que deja menos error."""
+    others = tuple(i for i in range(data.ndim) if i != axis)
+    peak = np.abs(data).max(axis=others, keepdims=True)
+    peak[peak == 0] = 1
+    best_error, best_scale = None, None
+    for part in (1, 0.9, 0.8, 0.7, 0.6, 0.5):
+        scale = (peak * part / 127).astype(np.float32)
+        error = ((np.clip(np.round(data / scale), -127, 127) * scale - data) ** 2).sum(axis=others, keepdims=True)
+        if best_error is None:
+            best_error, best_scale = error, scale
+        else:
+            better = error < best_error
+            best_error = np.where(better, error, best_error)
+            best_scale = np.where(better, scale, best_scale)
+    return np.clip(np.round(data / best_scale), -127, 127).astype(np.int8), best_scale
+
+
+def shrink(model):
     graph = model.graph
-    casts = []
-    for init in graph.initializer:
+    # Las constantes grandes se tratan como un peso más.
+    for node in [n for n in graph.node if n.op_type == "Constant" and n.attribute[0].name == "value"]:
+        tensor = node.attribute[0].t
+        if tensor.data_type == TensorProto.FLOAT and np.prod(tensor.dims) >= 256:
+            graph.initializer.append(numpy_helper.from_array(numpy_helper.to_array(tensor), node.output[0]))
+            graph.node.remove(node)
+
+    users = {}
+    for node in graph.node:
+        for name in node.input:
+            users.setdefault(name, []).append(node)
+    unpack = []
+    for init in list(graph.initializer):
         if init.data_type != TensorProto.FLOAT:
             continue
         data = numpy_helper.to_array(init)
         if data.size < 256 or np.abs(data).max() > 65000:
             continue
         name = init.name
-        init.CopyFrom(numpy_helper.from_array(data.astype(np.float16), name + "_fp16"))
-        casts.append(helper.make_node("Cast", [name + "_fp16"], [name], to=TensorProto.FLOAT))
+        node = users[name][0]
+        is_weight = len(users[name]) == 1 and data.ndim > 1 and len(node.input) > 1 and node.input[1] == name
+        axis = channel_axis(node, data.ndim) if is_weight else None
+        depthwise = data.ndim == 4 and data.shape[1] == 1
+        if axis is None or depthwise or data.size < SMALL:
+            init.CopyFrom(numpy_helper.from_array(data.astype(np.float16), name + "_fp16"))
+            unpack.append(helper.make_node("Cast", [name + "_fp16"], [name], to=TensorProto.FLOAT))
+        else:
+            packed, scale = to_int8(data, axis)
+            init.CopyFrom(numpy_helper.from_array(packed, name + "_int8"))
+            graph.initializer.append(numpy_helper.from_array(scale, name + "_scale"))
+            unpack.append(helper.make_node("Cast", [name + "_int8"], [name + "_steps"], to=TensorProto.FLOAT))
+            unpack.append(helper.make_node("Mul", [name + "_steps", name + "_scale"], [name]))
     # Los pesos convertidos dejan de ser entradas del grafo.
-    names = {c.output[0] for c in casts}
+    names = {n.output[0] for n in unpack}
     inputs = [i for i in graph.input if i.name not in names]
     del graph.input[:]
     graph.input.extend(inputs)
-    nodes = casts + list(graph.node)
+    nodes = unpack + list(graph.node)
     del graph.node[:]
     graph.node.extend(nodes)
     return model
@@ -80,7 +138,7 @@ def main():
             urllib.request.urlretrieve(url, source)
         if sha256(source) != digest:
             sys.exit(f"{name}: la suma SHA-256 no coincide")
-        model = halve(onnx.load(str(source)))
+        model = shrink(onnx.load(str(source)))
         onnx.save(model, str(OUT / name))
         print(f"{name}: {(OUT / name).stat().st_size / 1e6:.1f} MB")
 
