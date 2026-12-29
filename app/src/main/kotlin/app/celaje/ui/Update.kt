@@ -28,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +85,10 @@ fun UpdateSheet() {
     val updates = updates()
     val links = LocalUriHandler.current
     val r = updates.available
+    // Mientras tanto pudo salir otra versión: se comprueba al abrir el detalle, que se actualiza solo.
+    LaunchedEffect(updates.showing) {
+        if (updates.showing) withContext(Dispatchers.IO) { runCatching { updates.check(force = true) } }
+    }
     if (!updates.showing || r == null) return
     var failed by remember { mutableStateOf(false) }
     fun open(url: String) { failed = runCatching { links.openUri(url) }.isFailure }
@@ -106,7 +111,7 @@ fun UpdateSheet() {
             NoticeSwitch()
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 QuietButton(str(R.string.update_github), Modifier.weight(1f)) { open(r.page) }
-                PrimaryButton(str(R.string.update_download), Modifier.weight(1f), icon = Icons.Rounded.Download) { open(r.download) }
+                PrimaryButton(str(R.string.update_download), Modifier.weight(1f), icon = Icons.Rounded.Download) { open(Updates.DOWNLOAD) }
             }
         }
     }
@@ -122,15 +127,15 @@ fun UpdateSection() {
     val r = updates.available
     Text(str(R.string.updates), style = MaterialTheme.typography.titleMedium, color = Ink.text)
     Text(
-        if (r != null) str(R.string.update_available, BuildConfig.VERSION_NAME, r.version) else status ?: str(R.string.version_installed, BuildConfig.VERSION_NAME),
+        status ?: if (r != null) str(R.string.update_available, BuildConfig.VERSION_NAME, r.version) else str(R.string.version_installed, BuildConfig.VERSION_NAME),
         style = MaterialTheme.typography.bodyMedium, color = Ink.soft,
     )
     if (r != null) PrimaryButton(str(R.string.update_view, r.version)) { updates.showing = true }
-    else QuietButton(if (checking) str(R.string.update_checking) else str(R.string.update_check), enabled = !checking) {
+    QuietButton(if (checking) str(R.string.update_checking) else str(R.string.update_check), enabled = !checking) {
         checking = true
         scope.launch {
             status = withContext(Dispatchers.IO) { runCatching { updates.check(force = true) } }.fold(
-                { str(R.string.version_latest, BuildConfig.VERSION_NAME) },
+                { if (updates.available == null) str(R.string.version_latest, BuildConfig.VERSION_NAME) else null },
                 { str(R.string.update_failed) },
             )
             checking = false

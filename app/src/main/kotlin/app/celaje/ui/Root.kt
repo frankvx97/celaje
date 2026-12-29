@@ -66,8 +66,8 @@ fun ContraluzRoot(incoming: Uri?, consumed: () -> Unit) = ContraluzTheme {
     }
     CrashNotice()
     UpdateSheet()
-    // Al volver a la app también se busca, sin repetir la consulta más de una vez por hora.
-    LifecycleResumeEffect(Unit) {
+    // Se busca al abrir la app, al volver a ella y al cambiar de pantalla; Updates evita repetir la consulta muy seguido.
+    LifecycleResumeEffect(screen) {
         val job = scope.launch(Dispatchers.IO) { runCatching { updates.check() } }
         onPauseOrDispose { job.cancel() }
     }

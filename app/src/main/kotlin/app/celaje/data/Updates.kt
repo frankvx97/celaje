@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,7 +39,7 @@ import java.net.URL
 import java.util.concurrent.TimeUnit
 
 /** Una versión publicada en GitHub. */
-data class Release(val version: String, val notes: List<String>, val page: String, val download: String, val bytes: Long) {
+data class Release(val version: String, val notes: List<String>, val page: String, val bytes: Long) {
     companion object {
         /** Lee la respuesta de GitHub. Devuelve null si no es una versión instalable. */
         fun parse(text: String): Release? = runCatching {
@@ -46,10 +47,9 @@ data class Release(val version: String, val notes: List<String>, val page: Strin
             val version = o["tag_name"].text()?.removePrefix("v")?.takeIf { numbers(it) != null } ?: return null
             val apk = (o["assets"] as? JsonArray)?.map { it.jsonObject }?.firstOrNull { it["name"].text()?.endsWith(".apk") == true } ?: return null
             val page = o["html_url"].text()?.takeIf(::trusted) ?: return null
-            val download = apk["browser_download_url"].text()?.takeIf(::trusted) ?: return null
             // Cada novedad es un punto de la lista; ver tools/release.py.
             val notes = o["body"].text().orEmpty().lines().map(String::trim).filter { it.startsWith("- ") }.map { it.drop(2) }
-            Release(version, notes, page, download, (apk["size"] as? JsonPrimitive)?.longOrNull ?: 0)
+            Release(version, notes, page, (apk["size"] as? JsonPrimitive)?.longOrNull ?: 0)
         }.getOrNull()
 
         fun newer(a: String, b: String): Boolean {
@@ -87,13 +87,20 @@ class Updates(private val context: Context) {
         prefs.edit().putString("dismissed", dismissed).apply()
     }
 
-    /** Consulta GitHub. Sin [force], como mucho una vez por hora. Lanza [IOException] si falla. */
+    /** Última consulta que salió bien. No se guarda: cada vez que la app arranca vuelve a preguntar. */
+    private var checked: Long? = null
+
+    /**
+     * Consulta GitHub y deja en [available] la última versión publicada. Sin [force] espera un par de minutos entre
+     * consultas, porque GitHub admite 60 por hora desde una misma conexión. Lanza [IOException] si falla.
+     */
     @Synchronized
     fun check(force: Boolean = false) {
-        val now = System.currentTimeMillis()
-        if (!force && now - prefs.getLong("checked", 0) in 0 until TimeUnit.HOURS.toMillis(1)) return
+        val now = SystemClock.elapsedRealtime()
+        if (!force && checked?.let { now - it < TimeUnit.MINUTES.toMillis(2) } == true) return
         val text = fetch()
-        prefs.edit().putLong("checked", now).putString("latest", text).apply()
+        checked = now
+        prefs.edit().putString("latest", text).apply()
         available = text?.let(::fresh)
     }
 
@@ -179,11 +186,14 @@ class Updates(private val context: Context) {
         }
     }
 
-    private companion object {
+    companion object {
+        /** Siempre baja la última versión, aunque la app aún no la conozca. */
+        const val DOWNLOAD = "https://github.com/frankvx97/contraluz-app/releases/latest/download/contraluz.apk"
+
         /** Si el repositorio cambia de nombre, GitHub redirige desde el anterior. */
-        const val REPO = "frankvx97/contraluz-app"
-        const val CHANNEL = "updates"
-        const val JOB = 1
+        private const val REPO = "frankvx97/contraluz-app"
+        private const val CHANNEL = "updates"
+        private const val JOB = 1
     }
 }
 
