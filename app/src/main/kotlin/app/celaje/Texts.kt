@@ -27,9 +27,11 @@ object Texts {
     private val prefs get() = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val system get() = if (Build.VERSION.SDK_INT >= 33) app.getSystemService(LocaleManager::class.java) else null
 
+    /** Corre al abrir la app: si el teléfono no entrega su configuración de idioma, se sigue con la que ya trae la app. */
     fun init(context: Context) {
         app = context.applicationContext ?: context
-        refresh()
+        resources = app.resources
+        runCatching { refresh() }
     }
 
     /** Relee la configuración. Android la entrega de nuevo cuando cambia el idioma del teléfono. */

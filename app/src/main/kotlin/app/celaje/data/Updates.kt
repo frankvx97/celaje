@@ -25,10 +25,6 @@ import app.celaje.ContraluzApp
 import app.celaje.MainActivity
 import app.celaje.R
 import app.celaje.str
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -36,6 +32,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.TimeUnit
 
 /** Una versión publicada en GitHub. */
 data class Release(val version: String, val notes: List<String>, val page: String, val download: String, val bytes: Long) {

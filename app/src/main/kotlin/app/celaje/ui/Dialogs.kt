@@ -4,8 +4,8 @@ import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,10 +65,10 @@ import app.celaje.data.ExportOptions
 import app.celaje.data.Photos
 import app.celaje.model.Param
 import app.celaje.str
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 private val SIZES get() = listOf(str(R.string.original) to null, "4096 px" to 4096, "2048 px" to 2048, "1080 px" to 1080)
 

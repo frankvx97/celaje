@@ -9,9 +9,9 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
-import androidx.exifinterface.media.ExifInterface
 import app.celaje.R
 import app.celaje.render.Device
+import androidx.exifinterface.media.ExifInterface
 import app.celaje.str
 import java.io.File
 import java.io.IOException

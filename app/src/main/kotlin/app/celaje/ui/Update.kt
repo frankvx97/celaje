@@ -46,10 +46,10 @@ import app.celaje.ContraluzApp
 import app.celaje.R
 import app.celaje.data.Updates
 import app.celaje.str
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 @Composable
 private fun updates(): Updates = (LocalContext.current.applicationContext as ContraluzApp).updates

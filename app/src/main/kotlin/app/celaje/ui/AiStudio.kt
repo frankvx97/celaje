@@ -32,15 +32,15 @@ import app.celaje.render.Layers
 import app.celaje.render.Plane
 import app.celaje.render.downscale
 import app.celaje.str
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** Parte de la foto que se reconoce sola, como punto de partida de la zona. */
 enum class ZoneBase(@param:StringRes private val title: Int) {

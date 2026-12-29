@@ -54,8 +54,6 @@ import app.celaje.render.PhotoRenderer
 import app.celaje.render.PhotoView
 import app.celaje.render.downscale
 import app.celaje.str
-import kotlin.math.max
-import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +65,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.max
+import kotlin.math.min
 
 /** Herramientas del editor, en el orden de la barra. */
 enum class Tool(@param:StringRes private val title: Int) {
