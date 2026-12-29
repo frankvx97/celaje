@@ -368,9 +368,10 @@ class TourTest {
         ui.waitUntilAtLeastOneExists(hasContentDescription("Página 2 de 3"), 10_000)
         shot("22d_guia_ia")
         tap("Siguiente")
-        ui.waitUntilAtLeastOneExists(hasText("Ahora no"), 10_000)
+        // Ya hay una clave guardada: la guía no vuelve a pedirla.
+        ui.waitUntilAtLeastOneExists(hasText("Listo"), 10_000)
         shot("22e_guia_clave")
-        tap("Ahora no")
+        tap("Listo")
         ui.onNodeWithText("English").performScrollTo().performClick()
         ui.waitUntilAtLeastOneExists(hasText("Same as phone"), 15_000)
         shot("22f_ingles", 2500)

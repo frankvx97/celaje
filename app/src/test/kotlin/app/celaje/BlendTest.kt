@@ -51,6 +51,18 @@ class BlendTest {
         assertEquals(10f, f[2].d[c], 1f)
     }
 
+    /** La franja adonde no llegó el resultado no tiñe el resto ni cuenta como un cambio. */
+    @Test
+    fun whatWasNotReachedIsIgnored() {
+        val result = scene(tint = 10)
+        for (i in result.px.indices) if (i % w < 6) result.px[i] = scene().px[i] + 0x141414
+        val known = Plane(w, h, FloatArray(w * h) { if (it % w < 6) 0f else 1f })
+        val f = Blend.colorField(scene(), result, Plane(w, h), known)
+        assertEquals(-10f, f[0].d[h / 2 * w], 1f)
+        assertEquals(0f, f[1].d[h / 2 * w], 1f)
+        assertEquals(0f, Blend.follow(scene(), result, f, null, all, known).d.max(), 0f)
+    }
+
     @Test
     fun looseZoneShrinksToTheChange() {
         val result = scene(tint = 10, disc = true)
