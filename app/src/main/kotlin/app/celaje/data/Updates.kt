@@ -117,28 +117,36 @@ class Updates(private val context: Context) {
 
     // Aviso diario
 
-    /** Se activa en Ajustes; Android 13 y posteriores piden además un permiso. */
+    /** Se activa en Ajustes; Android 13 y posteriores piden además un permiso. Si no se puede programar, queda apagado. */
     var notices: Boolean
         get() = prefs.getBoolean("notices", false) && allowed()
         set(on) {
             prefs.edit().putBoolean("notices", on).apply()
-            schedule()
+            if (!schedule() && on) prefs.edit().putBoolean("notices", false).apply()
         }
 
     fun allowed() = NotificationManagerCompat.from(context).areNotificationsEnabled() &&
         (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
 
-    /** Deja programada la búsqueda diaria, o la quita si los avisos están apagados. */
-    fun schedule() {
-        val jobs = context.getSystemService(JobScheduler::class.java) ?: return
-        if (!notices) jobs.cancel(JOB)
-        else if (jobs.getPendingJob(JOB) == null) jobs.schedule(
+    /**
+     * Deja programada la búsqueda diaria, o la quita si los avisos están apagados. Corre en cada inicio,
+     * así que un rechazo de Android nunca debe cerrar la app: devuelve false.
+     */
+    fun schedule(): Boolean = try {
+        val jobs = context.getSystemService(JobScheduler::class.java)
+        if (!notices) {
+            jobs.cancel(JOB)
+            true
+        } else jobs.getPendingJob(JOB) != null || jobs.schedule(
             JobInfo.Builder(JOB, ComponentName(context, UpdateJob::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPeriodic(TimeUnit.DAYS.toMillis(1))
                 .setPersisted(true)
                 .build(),
-        )
+        ) == JobScheduler.RESULT_SUCCESS
+    } catch (e: RuntimeException) {
+        Log.w("Contraluz", "No se pudo programar la búsqueda de versiones", e)
+        false
     }
 
     /** Avisa una sola vez por versión. */

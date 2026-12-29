@@ -141,7 +141,7 @@ fun UpdateSection() {
 private fun NoticeSwitch() {
     val updates = updates()
     var on by remember { mutableStateOf(updates.notices) }
-    var denied by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
     // El permiso puede cambiar desde los ajustes del teléfono.
     LifecycleResumeEffect(Unit) {
         on = updates.notices
@@ -150,16 +150,20 @@ private fun NoticeSwitch() {
     fun set(v: Boolean) {
         updates.notices = v
         on = updates.notices
-        denied = v && !on
+        problem = when {
+            !v || on -> null
+            updates.allowed() -> "No se pudo activar el aviso en este teléfono."
+            else -> "Permite las notificaciones de Contraluz en los ajustes del teléfono."
+        }
     }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { set(it); denied = !it }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { set(true) }
     fun toggle(v: Boolean) = if (v && !updates.allowed() && Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else set(v)
     Row(Modifier.fillMaxWidth().clickable { toggle(!on) }, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text("Avisarme de versiones nuevas", style = MaterialTheme.typography.bodyMedium, color = Ink.text)
             Text(
-                if (denied) "Permite las notificaciones de Contraluz en los ajustes del teléfono." else "Una notificación por versión, como mucho una vez al día",
-                style = MaterialTheme.typography.bodySmall, color = if (denied) Ink.accent else Ink.soft,
+                problem ?: "Una notificación por versión, como mucho una vez al día",
+                style = MaterialTheme.typography.bodySmall, color = if (problem != null) Ink.accent else Ink.soft,
             )
         }
         Switch(on, ::toggle)
