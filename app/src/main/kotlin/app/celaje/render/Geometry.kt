@@ -86,13 +86,22 @@ object Geometry {
     /** Verdadero si el encuadre queda completo dentro de la foto. */
     fun fits(srcW: Int, srcH: Int, c: Crop): Boolean {
         val m = outToSrc(srcW, srcH, c)
-        val e = 1e-3f
+        // Solo el error de redondeo: con más, asomaría una línea negra en el borde de la foto exportada.
+        val e = 1e-5f
         for (p in CORNERS) {
             if (m.weight(p.x, p.y) <= 0.05) return false
             val q = m.map(p.x, p.y)
             if (q.x < -e || q.y < -e || q.x > 1 + e || q.y > 1 + e) return false
         }
         return true
+    }
+
+    /** El encuadre sin nada fuera de la foto. Los guardados por versiones anteriores podían salirse un 0,1 %. */
+    fun settle(srcW: Int, srcH: Int, c: Crop): Crop = when {
+        fits(srcW, srcH, c) -> c
+        c.angle == 0f && c.perspV == 0f && c.perspH == 0f ->
+            c.copy(l = c.l.coerceIn(0f, 1f), t = c.t.coerceIn(0f, 1f), r = c.r.coerceIn(0f, 1f), b = c.b.coerceIn(0f, 1f))
+        else -> shrinkToFit(srcW, srcH, c)
     }
 
     /** Reduce el encuadre alrededor de su centro hasta que no asome ninguna esquina vacía. */
