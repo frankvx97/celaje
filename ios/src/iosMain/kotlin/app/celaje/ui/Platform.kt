@@ -390,8 +390,8 @@ fun Toggle(on: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Un
     )
 }
 
-/** El tamaño del interruptor cambia entre versiones de iOS. */
-private val SWITCH by lazy { UISwitch(CGRectZero.readValue()).intrinsicContentSize.useContents { width.dp to height.dp } }
+/** El tamaño del interruptor cambia entre versiones de iOS, y desde la 26 dibuja más ancho de lo que dice intrinsicContentSize. */
+private val SWITCH by lazy { UISwitch(CGRectZero.readValue()).frame.useContents { size.width.dp to size.height.dp } }
 
 /** Dónde aparece el aviso breve: arriba, como los de iOS. */
 fun BoxScope.toastPlace(@Suppress("UNUSED_PARAMETER") above: Dp): Modifier = Modifier.align(Alignment.TopCenter)

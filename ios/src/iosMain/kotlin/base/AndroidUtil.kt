@@ -5,7 +5,8 @@ import platform.Foundation.NSLog
 
 object Log {
     private fun out(level: String, tag: String, text: String, e: Throwable?) =
-        NSLog("%@", (listOf(level, tag, text).joinToString(" ") + (e?.let { "\n" + it.stackTraceToString() } ?: "")).replace("%", "%%"))
+        // El texto va como formato: Kotlin entrega los demás argumentos de NSLog como cadenas de C, y «%@» cerraría la app.
+        NSLog((listOf(level, tag, text).joinToString(" ") + (e?.let { "\n" + it.stackTraceToString() } ?: "")).replace("%", "%%"))
     fun i(tag: String, text: String) = out("I", tag, text, null)
     fun w(tag: String, text: String, e: Throwable? = null) = out("W", tag, text, e)
     fun e(tag: String, text: String, e: Throwable? = null) = out("E", tag, text, e)
