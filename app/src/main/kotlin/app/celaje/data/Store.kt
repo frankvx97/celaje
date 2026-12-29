@@ -45,7 +45,7 @@ class Store(private val context: Context) {
     private val lock = Lock()
     private val presets = File(context.filesDir, "presets.json")
 
-    private fun id(uri: Uri) = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray())
+    private fun id(uri: Uri) = MessageDigest.getInstance("SHA-256").digest(uri.toString().encodeToByteArray())
         .take(12).toByteArray().toHexString()
 
     fun load(uri: Uri): Edit = runCatching {

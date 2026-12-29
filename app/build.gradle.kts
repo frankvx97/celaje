@@ -28,6 +28,8 @@ android {
 
     // Lo que solo existe en Android. Todo lo de src/main/kotlin lo compila también la app de iOS; ver ios/README.md.
     sourceSets.getByName("main").kotlin.srcDir("src/android/kotlin")
+    // Las pruebas del motor que corren en los dos sistemas.
+    sourceSets.getByName("androidTest").kotlin.srcDir("src/pruebas/kotlin")
 
     signingConfigs {
         if (keystorePath != null && keystorePassword != null) {
