@@ -3,6 +3,7 @@ package app.celaje.ui
 import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -178,7 +179,8 @@ fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) {
         vc = screen(context) {
             Box(
                 // El contenido se mide con todo el alto posible, no con el que la hoja tiene ahora: de ahí sale cuánto debe medir.
-                Modifier.fillMaxWidth().layout { m, c ->
+                // Con fondo propio: desde iOS 26 la hoja es de vidrio y lo que hay detrás no deja leer los controles tenues.
+                Modifier.fillMaxWidth().background(Ink.panel).layout { m, c ->
                     val p = m.measure(c.copy(minHeight = 0, maxHeight = most.dp.roundToPx()))
                     val h = p.height.toDp().value.toDouble()
                     if (h != tall) {
@@ -194,7 +196,8 @@ fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) {
             detents = listOf(
                 UISheetPresentationControllerDetent.customDetentWithIdentifier("contenido") { c ->
                     most = c?.maximumDetentValue ?: most
-                    min(tall, most)
+                    // Debajo, iOS agrega el espacio de la barra de inicio, que ya hace de margen.
+                    min(if (vc.view.window?.safeAreaInsets?.useContents { bottom > 0 } == true) tall - 16 else tall, most)
                 },
             )
             prefersGrabberVisible = true

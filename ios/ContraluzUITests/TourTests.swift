@@ -10,6 +10,8 @@ final class TourTests: XCTestCase {
         continueAfterFailure = false
         // Xcode contesta «No permitir» por su cuenta a los avisos del sistema que se encuentra.
         addUIInterruptionMonitor(withDescription: "Permisos") { alert in
+            // Un simulador nuevo muestra además notificaciones de iOS, que Xcode aparta solo.
+            guard alert.buttons.count > 1 else { return false }
             alert.buttons.element(boundBy: 1).tap()
             return true
         }
@@ -22,8 +24,15 @@ final class TourTests: XCTestCase {
         app.launch()
     }
 
+    /// iOS junta el nombre de un control con lo que muestra: «Qué seleccionar, Escribe…».
     private func any(_ label: String, contains: Bool = false) -> XCUIElementQuery {
-        app.descendants(matching: .any).matching(NSPredicate(format: contains ? "label CONTAINS %@" : "label == %@", label))
+        let same = contains ? NSPredicate(format: "label CONTAINS %@", label) : NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + ", ")
+        return app.descendants(matching: .any).matching(same)
+    }
+
+    /// El título de un control puede llamarse igual que él: el control es el más grande.
+    private func place(_ label: String) -> CGRect? {
+        any(label).allElementsBoundByIndex.map(\.frame).max { $0.width * $0.height < $1.width * $1.height }
     }
 
     private func shot(_ name: String, wait: TimeInterval = 0.9) {
@@ -39,8 +48,10 @@ final class TourTests: XCTestCase {
     }
 
     @discardableResult
-    private func see(_ label: String, _ seconds: TimeInterval = 15, contains: Bool = false, line: UInt = #line) -> XCUIElement {
-        let e = any(label, contains: contains).firstMatch
+    private func see(_ label: String, _ seconds: TimeInterval = 15, contains: Bool = false, selected: Bool = false, line: UInt = #line) -> XCUIElement {
+        var q = any(label, contains: contains)
+        if selected { q = q.matching(NSPredicate(format: "selected == true")) }
+        let e = q.firstMatch
         if !e.waitForExistence(timeout: seconds) {
             shot("falla_\(line)")
             print(app.debugDescription)
@@ -69,22 +80,31 @@ final class TourTests: XCTestCase {
         point(f.midX, f.midY).tap()
     }
 
-    /// Desliza la fila donde está [label] hasta que se vea entero.
+    /// Arrastra despacio y se detiene antes de soltar, para que la lista no siga sola.
+    private func pull(_ a: XCUICoordinate, _ b: XCUICoordinate) {
+        a.press(forDuration: 0.05, thenDragTo: b, withVelocity: .default, thenHoldForDuration: 0.2)
+        Thread.sleep(forTimeInterval: 0.4)
+    }
+
+    /// Desplaza la barra de herramientas o el panel hasta que se vea [label], como `performScrollTo` en Android.
     private func reach(_ label: String, sideways: Bool, line: UInt = #line) -> CGRect {
-        let e = see(label, line: line)
-        for _ in 0..<8 {
-            let f = e.frame
-            if sideways {
-                if f.minX < 0 { point(width * 0.3, f.midY).press(forDuration: 0.05, thenDragTo: point(width * 0.75, f.midY)) }
-                else if f.maxX > width { point(width * 0.75, f.midY).press(forDuration: 0.05, thenDragTo: point(width * 0.3, f.midY)) }
-                else { break }
-            } else {
-                if f.maxY > height - 40 { point(width * 0.04, height * 0.8).press(forDuration: 0.05, thenDragTo: point(width * 0.04, height * 0.62)) }
-                else { break }
+        // La barra siempre muestra alguna de estas.
+        let bar = ["Color", "Corregir", "IA", "Presets"].compactMap { place($0) }.first { $0.minY > height * 0.85 }
+        if sideways {
+            let e = any(label).firstMatch, y = bar?.midY ?? height * 0.92
+            for i in 0..<10 where !e.waitForExistence(timeout: 1) {
+                if i < 4 { pull(point(width * 0.8, y), point(width * 0.2, y)) } else { pull(point(width * 0.2, y), point(width * 0.8, y)) }
             }
-            Thread.sleep(forTimeInterval: 0.7)
+        } else {
+            // iOS también encuentra lo que sigue debajo del borde del panel.
+            let floor = (bar?.minY ?? height - 40) - 12
+            for _ in 0..<10 {
+                if let f = place(label), f.midY < floor { break }
+                pull(point(width * 0.04, height * 0.8), point(width * 0.04, height * 0.7))
+            }
         }
-        return e.frame
+        see(label, line: line)
+        return place(label) ?? .zero
     }
 
     private func tool(_ label: String, line: UInt = #line) {
@@ -98,7 +118,8 @@ final class TourTests: XCTestCase {
     }
 
     private func swipe(_ label: String, _ a: (CGFloat, CGFloat), _ b: (CGFloat, CGFloat), line: UInt = #line) {
-        let f = see(label, line: line).frame
+        see(label, line: line)
+        let f = place(label) ?? .zero
         point(f.minX + f.width * a.0, f.minY + f.height * a.1).press(forDuration: 0.05, thenDragTo: point(f.minX + f.width * b.0, f.minY + f.height * b.1))
     }
 
@@ -183,7 +204,7 @@ final class TourTests: XCTestCase {
         tap("Exportar")
         shot("18_exportar", wait: 1.5)
         tap("Guardar")
-        allowPhotos()
+        allowPhotos(unless: "Guardada en Fotos")
         see("Guardada en Fotos", 120)
         shot("19_guardada", wait: 0.1)
         tap("Volver")
@@ -284,9 +305,9 @@ final class TourTests: XCTestCase {
         shot("17c_resultados", wait: 2)
         tap("Comparar")
         shot("17d_comparar", wait: 2)
-        let results = any("Resultado de GPT Image 2.6")
-        let last = results.element(boundBy: results.count - 1).frame
-        point(last.midX, last.midY).tap()
+        // La miniatura que queda detrás del comparador se llama igual que la tarjeta, que es más grande.
+        let card = place("Resultado de GPT Image 2.6") ?? .zero
+        point(card.midX, card.midY).tap()
         shot("17e_elegido", wait: 2)
         tap("Refinar")
         see("Partir de", 10)
@@ -294,6 +315,12 @@ final class TourTests: XCTestCase {
         tap("Ver máscara")
         shot("17e2_mascara", wait: 2)
         gone("Detectando sujeto y profundidad…", 120)
+        for (from, name) in [("Todo", "17e3_mascara_todo"), ("Lo que cambió", "17e4_mascara_cambio")] {
+            let f = reach(from, sideways: false)
+            point(f.midX, f.midY).tap()
+            see(from, 60, selected: true)
+            shot(name, wait: 3)
+        }
         tap("Listo")
         tap("Capas · 1")
         see("Agregar un globo", 10)
@@ -328,11 +355,14 @@ final class TourTests: XCTestCase {
         see("Foto")
     }
 
-    /// iOS pide permiso para la fototeca con un aviso del sistema.
-    private func allowPhotos() {
+    /// iOS pide permiso para la fototeca con un aviso del sistema. Si ya lo tenía, basta con que se vea [done].
+    private func allowPhotos(unless done: String? = nil) {
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let button = system.alerts.buttons.element(boundBy: 1)
-        if button.waitForExistence(timeout: 5) { button.tap() }
+        for _ in 0..<5 {
+            if let done, any(done).firstMatch.exists { return }
+            if button.waitForExistence(timeout: 1) { return button.tap() }
+        }
     }
 
     /// Aparece una versión nueva: aviso en la galería, detalle con sus novedades y el aviso diario.
