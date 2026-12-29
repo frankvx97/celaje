@@ -2,7 +2,6 @@ package app.celaje.render
 
 import app.celaje.model.Edit
 import app.celaje.model.Params
-import app.celaje.model.Pt
 import app.celaje.model.Stroke
 import kotlin.math.max
 import kotlin.math.min

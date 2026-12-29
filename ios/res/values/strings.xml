@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Los pocos textos que en iOS dicen otra cosa. Reemplazan a los de app/src/main/res. -->
+<resources>
+    <string name="saved_in">Saved to Photos</string>
+    <string name="update_note">When the download finishes, open it with the app you used to install Contraluz. Your edits and settings are kept.</string>
+    <plurals name="photos_exported">
+        <item quantity="one">%1$s photo saved to Photos</item>
+        <item quantity="other">%1$s photos saved to Photos</item>
+    </plurals>
+</resources>

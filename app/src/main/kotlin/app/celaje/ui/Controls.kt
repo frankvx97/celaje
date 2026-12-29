@@ -1,5 +1,7 @@
 package app.celaje.ui
 
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,10 +27,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -279,7 +279,7 @@ fun PromptField(
 ) = BasicTextField(
     text, onChange, modifier.semantics { contentDescription = label }, enabled,
     textStyle = MaterialTheme.typography.bodyMedium.copy(color = Ink.text), cursorBrush = SolidColor(Ink.accent), maxLines = maxLines,
-    keyboardOptions = if (onSend == null) KeyboardOptions.Default else KeyboardOptions(imeAction = ImeAction.Send),
+    keyboardOptions = keyboard(if (onSend == null) ImeAction.Default else ImeAction.Send),
     keyboardActions = KeyboardActions(onSend = { onSend?.invoke() }),
     decorationBox = { inner ->
         Box {
@@ -289,7 +289,15 @@ fun PromptField(
     },
 )
 
-/** Opción de texto en un menú. */
-@Composable
-fun MenuItem(text: String, enabled: Boolean = true, onClick: () -> Unit) =
-    DropdownMenuItem({ Text(text, style = MaterialTheme.typography.bodyMedium) }, onClick, enabled = enabled)
+/** Opción de un [Menu]. Las que tienen [note] explican en una segunda línea qué hacen. */
+class MenuOption(
+    val text: String, val enabled: Boolean = true, val note: String? = null, val icon: ImageVector? = null, val destructive: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+/** Letras que admite un nombre puesto por la persona. */
+const val NAME_LIMIT = 30
+
+/** Teclado para un campo; con [secret], el de contraseñas. */
+fun keyboard(action: ImeAction = ImeAction.Default, secret: Boolean = false) =
+    KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Unspecified, imeAction = action)

@@ -1,16 +1,11 @@
 package app.celaje.ui
 
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -20,13 +15,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,7 +70,6 @@ fun UpdateBanner() {
 }
 
 /** Novedades de la versión y su descarga, que hace el navegador. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdateSheet() {
     val updates = updates()
@@ -92,9 +82,9 @@ fun UpdateSheet() {
     if (!updates.showing || r == null) return
     var failed by remember { mutableStateOf(false) }
     fun open(url: String) { failed = runCatching { links.openUri(url) }.isFailure }
-    ModalBottomSheet({ updates.showing = false }, sheetState = rememberModalBottomSheetState(true), containerColor = Ink.panel) {
+    Sheet({ updates.showing = false }) {
         Column(
-            Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+            Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column {
@@ -163,8 +153,8 @@ private fun NoticeSwitch() {
             else -> str(R.string.notices_permission)
         }
     }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { set(true) }
-    fun toggle(v: Boolean) = if (v && !updates.allowed() && Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else set(v)
+    val ask = rememberNoticeAsk { set(true) }
+    fun toggle(v: Boolean) = if (v && !updates.allowed() && ask != null) ask() else set(v)
     Row(Modifier.fillMaxWidth().clickable { toggle(!on) }, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(str(R.string.notices), style = MaterialTheme.typography.bodyMedium, color = Ink.text)
@@ -173,6 +163,6 @@ private fun NoticeSwitch() {
                 style = MaterialTheme.typography.bodySmall, color = if (problem != null) Ink.accent else Ink.soft,
             )
         }
-        Switch(on, ::toggle)
+        Toggle(on, onChange = ::toggle)
     }
 }

@@ -1,6 +1,5 @@
 package app.celaje.ui
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -24,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -103,16 +101,16 @@ private fun Points(m: EditorModel, points: List<Step>) {
         items(points, key = { it.id }) { p ->
             Box {
                 StepCard(m, p, p.edit == m.edit, str(R.string.point_named, p.label), { menu = p }) { m.restore(p) }
-                DropdownMenu(menu == p, { menu = null }, containerColor = Ink.raised) {
-                    MenuItem(str(R.string.rename)) { menu = null; naming = p }
-                    MenuItem(str(R.string.point_delete)) { menu = null; deleting = p }
-                }
+                Menu(
+                    menu == p, { menu = null },
+                    listOf(MenuOption(str(R.string.rename)) { naming = p }, MenuOption(str(R.string.point_delete), destructive = true) { deleting = p }),
+                )
             }
         }
     }
     naming?.let { p -> NameDialog(str(R.string.rename), str(R.string.name), str(R.string.save), { naming = null }, p.label) { m.renamePoint(p, it); naming = null } }
     deleting?.let { p ->
-        ConfirmDialog(str(R.string.delete_question, p.label), str(R.string.point_delete_note), str(R.string.delete), { deleting = null }) { m.deletePoint(p); deleting = null }
+        ConfirmDialog(str(R.string.delete_question, p.label), str(R.string.point_delete_note), str(R.string.delete), { deleting = null }, destructive = true) { m.deletePoint(p); deleting = null }
     }
 }
 
@@ -143,11 +141,10 @@ private fun StepCard(m: EditorModel, s: Step, current: Boolean, description: Str
     }
 }
 
-/** La hora si fue hoy; si no, el día. */
 @Composable
 private fun time(at: Long): String {
     val c = LocalContext.current
-    return remember(at) { DateUtils.formatDateTime(c, at, if (DateUtils.isToday(at)) DateUtils.FORMAT_SHOW_TIME else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL) }
+    return remember(at) { moment(c, at) }
 }
 
 private val STRIP = 156.dp

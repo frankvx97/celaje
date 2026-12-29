@@ -11,3 +11,5 @@ app/src/main/assets/models/
 *.keystore
 shots/
 __pycache__/
+shots-ios/
+*.ipa

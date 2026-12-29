@@ -6,6 +6,7 @@ abrir el modelo, así el archivo ocupa la cuarta parte y corre igual de rápido.
 Los pesos más sensibles, que ocupan poco, se guardan en 16 bits (fp16).
 
 Uso:  pip install onnx numpy && python3 tools/prepare_models.py
+      python3 tools/prepare_models.py --check   # sin instalar nada: falla si faltan o son de otra versión
 Los resultados quedan en app/src/main/assets/models (no se versionan en git).
 """
 import hashlib
@@ -13,13 +14,18 @@ import pathlib
 import sys
 import urllib.request
 
-import numpy as np
-import onnx
-from onnx import TensorProto, helper, numpy_helper
-
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "app/src/main/assets/models"
 CACHE = ROOT / ".models-cache"
+# Con qué versión de este archivo se prepararon: si cambia un modelo, hay que repetirlo.
+STAMP = CACHE / "listo"
+VERSION = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()
+if sys.argv[1:] == ["--check"]:
+    sys.exit(0 if (OUT / "depth.onnx").exists() and STAMP.exists() and STAMP.read_text() == VERSION else 1)
+
+import numpy as np
+import onnx
+from onnx import TensorProto, helper, numpy_helper
 
 MODELS = {
     # Segmentación de sujeto: IS-Net (DIS), licencia Apache-2.0
@@ -141,6 +147,7 @@ def main():
         model = shrink(onnx.load(str(source)))
         onnx.save(model, str(OUT / name))
         print(f"{name}: {(OUT / name).stat().st_size / 1e6:.1f} MB")
+    STAMP.write_text(VERSION)
 
 
 if __name__ == "__main__":

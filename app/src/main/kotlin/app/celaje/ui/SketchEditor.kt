@@ -53,7 +53,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -136,7 +135,7 @@ fun SketchEditor(a: Attachment, onClose: () -> Unit, onDone: (List<Mark>) -> Uni
             Mark.Tool.entries.forEach { t -> ToolButton(t.icon, t.label, Modifier.weight(1f), selected = tool == t) { tool = t } }
         }
     }
-    if (leaving) ConfirmDialog(str(R.string.sketch_discard), str(R.string.sketch_discard_note), str(R.string.discard), { leaving = false }) { leaving = false; onClose() }
+    if (leaving) ConfirmDialog(str(R.string.sketch_discard), str(R.string.sketch_discard_note), str(R.string.discard), { leaving = false }, destructive = true) { leaving = false; onClose() }
 }
 
 private enum class Touch { Down, Move, Up, Cancel }
@@ -195,6 +194,6 @@ private fun SketchCanvas(a: Attachment, marks: List<Mark>, modifier: Modifier, o
     ) {
         val r = area(size)
         drawImage(image, dstOffset = IntOffset(r.left.roundToInt(), r.top.roundToInt()), dstSize = IntSize(r.width.roundToInt(), r.height.roundToInt()))
-        drawIntoCanvas { Sketch.draw(it.nativeCanvas, marks, RectF(r.left, r.top, r.right, r.bottom)) }
+        drawIntoCanvas { Sketch.draw(it.system(), marks, RectF(r.left, r.top, r.right, r.bottom)) }
     }
 }

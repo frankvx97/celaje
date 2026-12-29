@@ -42,8 +42,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.celaje.R
 import app.celaje.str
 import kotlinx.coroutines.launch
@@ -78,7 +76,7 @@ private val KEY = listOf(
 
 /** Recorrido breve a pantalla completa. Se abre solo la primera vez; después, desde Ajustes o al pedir una clave. */
 @Composable
-fun Guide(from: GuidePage, hasKey: Boolean, onClose: () -> Unit, onAddKey: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+fun Guide(from: GuidePage, hasKey: Boolean, onClose: () -> Unit, onAddKey: () -> Unit) = FullScreen(onClose) {
     GuideContent(from, hasKey, onClose, onAddKey)
 }
 

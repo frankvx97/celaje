@@ -39,7 +39,7 @@ class TextsTest {
         // Bitácora técnica, errores internos, ids de los presets e instrucciones para la IA: no son textos de la interfaz.
         val internal = Regex("""diary\.|guarded\(|Log\.\w\(|check\(|label = "|const val MINE|Extra\.Role\.\w+ to|IOException\("GitHub""")
         val shown = Regex("""(\b(Text|Chip|Section|SheetHeader|ToolButton|QuietButton|PrimaryButton|AiException|failure|warning|success|info)\(|\bIconAction\([^,"]+, |contentDescription = |stateDescription = )"(?!Contraluz|sk-or)[^"$]*[A-Za-z]{3}""")
-        val found = File("src/main/kotlin").walk().filter { it.extension == "kt" && it.name !in setOf("Diary.kt", "Gl.kt", "Presets.kt", "Texts.kt") }.flatMap { f ->
+        val found = listOf("src/main/kotlin", "src/android/kotlin", "../ios/src/iosMain/kotlin/app/celaje").flatMap { File(it).walk() }.filter { it.extension == "kt" && it.name !in setOf("Diary.kt", "Gl.kt", "Presets.kt", "Texts.kt") }.flatMap { f ->
             f.readText().replace(Regex("\"\"\".*?\"\"\"", RegexOption.DOT_MATCHES_ALL), "").lines()
                 .filter { l -> !l.trimStart().startsWith("*") && !l.trimStart().startsWith("//") && !l.trimStart().startsWith("/*") }
                 .filter { l -> (Regex("\"[^\"]*[áéíóúñ¿¡«»][^\"]*\"").containsMatchIn(l.substringBefore(" // ")) || shown.containsMatchIn(l)) && !internal.containsMatchIn(l) }

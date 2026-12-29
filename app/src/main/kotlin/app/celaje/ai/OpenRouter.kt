@@ -3,12 +3,15 @@ package app.celaje.ai
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import app.celaje.Lock
 import app.celaje.R
+import app.celaje.background
 import app.celaje.data.json
 import app.celaje.model.Edit
 import app.celaje.model.Params
 import app.celaje.model.Pt
 import app.celaje.model.Stroke
+import app.celaje.hold
 import app.celaje.str
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -28,7 +31,9 @@ import kotlinx.serialization.json.putJsonObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import kotlin.concurrent.Volatile
 import kotlin.math.max
 
 /** [message] se le muestra a la persona, en su idioma; [cause] es para la bitácora. */
@@ -72,14 +77,15 @@ data class Selection(val kind: Target.Kind, val hints: List<Hint>, val label: St
 
 /** Cliente de OpenRouter. Solo se usa cuando el usuario lo pide y con su propia clave. */
 open class OpenRouter(private val key: String) {
-    private val open = java.util.Collections.synchronizedSet(HashSet<HttpURLConnection>())
+    private val lock = Lock()
+    private val open = HashSet<HttpURLConnection>()
     @Volatile private var aborted = false
 
     /** Corta las solicitudes en curso. Se puede llamar desde cualquier hilo. */
     fun abort() {
         aborted = true
-        val list = synchronized(open) { open.toList() }
-        Thread { list.forEach { runCatching { it.disconnect() } } }.start()
+        val list = lock.hold { open.toList() }
+        background { list.forEach { runCatching { it.disconnect() } } }
     }
 
     /** Edita una imagen con el modelo indicado y devuelve el resultado con su costo. [extras] son las que caben: ver [RegionEdit.fitting]. */
@@ -248,7 +254,7 @@ open class OpenRouter(private val key: String) {
 
     protected open fun request(path: String, body: JsonObject?): JsonObject {
         val c = URL("$BASE/$path").openConnection() as HttpURLConnection
-        open += c
+        lock.hold { open += c }
         try {
             if (aborted) throw AiException(str(R.string.error_cancelled))
             c.connectTimeout = 20_000
@@ -259,7 +265,7 @@ open class OpenRouter(private val key: String) {
                 c.requestMethod = "POST"
                 c.doOutput = true
                 c.setRequestProperty("Content-Type", "application/json")
-                c.outputStream.use { it.write(body.toString().toByteArray()) }
+                c.outputStream.use { it.write(body.toString().encodeToByteArray()) }
             }
             val code = c.responseCode
             val text = (if (code in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes().decodeToString() }.orEmpty()
@@ -269,12 +275,12 @@ open class OpenRouter(private val key: String) {
             return parsed ?: throw AiException(str(R.string.error_answer_unreadable))
         } catch (e: AiException) {
             throw e
-        } catch (e: java.net.SocketTimeoutException) {
+        } catch (e: SocketTimeoutException) {
             throw AiException(str(R.string.error_timeout), e)
         } catch (e: IOException) {
             throw AiException(str(R.string.error_offline), e)
         } finally {
-            open -= c
+            lock.hold { open -= c }
             c.disconnect()
         }
     }

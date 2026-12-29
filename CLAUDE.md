@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Contraluz es un editor de fotos para Android en Kotlin y Jetpack Compose. Los comentarios, los commits y las PR van en español. La interfaz está en español y en inglés.
+Contraluz es un editor de fotos para Android e iOS en Kotlin y Compose. Los comentarios, los commits y las PR van en español. La interfaz está en español y en inglés.
 
 ## Comandos
 
@@ -14,6 +14,10 @@ pip install onnx numpy && python3 tools/prepare_models.py   # modelos de IA en a
 ./gradlew testDebugUnitTest --tests '*MaskTest.nombre*'     # una prueba
 ./gradlew assembleDebugAndroidTest                          # comprueba que compilan las pruebas del emulador
 python3 tools/test_release.py                               # numeración y notas de los releases
+./gradlew -p ios compileKotlinIosSimulatorArm64             # comprueba que lo compartido compila para iOS; también en Linux
+python3 tools/metal_shaders.py                              # al cambiar un shader: lo traduce a Metal (glslang y spirv-cross)
+bash tools/ios_simulator.sh                                 # abre la app en un simulador de iPhone (Mac con Xcode)
+bash tools/ios_tests.sh                                     # pruebas de iOS en un simulador propio, con capturas en shots-ios/
 ```
 
 Hace falta `ANDROID_HOME` o `local.properties` con el SDK 36. No hay linter configurado: el compilador es la única revisión estática.
@@ -42,7 +46,7 @@ El job de emulador de GitHub tarda unos 13 minutos por empujón. En un Mac con A
 4. Mira las capturas de `shots/` cuando cambie la interfaz: `TourTest` comprueba el recorrido, no el aspecto.
 5. Empuja cuando lo anterior pase. Junta los arreglos en un solo empujón: cada uno cancela y reinicia el job.
 
-`TourTest` (en español) y `tools/emulator_tests.sh` (en inglés) buscan los controles por su texto o su `contentDescription`. Si cambias uno, actualízalos.
+`TourTest` (en español) y `tools/emulator_tests.sh` (en inglés) buscan los controles por su texto o su `contentDescription`; en iOS lo hace `ios/ContraluzUITests/TourTests.swift` (en español). Si cambias uno, actualízalos.
 
 ## Textos en dos idiomas
 
@@ -52,6 +56,12 @@ Las descripciones de los modelos recomendados van en los dos idiomas dentro de `
 
 El README principal es el inglés; `README.es.md` dice lo mismo en español. Cambia los dos a la vez.
 
+## Una app, dos sistemas
+
+`app/src/main/kotlin` lo compilan Android y iOS: ahí va todo lo que se pueda. Lo que cada sistema hace a su manera está en `app/src/android/kotlin` y, con los mismos archivos, nombres y funciones, en `ios/src/iosMain/kotlin/app/celaje`. Si cambias uno, cambia su gemelo. Las clases de Android y Java que usa el código compartido tienen un sustituto pequeño en `ios/src/iosMain/kotlin/base`.
+
+Hojas, diálogos, menús, campos, interruptores, selector de fotos y avisos se piden a `ui/Platform.kt`, nunca directo a Material: en iOS son los de Apple. Antes de dar por terminado un cambio en lo compartido, compila también para iOS. El detalle está en `ios/README.md`.
+
 ## Arquitectura
 
 **`model/Edit` es toda la edición**: inmutable, serializable y relativa a la foto original, que nunca se toca. Deshacer, el historial, los puntos de restauración, los presets y el guardado manejan valores de `Edit`. Todo campo nuevo necesita un valor por omisión, o las ediciones guardadas dejan de abrir.
@@ -60,7 +70,7 @@ El README principal es el inglés; `README.es.md` dice lo mismo en español. Cam
 
 **El desenfoque son tres pasadas** (`blur_coc.frag`, `blur_prepare.frag`, `blur_gather.frag`): cuánto se desenfoca cada punto según su distancia a la zona nítida, el color de lo que queda fuera de ella y la suma con la forma del lente. La distancia sale de `AiMaps.depth` (0 lejos, 1 cerca); si cambia el modelo que la calcula, sube la carpeta `maps-v*` de `Store`.
 
-**`ui/EditorModel` es el dueño del estado del editor.** Un cambio pasa por `apply` (acción completa) o por `begin`/`change`/`commit` (un gesto continuo que cuenta como un solo paso del historial). Todo lo que toca OpenGL se encola al hilo del `PhotoView`. `ui/AiStudio` lleva la parte de IA y le entrega capas al modelo. Máscaras e IA (`Tool.alone`) ocupan todo el panel, sin la barra de herramientas, y se cierran con su X.
+**`ui/EditorModel` es el dueño del estado del editor.** Un cambio pasa por `apply` (acción completa) o por `begin`/`change`/`commit` (un gesto continuo que cuenta como un solo paso del historial). Todo lo que toca la GPU se encola al hilo del `PhotoView`. El motor habla con ella solo por `render/Gl.kt`: OpenGL en Android, Metal en iOS. `ui/AiStudio` lleva la parte de IA y le entrega capas al modelo. Máscaras e IA (`Tool.alone`) ocupan todo el panel, sin la barra de herramientas, y se cierran con su X.
 
 **El historial es `model/Timeline`**: los pasos, en cuál se está y los puntos con nombre. `Changes.describe` nombra cada paso a partir de lo que cambió entre dos `Edit`; un ajuste nuevo sale bien solo si está en `Params.all`. Se guarda en `filesDir/history`, fuera de `Edit`.
 

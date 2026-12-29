@@ -1,7 +1,6 @@
 package app.celaje.ui
 
 import android.content.Context
-import android.content.Intent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -14,16 +13,7 @@ import app.celaje.ContraluzApp
 import app.celaje.R
 import app.celaje.str
 
-private fun shareReport(c: Context) {
-    val text = (c.applicationContext as ContraluzApp).diary.report()
-    c.startActivity(
-        Intent.createChooser(
-            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-                .putExtra(Intent.EXTRA_SUBJECT, str(R.string.report_subject)),
-            null,
-        ),
-    )
-}
+private fun shareReport(c: Context) = shareText(c, str(R.string.report_subject), (c.applicationContext as ContraluzApp).diary.report())
 
 /** Aviso al volver a abrir la app después de un cierre inesperado. */
 @Composable

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Dibuja el icono de Contraluz: una C de luz con los rayos cruzando su círculo interno.
 
-Genera las dos capas del icono adaptable y la imagen de docs/. Requiere numpy y pillow.
+Genera las dos capas del icono adaptable de Android, el de iOS y la imagen de docs/. Requiere numpy y pillow.
 Las medidas van en las 72 unidades visibles del icono; el lienzo de Android tiene 108.
 """
 from pathlib import Path
@@ -95,6 +95,8 @@ def main():
     full.alpha_composite(front)
     a, b = 18 * SCALE, 90 * SCALE
     full = full.crop((a, a, b, b))
+    # iOS redondea las esquinas por su cuenta y no admite transparencia.
+    full.convert("RGB").resize((1024, 1024), Image.LANCZOS).save(ROOT / "ios/Contraluz/Assets.xcassets/AppIcon.appiconset/icon.png", optimize=True)
     mask = Image.new("L", full.size, 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, full.width - 1, full.height - 1), int(full.width * 0.27), fill=255)
     full.putalpha(mask)

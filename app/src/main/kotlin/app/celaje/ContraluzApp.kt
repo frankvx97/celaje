@@ -16,7 +16,6 @@ import app.celaje.model.Edit
 import app.celaje.render.Device
 import app.celaje.ui.GuidePage
 import java.io.File
-import kotlin.concurrent.thread
 
 class ContraluzApp : Application() {
     lateinit var diary: Diary
@@ -48,6 +47,6 @@ class ContraluzApp : Application() {
         diary = Diary(this).also { it.install() }
         updates.schedule()
         // Hasta la 0.5.0 quedaba aquí una copia de los modelos de IA, de unos 150 MB.
-        thread { File(noBackupFilesDir, "models-v1").deleteRecursively() }
+        background { File(noBackupFilesDir, "models-v1").deleteRecursively() }
     }
 }

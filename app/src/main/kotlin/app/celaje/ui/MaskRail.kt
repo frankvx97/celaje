@@ -24,7 +24,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Tonality
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -145,14 +144,15 @@ fun MaskThumb(m: EditorModel, k: Mask, modifier: Modifier = Modifier, selected: 
 @Composable
 fun MaskMenu(m: EditorModel, k: Mask, open: Boolean, onClose: () -> Unit) {
     var naming by remember { mutableStateOf(false) }
-    DropdownMenu(open, onClose, containerColor = Ink.raised) {
-        @Composable
-        fun item(text: String, f: () -> Unit) = MenuItem(text) { onClose(); f() }
-        item(str(R.string.rename)) { naming = true }
-        item(str(R.string.duplicate)) { m.duplicateMask(k) }
-        item(if (k.visible) str(R.string.hide) else str(R.string.show)) { m.changeMask(k.id) { it.copy(visible = !it.visible) } }
-        item(str(R.string.mask_delete)) { m.deleteMask(k.id) }
-    }
+    Menu(
+        open, onClose,
+        listOf(
+            MenuOption(str(R.string.rename)) { naming = true },
+            MenuOption(str(R.string.duplicate)) { m.duplicateMask(k) },
+            MenuOption(if (k.visible) str(R.string.hide) else str(R.string.show)) { m.changeMask(k.id) { it.copy(visible = !it.visible) } },
+            MenuOption(str(R.string.mask_delete), destructive = true) { m.deleteMask(k.id) },
+        ),
+    )
     if (naming) NameDialog(str(R.string.rename), str(R.string.mask_name), str(R.string.save), { naming = false }, k.name) { n ->
         m.changeMask(k.id) { it.copy(name = n.trim()) }
         naming = false

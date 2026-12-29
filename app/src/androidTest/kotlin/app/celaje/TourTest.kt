@@ -4,13 +4,8 @@ import android.app.NotificationManager
 import android.app.job.JobScheduler
 import android.content.ContentValues
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
 import android.os.SystemClock
 import android.provider.MediaStore
-import android.util.Base64
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.compose.ui.geometry.Offset
@@ -32,24 +27,11 @@ import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import app.celaje.ai.AiException
-import app.celaje.ai.OpenRouter
-import app.celaje.data.json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertNotNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.ByteArrayOutputStream
 import java.io.File
 
 /** Recorre la app como lo haría una persona y guarda capturas de cada pantalla. */
@@ -109,43 +91,6 @@ class TourTest {
 
     private fun drag(label: String, by: Float) = ui.onNodeWithContentDescription(label).performScrollTo().performTouchInput {
         swipe(center, Offset(center.x + width * by, center.y), 300)
-    }
-
-    /** Responde como OpenRouter sin usar la red: ubica el casco del retrato, encuentra una caja y pinta un disco en el centro de la imagen. */
-    private class FakeOpenRouter : OpenRouter("prueba") {
-        override fun request(path: String, body: JsonObject?): JsonObject = json.parseToJsonElement(
-            when (path) {
-                "images/models" -> json.encodeToString(
-                    JsonObject.serializer(),
-                    buildJsonObject {
-                        putJsonArray("data") {
-                            // FLUX se queda con pocas para ver el aviso de que no caben todas.
-                            for (id in listOf("google/gemini-nano-banana-3", "openai/gpt-image-2.6-sunburst", "microsoft/mai-image-2.7")) addJsonObject {
-                                put("id", id)
-                                putJsonObject("supported_parameters") { putJsonObject("input_references") { put("max", 14) } }
-                            }
-                        }
-                    },
-                )
-                "chat/completions" -> {
-                    val target = if ("Select: " in body.toString())
-                        """{\"target\":\"area\",\"items\":[{\"box\":[670,540,1000,995],\"inside\":[[850,800],[740,860]],\"outside\":[]}],\"label\":\"casco\"}"""
-                    else """{\"target\":\"area\",\"boxes\":[[350,350,600,650]],\"label\":\"Agregar un globo\"}"""
-                    """{"choices":[{"message":{"content":"$target"}}]}"""
-                }
-                else -> {
-                    val model = body!!["model"].toString()
-                    Thread.sleep(if ("google" in model) 1500 else 4000)
-                    if ("microsoft" in model) throw AiException("El modelo rechazó este pedido por sus normas de contenido.")
-                    val url = body["input_references"]!!.jsonArray[0].jsonObject["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content
-                    val raw = Base64.decode(url.substringAfter(','), Base64.DEFAULT)
-                    val b = BitmapFactory.decodeByteArray(raw, 0, raw.size).copy(Bitmap.Config.ARGB_8888, true)
-                    Canvas(b).drawCircle(b.width / 2f, b.height / 2f, b.width * 0.09f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if ("openai" in model) Color.BLUE else Color.RED })
-                    val out = ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 95, it) }
-                    """{"data":[{"b64_json":"${Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)}"}],"usage":{"cost":0.034}}"""
-                }
-            },
-        ).jsonObject
     }
 
     /** Resta a la máscara abierta algo pedido con palabras y ajusta el pincel. */

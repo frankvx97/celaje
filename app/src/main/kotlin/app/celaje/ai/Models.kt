@@ -1,11 +1,14 @@
 package app.celaje.ai
 
 import android.content.Context
+import app.celaje.Lock
 import app.celaje.R
 import app.celaje.data.json
+import app.celaje.hold
 import app.celaje.str
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.concurrent.Volatile
 
 /** Modelo de la lista corta. Los datos están en assets/models.json, para poder actualizarla sin tocar código. */
 @Serializable
@@ -35,13 +38,15 @@ class ModelCatalog(context: Context) {
     val recommended: List<Recommended> =
         json.decodeFromString(ModelList.serializer(), context.assets.open("models.json").bufferedReader().use { it.readText() }).models
 
+    private val lock = Lock()
     @Volatile private var all: List<ModelInfo>? = null
 
     /** Consulta el catálogo una vez por sesión. Hace red: no llamar desde el hilo principal. */
-    @Synchronized
-    fun load(api: OpenRouter): List<ModelInfo> = all ?: api.imageModels().also { list ->
-        all = list
-        for (r in recommended) list.find { it.id == r.id }?.let { r.info = it }
+    fun load(api: OpenRouter): List<ModelInfo> = lock.hold {
+        all ?: api.imageModels().also { list ->
+            all = list
+            for (r in recommended) list.find { it.id == r.id }?.let { r.info = it }
+        }
     }
 
     fun find(id: String): Recommended =

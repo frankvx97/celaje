@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,7 +46,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -122,7 +120,7 @@ private fun PresetPanel(m: EditorModel) {
             ParamSlider(knob, m.edit.presetAmount * 100f, { m.begin() }, { m.change(p.applyTo(m.edit, it / 100f)) }, { m.commit() }, Modifier.padding(top = 4.dp))
         }
     }
-    deleting?.let { p -> ConfirmDialog(str(R.string.delete_question, p.name), str(R.string.preset_delete_note), str(R.string.delete), { deleting = null }) { m.deletePreset(p); deleting = null } }
+    deleting?.let { p -> ConfirmDialog(str(R.string.delete_question, p.name), str(R.string.preset_delete_note), str(R.string.delete), { deleting = null }, destructive = true) { m.deletePreset(p); deleting = null } }
 }
 
 @OptIn(ExperimentalFoundationApi::class)

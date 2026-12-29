@@ -1,0 +1,44 @@
+name: iOS
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Cada mitad en su propio Mac, para terminar antes.
+  simulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [medidas, recorrido]
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ios
+      - name: Compilar y probar en el simulador
+        run: bash tools/ios_tests.sh ${{ matrix.parte }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas-ios-${{ matrix.parte }}
+          path: shots-ios
+
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ios
+      - run: bash tools/ios_ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contraluz-ipa
+          path: contraluz.ipa
