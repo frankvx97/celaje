@@ -378,7 +378,7 @@ fun CropOverlay(m: EditorModel, ratio: Float?, modifier: Modifier = Modifier) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 val img = m.imageRect()
-                val c0 = m.edit.crop
+                val c0 = Geometry.settle(m.srcSize.first, m.srcSize.second, m.edit.crop)
                 fun sx(v: Float) = img.left + v * img.width
                 fun sy(v: Float) = img.top + v * img.height
                 val reach = 32.dp.toPx()
@@ -473,8 +473,9 @@ private fun resize(c: Crop, dx: Float, dy: Float, left: Boolean, right: Boolean,
     return c.copy(l = l, t = t, r = r, b = b).takeIf { it.w >= small / 2 && it.h >= small / 2 }
 }
 
-private fun fitBetween(m: EditorModel, from: Crop, to: Crop): Crop? {
+private fun fitBetween(m: EditorModel, now: Crop, to: Crop): Crop? {
     val (w, h) = m.srcSize
+    val from = Geometry.settle(w, h, now)
     if (Geometry.fits(w, h, to)) return to
     if (!Geometry.fits(w, h, from)) return null
     fun mix(s: Float) = to.copy(
@@ -483,9 +484,9 @@ private fun fitBetween(m: EditorModel, from: Crop, to: Crop): Crop? {
     )
     var lo = 0f
     var hi = 1f
-    repeat(12) {
+    repeat(16) {
         val mid = (lo + hi) / 2
         if (Geometry.fits(w, h, mix(mid))) lo = mid else hi = mid
     }
-    return if (lo > 0.001f) mix(lo) else null
+    return if (lo > 1e-4f) mix(lo) else null
 }

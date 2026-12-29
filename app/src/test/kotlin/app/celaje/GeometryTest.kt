@@ -9,6 +9,7 @@ import app.celaje.model.Presets
 import app.celaje.model.Pt
 import app.celaje.render.Geometry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -54,6 +55,22 @@ class GeometryTest {
             val c = Geometry.shrinkToFit(4000, 3000, Crop(angle = angle, perspV = pv))
             assertTrue("$angle $pv", Geometry.fits(4000, 3000, c))
             assertTrue(c.w > 0.1f)
+        }
+    }
+
+    /** Aceptar un encuadre que se sale unos píxeles deja una línea negra en la foto exportada. */
+    @Test
+    fun theCropNeverLeavesThePhoto() {
+        val over = 1.0009f
+        assertFalse(Geometry.fits(4000, 3000, Crop(0.02f, 0.02f, 1f, over)))
+        assertEquals(Crop(0.02f, 0.02f, 1f, 1f), Geometry.settle(4000, 3000, Crop(0.02f, 0.02f, 1f, over)))
+        val inside = Crop(0.1f, 0.2f, 0.7f, 0.9f)
+        assertEquals(inside, Geometry.settle(4000, 3000, inside))
+        val tilted = Geometry.shrinkToFit(4000, 3000, Crop(angle = 8f, perspV = 20f))
+        val wide = tilted.copy(l = tilted.l - 0.0009f, b = tilted.b + 0.0009f)
+        for (c in listOf(Crop(), Crop(0f, 0f, 1f, 1f, quarter = 1), Geometry.settle(4000, 3000, wide), Geometry.cropForRatio(4000, 3000, Crop(angle = 3f), 1f))) {
+            assertTrue("$c", Geometry.fits(4000, 3000, c))
+            for (q in 0..3) assertTrue("$c $q", Geometry.fits(4000, 3000, (0 until q).fold(c) { k, _ -> Geometry.rotateRight(k) }))
         }
     }
 

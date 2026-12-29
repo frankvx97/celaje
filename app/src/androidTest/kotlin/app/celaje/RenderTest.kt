@@ -70,6 +70,15 @@ class RenderTest {
         assertEquals(p.height * 0.5f / p.width, r.width / r.height.toFloat(), 0.01f)
     }
 
+    /** Un encuadre guardado que se sale un poco de la foto no deja una línea negra al exportar. */
+    @Test
+    fun aCropPastTheEdgeLeavesNoLine() {
+        val p = Bitmap.createBitmap(2000, 3000, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFB4B4B4.toInt()) }
+        val r = Exporter.render(app.assets, p, Edit(crop = Crop(-0.0009f, 0.02f, 0.98f, 1.0009f)), null, null)
+        for ((x, y) in listOf(r.width / 2 to r.height - 1, r.width / 2 to 0, 0 to r.height / 2, r.width - 1 to r.height / 2))
+            assertTrue("en $x, $y", (r.getPixel(x, y) shr 8 and 255) > 170)
+    }
+
     @Test
     fun sceneIsDetectedAndBackgroundBlurs() {
         val p = photo("portrait.jpg")
