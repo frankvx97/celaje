@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,6 +23,9 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class)
 class UpdatesTest {
     private val app = RuntimeEnvironment.getApplication()
+
+    @Before
+    fun texts() = Texts.init(app)
 
     private fun release(v: String, apk: String = "https://github.com/a/b/releases/download/v$v/contraluz.apk") =
         """{"tag_name":"v$v","html_url":"https://github.com/a/b/releases/tag/v$v","body":"## Novedades\n\n- Uno\n- Dos\n\n## Instalar\n\nTexto",

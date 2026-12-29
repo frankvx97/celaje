@@ -1,8 +1,11 @@
 package app.celaje.ui
 
 import android.content.Intent
+import android.os.Build
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,25 +50,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.celaje.BuildConfig
 import app.celaje.ContraluzApp
+import app.celaje.R
+import app.celaje.Texts
 import app.celaje.ai.ModelInfo
 import app.celaje.ai.OpenRouter
 import app.celaje.data.ExportFormat
 import app.celaje.data.ExportOptions
 import app.celaje.data.Photos
 import app.celaje.model.Param
+import app.celaje.str
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private val SIZES = listOf("Original" to null, "4096 px" to 4096, "2048 px" to 2048, "1080 px" to 1080)
+private val SIZES get() = listOf(str(R.string.original) to null, "4096 px" to 4096, "2048 px" to 2048, "1080 px" to 1080)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,20 +88,20 @@ fun ExportSheet(m: EditorModel, onClose: () -> Unit) {
             if (share) context.startActivity(
                 Intent.createChooser(
                     Intent(Intent.ACTION_SEND).setType(format.mime).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                    "Compartir foto",
+                    str(R.string.share_photo),
                 ),
-            ) else m.message = success("Guardada en Imágenes/${Photos.ALBUM}")
+            ) else m.message = success(str(R.string.saved_in, Photos.ALBUM))
         }
     }
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(true), containerColor = Ink.panel) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
-            Text("Exportar", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp))
-            Section("Formato")
+            Text(str(R.string.export), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp))
+            Section(str(R.string.export_format))
             ChipRow { ExportFormat.entries.forEach { f -> Chip(f.label, f == format) { format = f } } }
-            Section("Tamaño del lado largo")
+            Section(str(R.string.export_size))
             ChipRow { SIZES.forEach { (n, s) -> Chip(n, s == size) { size = s } } }
             if (format == ExportFormat.Jpeg) {
-                val p = remember { Param("export.quality", "Calidad", 60f, 100f, default = 95f) }
+                val p = remember { Param("export.quality", R.string.export_quality, 60f, 100f, default = 95f) }
                 ParamSlider(p, quality, {}, { quality = it }, {}, Modifier.padding(top = 8.dp))
             }
             Row(
@@ -102,14 +109,14 @@ fun ExportSheet(m: EditorModel, onClose: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Incluir la ubicación", style = MaterialTheme.typography.bodyMedium)
-                    Text("Guarda dónde se tomó la foto, si se conoce", style = MaterialTheme.typography.bodySmall, color = Ink.soft)
+                    Text(str(R.string.export_location), style = MaterialTheme.typography.bodyMedium)
+                    Text(str(R.string.export_location_note), style = MaterialTheme.typography.bodySmall, color = Ink.soft)
                 }
                 Switch(location, { location = it })
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                QuietButton("Compartir", Modifier.weight(1f), icon = Icons.Rounded.IosShare) { run(true) }
-                PrimaryButton("Guardar", Modifier.weight(1f)) { run(false) }
+                QuietButton(str(R.string.share), Modifier.weight(1f), icon = Icons.Rounded.IosShare) { run(true) }
+                PrimaryButton(str(R.string.save), Modifier.weight(1f)) { run(false) }
             }
         }
     }
@@ -123,7 +130,7 @@ fun NameDialog(title: String, label: String, action: String, onClose: () -> Unit
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = { OutlinedTextField(text, { text = it.take(30) }, label = { Text(label) }, singleLine = true) },
         confirmButton = { TextButton({ onDone(text) }, enabled = text.isNotBlank()) { Text(action) } },
-        dismissButton = { TextButton(onClose) { Text("Cancelar", color = Ink.soft) } },
+        dismissButton = { TextButton(onClose) { Text(str(R.string.cancel), color = Ink.soft) } },
     )
 }
 
@@ -133,13 +140,13 @@ fun ConfirmDialog(title: String, body: String, action: String, onClose: () -> Un
     title = { Text(title, style = MaterialTheme.typography.titleMedium) },
     text = { Text(body, style = MaterialTheme.typography.bodyMedium, color = Ink.soft) },
     confirmButton = { TextButton(onDone) { Text(action) } },
-    dismissButton = { TextButton(onClose) { Text("Cancelar", color = Ink.soft) } },
+    dismissButton = { TextButton(onClose) { Text(str(R.string.cancel), color = Ink.soft) } },
 )
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
-    val settings = (LocalContext.current.applicationContext as ContraluzApp).settings
-    val links = LocalUriHandler.current
+fun SettingsScreen(askKey: Boolean = false, onAsked: () -> Unit = {}, onBack: () -> Unit) {
+    val app = LocalContext.current.applicationContext as ContraluzApp
+    val settings = app.settings
     val scope = rememberCoroutineScope()
     var saved by remember { mutableStateOf(settings.apiKey) }
     var key by remember { mutableStateOf("") }
@@ -147,17 +154,25 @@ fun SettingsScreen(onBack: () -> Unit) {
     var checking by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf(settings.textModel) }
     var choosing by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    val field = remember { FocusRequester() }
+    // Se llegó con «Agregar mi clave»: el campo queda a la vista y listo para pegarla.
+    LaunchedEffect(askKey) {
+        if (!askKey) return@LaunchedEffect
+        scroll.animateScrollTo(0)
+        if (saved == null) field.requestFocus()
+        onAsked()
+    }
 
     Column(Modifier.fillMaxSize().background(Ink.back).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconAction(Icons.AutoMirrored.Rounded.ArrowBack, "Volver", onClick = onBack)
-            Text("Ajustes", style = MaterialTheme.typography.titleLarge, color = Ink.text, modifier = Modifier.padding(start = 6.dp))
+            IconAction(Icons.AutoMirrored.Rounded.ArrowBack, str(R.string.back), onClick = onBack)
+            Text(str(R.string.settings), style = MaterialTheme.typography.titleLarge, color = Ink.text, modifier = Modifier.padding(start = 6.dp))
         }
-        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("IA con OpenRouter", style = MaterialTheme.typography.titleMedium, color = Ink.text)
+        Column(Modifier.verticalScroll(scroll).navigationBarsPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(str(R.string.settings_ai), style = MaterialTheme.typography.titleMedium, color = Ink.text)
             Text(
-                "Es opcional. Detectar el sujeto, el cielo y desenfocar el fondo funciona sin conexión y sin clave. " +
-                    "Con OpenRouter también puedes pedir estilos y cambios con palabras.",
+                str(R.string.settings_ai_note),
                 style = MaterialTheme.typography.bodyMedium, color = Ink.soft,
             )
             if (saved != null) Row(
@@ -165,15 +180,15 @@ fun SettingsScreen(onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.Check, null, tint = Ink.accent)
-                Text("Clave guardada (termina en ${saved!!.takeLast(4)})", Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium, color = Ink.text)
-                TextButton({ settings.apiKey = null; saved = null; status = null }) { Text("Quitar") }
+                Text(str(R.string.key_saved, saved!!.takeLast(4)), Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium, color = Ink.text)
+                TextButton({ settings.apiKey = null; saved = null; status = null }) { Text(str(R.string.remove)) }
             } else {
                 OutlinedTextField(
-                    key, { key = it; status = null }, Modifier.fillMaxWidth(), label = { Text("Clave de API") }, placeholder = { Text("sk-or-…") }, singleLine = true,
+                    key, { key = it; status = null }, Modifier.fillMaxWidth().focusRequester(field), label = { Text(str(R.string.key_label)) }, placeholder = { Text("sk-or-…") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PrimaryButton(if (checking) "Comprobando…" else "Guardar", enabled = key.isNotBlank() && !checking) {
+                    PrimaryButton(if (checking) str(R.string.key_checking) else str(R.string.save), enabled = key.isNotBlank() && !checking) {
                         checking = true
                         scope.launch {
                             runCatching { withContext(Dispatchers.IO) { OpenRouter(key.trim()).checkKey() } }
@@ -182,33 +197,52 @@ fun SettingsScreen(onBack: () -> Unit) {
                             checking = false
                         }
                     }
-                    QuietButton("Crear una clave") { links.openUri("https://openrouter.ai/settings/keys") }
+                    QuietButton(str(R.string.guide_key_how)) { app.guide = GuidePage.Key }
                 }
             }
             status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.accent) }
-            Text("La clave se guarda cifrada en este teléfono.", style = MaterialTheme.typography.bodySmall, color = Ink.faint)
-            ModelRow("Modelo que interpreta tus pedidos", text, saved != null) { choosing = true }
+            Text(str(R.string.key_encrypted), style = MaterialTheme.typography.bodySmall, color = Ink.faint)
+            ModelRow(str(R.string.text_model), text, saved != null) { choosing = true }
             Text(
-                "Ajusta el estilo y ubica en la foto lo que describes. El modelo que genera la imagen se elige en cada edición, dentro de IA.",
+                str(R.string.text_model_note),
                 style = MaterialTheme.typography.bodySmall, color = Ink.faint,
             )
+            Spacer(Modifier.height(10.dp))
+            LanguageSection()
             Spacer(Modifier.height(10.dp))
             UpdateSection()
             Spacer(Modifier.height(10.dp))
             DiagnosticsSection()
             Spacer(Modifier.height(10.dp))
-            Text("Acerca de", style = MaterialTheme.typography.titleMedium, color = Ink.text)
+            Text(str(R.string.about), style = MaterialTheme.typography.titleMedium, color = Ink.text)
             Text(
-                "Contraluz ${BuildConfig.VERSION_NAME}. Software libre con licencia MIT.\n\nUsa IS-Net para detectar sujetos y Depth Anything V2 para medir " +
-                    "la profundidad, ONNX Runtime para ejecutarlos y la tipografía Manrope.",
+                str(R.string.about_text, BuildConfig.VERSION_NAME),
                 style = MaterialTheme.typography.bodyMedium, color = Ink.soft,
             )
+            QuietButton(str(R.string.guide_view)) { app.guide = GuidePage.Free }
         }
     }
     if (choosing) ModelSheet(saved.orEmpty(), text, { choosing = false }) {
         settings.textModel = it
         text = it
         choosing = false
+    }
+}
+
+/** Idioma de la app: el del teléfono o uno fijo. */
+@Composable
+private fun LanguageSection() {
+    val activity = LocalActivity.current
+    val chosen = Texts.language
+    fun pick(v: String?) {
+        Texts.language = v
+        // Desde Android 13 el sistema vuelve a abrir la pantalla por su cuenta.
+        if (Build.VERSION.SDK_INT < 33) activity?.recreate()
+    }
+    Text(str(R.string.language), style = MaterialTheme.typography.titleMedium, color = Ink.text)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chip(str(R.string.language_phone), chosen == null) { pick(null) }
+        Texts.LANGUAGES.forEach { (code, name) -> Chip(name, chosen == code) { pick(code) } }
     }
 }
 
@@ -232,8 +266,8 @@ private fun ModelSheet(key: String, current: String, onClose: () -> Unit, onPick
     }
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(true), containerColor = Ink.panel) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).imePadding()) {
-            Text("Modelos que ven fotos", style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), label = { Text("Buscar") }, singleLine = true)
+            Text(str(R.string.text_models), style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), label = { Text(str(R.string.search)) }, singleLine = true)
             val l = list
             when {
                 error != null -> Text(error!!, color = Ink.accent, modifier = Modifier.padding(vertical = 24.dp))

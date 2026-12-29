@@ -21,8 +21,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.celaje.R
 import app.celaje.model.Param
 import app.celaje.render.Filters
+import app.celaje.str
 import kotlinx.coroutines.delay
 
 /**
@@ -33,7 +35,7 @@ import kotlinx.coroutines.delay
 fun BrushPreview(radius: Float, softness: Float, visible: Boolean, modifier: Modifier = Modifier, color: Color = Ink.accent, opacity: Float = 1f) {
     val show by animateFloatAsState(if (visible) 1f else 0f, tween(if (visible) 80 else 350), label = "pincel")
     if (show == 0f) return
-    Canvas(modifier.semantics { contentDescription = "Vista previa del pincel" }) { brush(center, radius, softness, color, show, fill = opacity) }
+    Canvas(modifier.semantics { contentDescription = str(R.string.brush_preview) }) { brush(center, radius, softness, color, show, fill = opacity) }
 }
 
 /** Contorno del pincel, con un relleno de opacidad [fill] si hace falta. */
@@ -57,14 +59,14 @@ fun DrawScope.brush(at: Offset, radius: Float, softness: Float, color: Color, al
 
 private const val STOPS = 16
 
-private val SIZE = Param("brush.size", "Tamaño del pincel", 2f, 100f, default = 20f)
-private val SOFT = Param("brush.soft", "Difuminado", 0f, 100f, default = 70f)
-private val OPACITY = Param("brush.opacity", "Opacidad", 5f, 100f, default = 100f)
+private val SIZE = Param("brush.size", R.string.brush_size, 2f, 100f, default = 20f)
+private val SOFT = Param("brush.soft", R.string.feather, 0f, 100f, default = 70f)
+private val OPACITY = Param("brush.opacity", R.string.brush_opacity, 5f, 100f, default = 100f)
 
 /** El trazo se hace más grueso al presionar más. Solo aparece si la pantalla tiene un lápiz que lo mide. */
 @Composable
 fun PressureChip(m: EditorModel) {
-    if (m.hasPressurePen) Chip("Presión del lápiz", m.pressing, icon = Icons.Rounded.Edit) { m.setPressure(!m.pressing) }
+    if (m.hasPressurePen) Chip(str(R.string.brush_pressure), m.pressing, icon = Icons.Rounded.Edit) { m.setPressure(!m.pressing) }
 }
 
 /**

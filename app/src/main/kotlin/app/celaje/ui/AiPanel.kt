@@ -88,17 +88,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.celaje.ContraluzApp
+import app.celaje.R
 import app.celaje.ai.Extra
 import app.celaje.ai.ModelCatalog
 import app.celaje.ai.ModelInfo
 import app.celaje.ai.Recommended
 import app.celaje.model.Layer
 import app.celaje.model.Param
+import app.celaje.str
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val WISHES = listOf("Cálida y suave", "Cinematográfica", "Colores vivos y naturales", "Oscura y dramática", "Aire de película antigua", "Limpia, para redes")
-private val IDEAS = listOf("Quita a las personas del fondo", "Cambia el cielo por un atardecer", "Quita los reflejos", "Pon un fondo de estudio gris")
+private val WISHES get() = listOf(str(R.string.wish_warm), str(R.string.wish_cinematic), str(R.string.wish_vivid), str(R.string.wish_dark), str(R.string.wish_old_film), str(R.string.wish_clean))
+private val IDEAS get() = listOf(str(R.string.idea_people), str(R.string.idea_sunset), str(R.string.idea_reflections), str(R.string.idea_studio))
 
 private val ZoneBase.icon: ImageVector
     get() = when (this) {
@@ -120,23 +122,27 @@ fun AiPanel(m: EditorModel, writing: Boolean, onSettings: () -> Unit) {
     if (tab == Tab.Layers && layers == 0) tab = Tab.Change
     when {
         !m.hasKey -> Column {
-            SheetHeader("Edita con tus palabras", "Cerrar IA", { m.leaveTool() })
+            SheetHeader(str(R.string.ai_title), str(R.string.ai_close), { m.leaveTool() })
             Text(
-                "Conecta tu cuenta de OpenRouter para pedir cambios y estilos con tus palabras. Pagas solo lo que uses, directo a OpenRouter.",
+                str(R.string.ai_connect),
                 style = MaterialTheme.typography.bodyMedium, color = Ink.soft, modifier = Modifier.padding(horizontal = 20.dp),
             )
-            PrimaryButton("Agregar mi clave", Modifier.padding(20.dp), onClick = onSettings)
+            val app = LocalContext.current.applicationContext as ContraluzApp
+            Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                QuietButton(str(R.string.guide_key_short), Modifier.weight(1f)) { app.guide = GuidePage.Key }
+                PrimaryButton(str(R.string.ai_add_key), Modifier.weight(1f), onClick = onSettings)
+            }
         }
         s.retouching != null -> RetouchPanel(m)
         s.candidates.isNotEmpty() || s.working -> ResultsPanel(m)
         s.pen != null && s.marking -> PaintPanel(m)
         else -> Column {
             if (!writing) Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconAction(Icons.Rounded.Close, "Cerrar IA", tint = Ink.soft) { m.leaveTool() }
+                IconAction(Icons.Rounded.Close, str(R.string.ai_close), tint = Ink.soft) { m.leaveTool() }
                 ChipRow {
-                    Chip("Cambiar", tab == Tab.Change) { tab = Tab.Change }
-                    Chip("Estilo", tab == Tab.Style) { tab = Tab.Style }
-                    if (layers > 0) Chip("Capas · $layers", tab == Tab.Layers) { tab = Tab.Layers }
+                    Chip(str(R.string.ai_tab_change), tab == Tab.Change) { tab = Tab.Change }
+                    Chip(str(R.string.ai_tab_style), tab == Tab.Style) { tab = Tab.Style }
+                    if (layers > 0) Chip(str(R.string.ai_tab_layers, layers), tab == Tab.Layers) { tab = Tab.Layers }
                 }
             } else Spacer(Modifier.height(12.dp))
             when (tab) {
@@ -163,7 +169,7 @@ private fun Composer(m: EditorModel, hint: String, writing: Boolean, actions: @C
                 Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), color = Ink.accent, strokeWidth = 2.5.dp) }
             }
         }
-        PromptField(s.wish, hint, "Tu pedido", Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp), maxLines = if (writing) 4 else 5) { s.wish = it }
+        PromptField(s.wish, hint, str(R.string.ai_your_request), Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp), maxLines = if (writing) 4 else 5) { s.wish = it }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             AttachButton(s)
             actions()
@@ -183,11 +189,11 @@ private fun AttachmentTile(a: Attachment, onDraw: () -> Unit, onRemove: () -> Un
     Box(Modifier.size(92.dp)) {
         Box(
             Modifier.align(Alignment.BottomStart).size(76.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onDraw)
-                .clearAndSetSemantics { contentDescription = "${a.label}: dibujar encima"; onClick { onDraw(); true } },
+                .clearAndSetSemantics { contentDescription = str(R.string.attachment_draw, a.label); onClick { onDraw(); true } },
         ) { AttachmentImage(a, Modifier.fillMaxSize()) }
         Box(Modifier.align(Alignment.TopEnd).size(44.dp).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
             Box(Modifier.size(24.dp).background(Ink.back, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Close, "Quitar ${a.label.lowercase()}", Modifier.size(15.dp), tint = Ink.text)
+                Icon(Icons.Rounded.Close, str(R.string.attachment_remove, a.label.lowercase()), Modifier.size(15.dp), tint = Ink.text)
             }
         }
     }
@@ -199,7 +205,7 @@ private fun AttachButton(s: AiStudio) = Box {
     val focus = LocalFocusManager.current
     var open by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(AiStudio.MAX_IMAGES)) { if (it.isNotEmpty()) s.addPhotos(it) }
-    IconAction(Icons.Rounded.Add, "Adjuntar imágenes o dibujar", enabled = s.roomForImages > 0 && !s.attaching) { focus.clearFocus(); open = true }
+    IconAction(Icons.Rounded.Add, str(R.string.attach), enabled = s.roomForImages > 0 && !s.attaching) { focus.clearFocus(); open = true }
     DropdownMenu(open, { open = false }, containerColor = Ink.raised) {
         @Composable
         fun item(icon: ImageVector, title: String, note: String, f: () -> Unit) = DropdownMenuItem(
@@ -211,11 +217,11 @@ private fun AttachButton(s: AiStudio) = Box {
             },
             { open = false; f() }, leadingIcon = { Icon(icon, null, tint = Ink.accent) }, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         )
-        item(Icons.Rounded.PhotoLibrary, "Imágenes de referencia", "Otra toma, un cielo o un estilo") {
+        item(Icons.Rounded.PhotoLibrary, str(R.string.attach_reference), str(R.string.attach_reference_note)) {
             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
-        item(Icons.Rounded.Draw, "Dibujar sobre la foto", "Flechas, círculos y bocetos") { s.startSketch() }
-        if (s.attachments.none { it.role == Extra.Role.Original }) item(Icons.Rounded.Photo, "La foto original", "Sin ningún cambio") { s.addOriginal() }
+        item(Icons.Rounded.Draw, str(R.string.attach_draw), str(R.string.attach_draw_note)) { s.startSketch() }
+        if (s.attachments.none { it.role == Extra.Role.Original }) item(Icons.Rounded.Photo, str(R.string.attach_original), str(R.string.attach_original_note)) { s.addOriginal() }
     }
 }
 
@@ -224,34 +230,34 @@ private fun ChangePanel(m: EditorModel, writing: Boolean) {
     val s = m.studio
     val focus = LocalFocusManager.current
     var choosing by remember { mutableStateOf(false) }
-    Composer(m, if (s.automatic) "Qué cambiar y dónde: «quita el poste de la derecha»" else "Qué cambiar en la zona marcada", writing) {
+    Composer(m, if (s.automatic) str(R.string.ai_hint_auto) else str(R.string.ai_hint_zone), writing) {
         Row(
             Modifier.weight(1f).clip(CircleShape).clickable { focus.clearFocus(); choosing = true }
-                .semantics { contentDescription = "Elegir modelos" }.padding(horizontal = 10.dp, vertical = 12.dp),
+                .semantics { contentDescription = str(R.string.models_choose) }.padding(horizontal = 10.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                s.models.first().name + if (s.models.size > 1) " y ${s.models.size - 1} más" else "", Modifier.weight(1f, fill = false),
+                s.models.first().name.let { if (s.models.size > 1) str(R.string.models_and_more, it, s.models.size - 1) else it }, Modifier.weight(1f, fill = false),
                 style = MaterialTheme.typography.labelLarge, color = Ink.soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Icon(Icons.Rounded.ExpandMore, null, Modifier.size(20.dp), tint = Ink.soft)
         }
-        PrimaryButton("Crear", enabled = s.canCreate, icon = Icons.Rounded.AutoAwesome) { focus.clearFocus(); s.create() }
+        PrimaryButton(str(R.string.ai_create), enabled = s.canCreate, icon = Icons.Rounded.AutoAwesome) { focus.clearFocus(); s.create() }
     }
     if (choosing) ModelPicker(s.models, { choosing = false }) { s.choose(it); choosing = false }
     if (writing) return Spacer(Modifier.height(12.dp))
     ChipRow {
-        Chip("Automática", s.automatic, icon = Icons.Rounded.AutoAwesome) { s.automaticZone() }
-        Chip("Pintar", false, icon = Icons.Rounded.Brush) { s.pickPen(Pen.Paint) }
-        Chip("Rodear", false, icon = Icons.Rounded.Gesture) { s.pickPen(Pen.Lasso) }
+        Chip(str(R.string.zone_automatic), s.automatic, icon = Icons.Rounded.AutoAwesome) { s.automaticZone() }
+        Chip(str(R.string.brush_paint), false, icon = Icons.Rounded.Brush) { s.pickPen(Pen.Paint) }
+        Chip(str(R.string.brush_lasso), false, icon = Icons.Rounded.Gesture) { s.pickPen(Pen.Lasso) }
         ZoneBase.entries.forEach { b -> Chip(b.label, s.base == b, icon = b.icon) { s.pickBase(b) } }
     }
     if (s.wish.isEmpty() && s.automatic && s.attachments.isEmpty()) ChipRow(Modifier.padding(bottom = 4.dp)) { IDEAS.forEach { t -> Chip(t, false) { s.wish = t } } }
     else Text(
         when {
-            s.base == ZoneBase.All -> "Se regenera la foto completa y puede perder detalle fino."
-            s.attachments.isNotEmpty() -> "Las imágenes adjuntas también se envían a OpenRouter. Toca una para dibujar encima."
-            else -> "Solo cambia la zona elegida, en una capa aparte. Esa parte de la foto se envía a OpenRouter."
+            s.base == ZoneBase.All -> str(R.string.ai_note_all)
+            s.attachments.isNotEmpty() -> str(R.string.ai_note_attached)
+            else -> str(R.string.ai_note_zone)
         },
         style = MaterialTheme.typography.bodySmall, color = Ink.soft, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
     )
@@ -261,22 +267,22 @@ private fun ChangePanel(m: EditorModel, writing: Boolean) {
 @Composable
 private fun PaintPanel(m: EditorModel) = Column {
     val s = m.studio
-    SheetHeader("Marca la zona", null, {}, subtitle = if (s.exact) "El cambio no se saldrá de lo que pintes" else "Más o menos: la IA completa el resto") {
-        if (s.strokes.isNotEmpty()) IconAction(Icons.AutoMirrored.Rounded.Undo, "Deshacer trazo", tint = Ink.soft) { s.undoStroke() }
-        IconAction(Icons.Rounded.Check, "Listo", tint = Ink.accent) { s.closePen() }
+    SheetHeader(str(R.string.zone_mark), null, {}, subtitle = if (s.exact) str(R.string.zone_mark_exact) else str(R.string.zone_mark_rough)) {
+        if (s.strokes.isNotEmpty()) IconAction(Icons.AutoMirrored.Rounded.Undo, str(R.string.stroke_undo), tint = Ink.soft) { s.undoStroke() }
+        IconAction(Icons.Rounded.Check, str(R.string.done), tint = Ink.accent) { s.closePen() }
     }
     ChipRow {
-        Chip("Pintar", s.pen == Pen.Paint, icon = Icons.Rounded.Brush) { if (s.pen != Pen.Paint) s.pickPen(Pen.Paint) }
-        Chip("Rodear", s.pen == Pen.Lasso, icon = Icons.Rounded.Gesture) { if (s.pen != Pen.Lasso) s.pickPen(Pen.Lasso) }
-        Chip("Borrar", s.erasing) { s.erasing = !s.erasing }
-        Chip("Borde exacto", s.exact) { s.exact = !s.exact }
+        Chip(str(R.string.brush_paint), s.pen == Pen.Paint, icon = Icons.Rounded.Brush) { if (s.pen != Pen.Paint) s.pickPen(Pen.Paint) }
+        Chip(str(R.string.brush_lasso), s.pen == Pen.Lasso, icon = Icons.Rounded.Gesture) { if (s.pen != Pen.Lasso) s.pickPen(Pen.Lasso) }
+        Chip(str(R.string.brush_erase), s.erasing) { s.erasing = !s.erasing }
+        Chip(str(R.string.zone_exact), s.exact) { s.exact = !s.exact }
         if (s.pen == Pen.Paint) PressureChip(m)
     }
     if (s.pen == Pen.Paint) BrushControls(m, opacity = false)
     Spacer(Modifier.height(8.dp))
 }
 
-private val OPACITY = Param("layer.opacity", "Opacidad", 0f, 100f, default = 100f)
+private val OPACITY = Param("layer.opacity", R.string.layer_opacity, 0f, 100f, default = 100f)
 
 @Composable
 private fun LayerRow(m: EditorModel, l: Layer) {
@@ -287,42 +293,42 @@ private fun LayerRow(m: EditorModel, l: Layer) {
             Text(l.name, style = MaterialTheme.typography.bodyMedium, color = if (l.visible) Ink.text else Ink.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(l.model, style = MaterialTheme.typography.labelSmall, color = Ink.faint)
         }
-        IconAction(Icons.Rounded.Tune, "Ajustar capa", tint = if (open) Ink.accent else Ink.soft) { open = !open }
-        IconAction(if (l.visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, "Mostrar u ocultar la capa", tint = Ink.soft) {
+        IconAction(Icons.Rounded.Tune, str(R.string.layer_adjust), tint = if (open) Ink.accent else Ink.soft) { open = !open }
+        IconAction(if (l.visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, str(R.string.layer_toggle), tint = Ink.soft) {
             m.begin(); m.updateLayer(l.id) { it.copy(visible = !it.visible) }; m.commit()
         }
-        IconAction(Icons.Rounded.Delete, "Eliminar capa", tint = Ink.soft) { m.deleteLayer(l.id) }
+        IconAction(Icons.Rounded.Delete, str(R.string.layer_delete), tint = Ink.soft) { m.deleteLayer(l.id) }
     }
     if (open) {
         ParamSlider(OPACITY, l.opacity * 100f, { m.begin() }, { v -> m.updateLayer(l.id) { it.copy(opacity = v / 100f) } }, { m.commit() })
-        QuietButton("Refinar la máscara", Modifier.padding(start = 16.dp, bottom = 8.dp), icon = Icons.Rounded.Brush) { m.studio.retouch(l.id) }
+        QuietButton(str(R.string.mask_refine), Modifier.padding(start = 16.dp, bottom = 8.dp), icon = Icons.Rounded.Brush) { m.studio.retouch(l.id) }
     }
 }
 
 @Composable
 private fun RetouchPanel(m: EditorModel) = Column {
     val s = m.studio
-    SheetHeader("Refinar la máscara", null, {}, subtitle = "Pinta donde el cambio sobra o donde falta") {
-        IconAction(Icons.Rounded.Check, "Listo", tint = Ink.accent) { s.retouch(null) }
+    SheetHeader(str(R.string.mask_refine), null, {}, subtitle = str(R.string.mask_refine_note)) {
+        IconAction(Icons.Rounded.Check, str(R.string.done), tint = Ink.accent) { s.retouch(null) }
     }
     ChipRow {
-        Chip("Mostrar cambio", !s.erasing) { s.erasing = false }
-        Chip("Volver a la original", s.erasing) { s.erasing = true }
-        Chip("Ver máscara", s.showMask, icon = Icons.Rounded.Visibility) { s.showMask = !s.showMask }
+        Chip(str(R.string.retouch_show), !s.erasing) { s.erasing = false }
+        Chip(str(R.string.retouch_hide), s.erasing) { s.erasing = true }
+        Chip(str(R.string.mask_view), s.showMask, icon = Icons.Rounded.Visibility) { s.showMask = !s.showMask }
         PressureChip(m)
     }
     BrushControls(m)
     val layer = m.edit.layers.find { it.id == s.retouching }
     LaunchedEffect(layer, s.showMask) { s.refreshMask() }
     ChipRow {
-        Text("Partir de", style = MaterialTheme.typography.labelMedium, color = Ink.soft)
+        Text(str(R.string.mask_start_from), style = MaterialTheme.typography.labelMedium, color = Ink.soft)
         MaskStart.entries.forEach { f -> Chip(f.label, layer != null && s.startOf(layer) == f) { layer?.let { s.startMask(it.id, f) } } }
     }
 }
 
 // --- Resultados ---
 
-private fun cost(v: Double) = if (v < 0.001) "menos de US$0.001" else "US$" + (if (v < 0.1) "%.3f" else "%.2f").format(java.util.Locale.US, v)
+private fun cost(v: Double) = if (v < 0.001) str(R.string.cost_tiny) else "US$" + (if (v < 0.1) "%.3f" else "%.2f").format(java.util.Locale.US, v)
 
 @Composable
 private fun ResultsPanel(m: EditorModel) {
@@ -332,12 +338,12 @@ private fun ResultsPanel(m: EditorModel) {
         val total = s.candidates.mapNotNull { it.cost }.sum()
         Section(
             when {
-                s.candidates.isEmpty() -> "Preparando tu pedido"
-                s.candidates.size > 1 -> "Elige el resultado que prefieras"
-                else -> "Tu resultado"
+                s.candidates.isEmpty() -> str(R.string.results_preparing)
+                s.candidates.size > 1 -> str(R.string.results_choose)
+                else -> str(R.string.results_one)
             },
         ) {
-            if (s.candidates.count { it.preview != null } > 1) QuietButton("Comparar", icon = Icons.Rounded.GridView) { grid = true }
+            if (s.candidates.count { it.preview != null } > 1) QuietButton(str(R.string.results_compare), icon = Icons.Rounded.GridView) { grid = true }
         }
         if (s.candidates.isEmpty()) Box(Modifier.fillMaxWidth().height(132.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.size(30.dp), color = Ink.accent, trackColor = Ink.line)
@@ -346,14 +352,14 @@ private fun ResultsPanel(m: EditorModel) {
         }
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (total > 0) "Costo: ${cost(total)}. Mantén presionada la foto para ver la original." else "Puedes acercar la foto mientras esperas.",
+                if (total > 0) str(R.string.results_cost, cost(total)) else str(R.string.results_wait),
                 Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Ink.soft,
             )
-            if (s.selected != null) QuietButton("Refinar", icon = Icons.Rounded.Brush) { s.refine() }
+            if (s.selected != null) QuietButton(str(R.string.results_refine), icon = Icons.Rounded.Brush) { s.refine() }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            QuietButton(if (s.working) "Cancelar" else "Descartar", Modifier.weight(1f)) { s.discard() }
-            PrimaryButton("Usar esta", Modifier.weight(1f), enabled = s.selected != null, icon = Icons.Rounded.Check) { s.accept() }
+            QuietButton(if (s.working) str(R.string.cancel) else str(R.string.discard), Modifier.weight(1f)) { s.discard() }
+            PrimaryButton(str(R.string.results_use), Modifier.weight(1f), enabled = s.selected != null, icon = Icons.Rounded.Check) { s.accept() }
         }
     }
     if (grid) CompareGrid(s) { grid = false }
@@ -375,12 +381,12 @@ private fun CandidateCard(c: Candidate, selected: Boolean, onClick: () -> Unit) 
 private fun Tile(c: Candidate, selected: Boolean, modifier: Modifier, scale: ContentScale) = Box(
     modifier.clip(RoundedCornerShape(12.dp)).background(Ink.raised)
         .then(if (selected) Modifier.border(2.dp, Ink.accent, RoundedCornerShape(12.dp)) else Modifier)
-        .semantics { contentDescription = "Resultado de ${c.model.name}" },
+        .semantics { contentDescription = str(R.string.results_of, c.model.name) },
     contentAlignment = Alignment.Center,
 ) {
     val p = c.preview
     when {
-        c.error != null -> Icon(Icons.Rounded.ErrorOutline, "No se pudo", tint = Ink.soft)
+        c.error != null -> Icon(Icons.Rounded.ErrorOutline, str(R.string.failed), tint = Ink.soft)
         p != null -> Image(p.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = scale)
         else -> CircularProgressIndicator(Modifier.size(24.dp), color = Ink.accent, trackColor = Ink.line, strokeWidth = 2.5.dp)
     }
@@ -391,8 +397,8 @@ private fun Tile(c: Candidate, selected: Boolean, modifier: Modifier, scale: Con
 private fun CompareGrid(s: AiStudio, onClose: () -> Unit) = Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
     Column(Modifier.fillMaxSize().background(Ink.back).statusBarsPadding().navigationBarsPadding().padding(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Compara los resultados", Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium, color = Ink.text)
-            IconAction(Icons.Rounded.Close, "Cerrar comparación", onClick = onClose)
+            Text(str(R.string.results_compare_title), Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium, color = Ink.text)
+            IconAction(Icons.Rounded.Close, str(R.string.results_compare_close), onClick = onClose)
         }
         s.candidates.chunked(2).forEach { row ->
             Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -440,18 +446,18 @@ private fun ModelPicker(current: List<Recommended>, onClose: () -> Unit, onDone:
     }
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(true), containerColor = Ink.panel) {
         Column(Modifier.fillMaxWidth().imePadding()) {
-            Text("Modelos", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge)
+            Text(str(R.string.models), Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge)
             OutlinedTextField(
-                query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), label = { Text("Buscar en OpenRouter") }, singleLine = true,
+                query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), label = { Text(str(R.string.models_search)) }, singleLine = true,
             )
             LazyColumn(Modifier.height(380.dp)) {
                 val known = app.models.recommended.map { it.id }.toSet()
                 val listed = if (query.isBlank()) app.models.recommended + picked.filter { it.id !in known }
                 else all.filter { it.name.contains(query, true) || it.id.contains(query, true) }.map(app.models::wrap)
-                if (query.isBlank()) item { Section("Recomendados") }
+                if (query.isBlank()) item { Section(str(R.string.models_recommended)) }
                 items(listed, key = { it.id }) { r -> ModelRow(r, picked.any { it.id == r.id }, several) { toggle(r) } }
                 if (query.isNotBlank() && listed.isEmpty()) item {
-                    Text(error ?: "Ningún modelo de imagen coincide", Modifier.padding(20.dp), style = MaterialTheme.typography.bodyMedium, color = Ink.soft)
+                    Text(error ?: str(R.string.models_none), Modifier.padding(20.dp), style = MaterialTheme.typography.bodyMedium, color = Ink.soft)
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -462,17 +468,17 @@ private fun ModelPicker(current: List<Recommended>, onClose: () -> Unit, onDone:
                         // Al comparar se parte de los mejores; se pueden quitar o cambiar.
                         picked = if (on) (picked + app.models.recommended.filter { it.featured }).distinctBy { it.id }.take(ModelCatalog.MAX) else picked.take(1)
                     },
-                    Modifier.semantics { contentDescription = "Usar varios modelos" },
+                    Modifier.semantics { contentDescription = str(R.string.models_use_several) },
                 )
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text("Comparar varios", style = MaterialTheme.typography.titleSmall)
+                    Text(str(R.string.models_compare_several), style = MaterialTheme.typography.titleSmall)
                     val top = picked.sumOf { it.price.lastOrNull() ?: 0.0 }
                     Text(
-                        (if (several) "${picked.size} de ${ModelCatalog.MAX}" else "Un modelo") + if (top > 0) " · hasta ${cost(top)}" else "",
+                        (if (several) str(R.string.models_count, picked.size, ModelCatalog.MAX) else str(R.string.models_single)).let { if (top > 0) str(R.string.models_up_to, it, cost(top)) else it },
                         style = MaterialTheme.typography.bodySmall, color = Ink.soft,
                     )
                 }
-                PrimaryButton("Aplicar", enabled = picked.isNotEmpty()) { onDone(picked) }
+                PrimaryButton(str(R.string.apply), enabled = picked.isNotEmpty()) { onDone(picked) }
             }
         }
     }
@@ -503,15 +509,15 @@ private fun ModelRow(r: Recommended, on: Boolean, several: Boolean, onClick: () 
 private fun StylePanel(m: EditorModel, writing: Boolean) {
     val s = m.studio
     val focus = LocalFocusManager.current
-    Composer(m, "Describe el estilo: «cálida, con sombras suaves»", writing) {
+    Composer(m, str(R.string.style_hint), writing) {
         Spacer(Modifier.weight(1f))
-        PrimaryButton("Ajustar", enabled = m.busy == null && !s.attaching, icon = Icons.Rounded.AutoAwesome) { focus.clearFocus(); m.aiSuggest(s.wish, s.extras()) }
+        PrimaryButton(str(R.string.style_adjust), enabled = m.busy == null && !s.attaching, icon = Icons.Rounded.AutoAwesome) { focus.clearFocus(); m.aiSuggest(s.wish, s.extras()) }
     }
     if (writing) return Spacer(Modifier.height(12.dp))
     ChipRow { WISHES.forEach { w -> Chip(w, false) { s.wish = w } } }
     Text(
-        if (s.attachments.isEmpty()) "Solo mueve los controles de Luz, Color y Efectos: la foto conserva toda su calidad."
-        else "Toma el estilo de las imágenes adjuntas, que se envían a OpenRouter. Solo mueve los controles.",
+        if (s.attachments.isEmpty()) str(R.string.style_note)
+        else str(R.string.style_note_attached),
         style = MaterialTheme.typography.bodySmall, color = Ink.soft, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
     )
 }

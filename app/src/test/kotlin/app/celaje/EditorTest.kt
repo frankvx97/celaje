@@ -54,7 +54,7 @@ import java.io.File
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w384dp-h832dp-xhdpi", shadows = [FakeImageDecoder::class])
+@Config(sdk = [35], qualifiers = "es-rMX-w384dp-h832dp-xhdpi", shadows = [FakeImageDecoder::class])
 class EditorTest {
     @get:Rule
     val ui = createAndroidComposeRule<ComponentActivity>()
@@ -75,15 +75,6 @@ class EditorTest {
         // El modelo trabaja en otros hilos y vuelve al principal, que aquí solo avanza cuando se le pide.
         ui.waitUntil(8_000) { shadowOf(Looper.getMainLooper()).idle(); m.ready || m.message != null }
         assertTrue(m.message?.text, m.ready)
-    }
-
-    /** Una persona cerca, a la izquierda, delante de un fondo que se aleja hacia arriba. */
-    private fun scene(): AiMaps {
-        val w = 80
-        val h = 60
-        val person = Plane(w, h, FloatArray(w * h) { if (it % w in 20..35 && it / w > 15) 1f else 0f })
-        val depth = Plane(w, h, FloatArray(w * h) { if (person.d[it] > 0f) 0.8f else 0.5f * (it / w) / h })
-        return AiMaps(w, h, depth, person, Plane(w, h))
     }
 
     private fun shot(name: String) {
@@ -275,4 +266,13 @@ class EditorTest {
             ui.waitUntilDoesNotExist(hasText(t.text), 5_000)
         }
     }
+}
+
+/** Una persona cerca, a la izquierda, delante de un fondo que se aleja hacia arriba. */
+internal fun scene(): AiMaps {
+    val w = 80
+    val h = 60
+    val person = Plane(w, h, FloatArray(w * h) { if (it % w in 20..35 && it / w > 15) 1f else 0f })
+    val depth = Plane(w, h, FloatArray(w * h) { if (person.d[it] > 0f) 0.8f else 0.5f * (it / w) / h })
+    return AiMaps(w, h, depth, person, Plane(w, h))
 }

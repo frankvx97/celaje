@@ -28,6 +28,11 @@ class Settings(context: Context) {
         get() = prefs.getString("text_model", null) ?: DEFAULT_TEXT_MODEL
         set(v) = prefs.edit().putString("text_model", v).apply()
 
+    /** La guía ya se mostró sola una vez. */
+    var guideSeen: Boolean
+        get() = prefs.getBoolean("guide_seen", false)
+        set(v) = prefs.edit().putBoolean("guide_seen", v).apply()
+
     var apiKey: String?
         get() = prefs.getString("api_key", null)?.let { runCatching { decrypt(it) }.getOrNull() }
         set(v) {

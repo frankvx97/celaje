@@ -1,7 +1,9 @@
 package app.celaje.ai
 
 import android.content.Context
+import app.celaje.R
 import app.celaje.data.json
+import app.celaje.str
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -11,7 +13,8 @@ data class Recommended(
     val id: String,
     @SerialName("nombre") val name: String,
     @SerialName("marca") val maker: String = "",
-    @SerialName("descripcion") val note: String = "",
+    /** Por idioma. */
+    @SerialName("descripcion") private val notes: Map<String, String> = emptyMap(),
     @SerialName("usd_aprox") val price: List<Double> = emptyList(),
     @SerialName("marcado_por_defecto") val featured: Boolean = false,
     @SerialName("modelo_unico_por_defecto") val first: Boolean = false,
@@ -19,6 +22,8 @@ data class Recommended(
     /** Proveedor que admite una máscara exacta, si lo hay. */
     @SerialName("mascara") val maskProvider: String? = null,
 ) {
+    val note get() = (notes[str(R.string.language_code)] ?: notes["en"]).orEmpty()
+
     @kotlinx.serialization.Transient var info: ModelInfo = ModelInfo(id, name)
 }
 

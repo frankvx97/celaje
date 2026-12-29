@@ -24,6 +24,7 @@ import app.celaje.BuildConfig
 import app.celaje.ContraluzApp
 import app.celaje.MainActivity
 import app.celaje.R
+import app.celaje.str
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -154,18 +155,18 @@ class Updates(private val context: Context) {
         val r = available ?: return
         if (!notices || prefs.getString("announced", null) == r.version) return
         val manager = NotificationManagerCompat.from(context)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Versiones nuevas", NotificationManager.IMPORTANCE_DEFAULT))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, str(R.string.notices_channel), NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(
             context, 0, Intent(context, MainActivity::class.java).setAction(MainActivity.SHOW_UPDATE),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val text = r.notes.joinToString("\n").ifEmpty { "Toca para ver los detalles." }
+        val text = r.notes.joinToString("\n").ifEmpty { str(R.string.notices_tap) }
         try {
             manager.notify(
                 1,
                 NotificationCompat.Builder(context, CHANNEL)
                     .setSmallIcon(R.drawable.ic_notice)
-                    .setContentTitle("Contraluz ${r.version} está lista")
+                    .setContentTitle(str(R.string.update_ready, r.version))
                     .setContentText(text.lineSequence().first())
                     .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                     .setContentIntent(open)

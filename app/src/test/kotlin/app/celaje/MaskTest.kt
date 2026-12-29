@@ -26,9 +26,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import kotlin.math.abs
 import kotlin.math.hypot
 
+@RunWith(RobolectricTestRunner::class)
 class MaskTest {
     private var next = 100L
     private val id = { next++ }

@@ -19,8 +19,10 @@ done
 adb pull "/sdcard/Android/data/$APP/files/shots/." shots/ || true
 
 # La versión final pasa por R8, así que se comprueba aparte: abrir, detectar, guardar y reabrir.
+# Va en inglés, porque TourTest ya recorre la app en español.
 REL=app.celaje
 adb install -r -g $OUT/release/app-release.apk
+adb shell cmd locale set-app-locales $REL --user current --locales en
 tap() {
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null
   read -r x y < <(adb shell cat /sdcard/ui.xml | python3 -c '
@@ -31,19 +33,20 @@ print((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if m else prin
   adb shell input tap "$x" "$y"
 }
 snap() { adb exec-out screencap -p > "shots/release_$1.png"; }
-adb shell am start -W -n $REL/app.celaje.MainActivity; sleep 8; snap 1_galeria
-tap "Foto"; sleep 12; snap 2_editor
+adb shell am start -W -n $REL/app.celaje.MainActivity; sleep 8; snap 0_guia
+tap "Skip"; sleep 3; snap 1_galeria
+tap "Photo"; sleep 12; snap 2_editor
 tap "Auto"; sleep 4
 adb shell input swipe 640 1440 200 1440 600; sleep 2   # la pestaña queda fuera de la pantalla
-tap "Desenfoque"; sleep 45; snap 3_desenfoque
-tap "Volver"; sleep 6; snap 4_guardada
-tap "Editadas"; sleep 3; snap 5_editadas
+tap "Blur"; sleep 45; snap 3_desenfoque
+tap "Back"; sleep 6; snap 4_guardada
+tap "Edited"; sleep 3; snap 5_editadas
 adb shell pidof $REL >/dev/null || { echo "La versión final se cerró"; fail=1; }
 
 # Con el aviso de versiones activado, la app debe volver a abrir: el trabajo se programa en cada inicio.
-tap "Ajustes"; sleep 3
+tap "Settings"; sleep 3
 adb shell input swipe 360 1000 360 600 600; sleep 2
-tap "Avisarme de versiones nuevas"; sleep 3; snap 6_aviso
+tap "Notify me about new versions"; sleep 3; snap 6_aviso
 adb shell am force-stop $REL
 adb shell am start -W -n $REL/app.celaje.MainActivity; sleep 8; snap 7_reabierta
 adb shell pidof $REL >/dev/null || { echo "La versión final no reabre con el aviso activado"; fail=1; }

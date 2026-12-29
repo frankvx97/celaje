@@ -53,10 +53,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.celaje.R
+import app.celaje.Texts
 import app.celaje.model.Param
 import app.celaje.model.Params
 import app.celaje.model.Preset
 import app.celaje.model.Presets
+import app.celaje.str
 
 @Composable
 fun ToolPanel(m: EditorModel, ratio: Float?, onRatio: (Float?) -> Unit) = when (m.tool) {
@@ -66,9 +69,9 @@ fun ToolPanel(m: EditorModel, ratio: Float?, onRatio: (Float?) -> Unit) = when (
     Tool.Color -> ColorPanel(m)
     Tool.Effects -> Scroll {
         Sliders(m, Params.effects)
-        Section("Viñeta")
+        Section(str(R.string.vignette))
         Sliders(m, if (m.edit[Params.vignette] != 0f) Params.vignetteGroup else listOf(Params.vignette))
-        Section("Grano")
+        Section(str(R.string.grain))
         Sliders(m, if (m.edit[Params.grain] != 0f) Params.grainGroup else listOf(Params.grain))
     }
     Tool.Blur -> BlurPanel(m)
@@ -102,24 +105,24 @@ private fun PresetPanel(m: EditorModel) {
     if (group !in groups) group = groups.first()
     var deleting by remember { mutableStateOf<Preset?>(null) }
     Column(Modifier.fillMaxSize()) {
-        ChipRow { groups.forEach { g -> Chip(g, g == group) { group = g } } }
+        ChipRow { groups.forEach { g -> Chip(Presets.groupTitle(g), g == group) { group = g } } }
         val list = (m.userPresets + Presets.builtIn).filter { it.group == group }
         val state = rememberLazyListState()
         LaunchedEffect(group) { state.scrollToItem(0) }
         LazyRow(state = state, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { PresetCard("Original", m.presetThumbs[EditorModel.ORIGINAL], m.edit.preset == null, { m.usePreset(null) }, {}) }
+            item { PresetCard(str(R.string.original), m.presetThumbs[EditorModel.ORIGINAL], m.edit.preset == null, { m.usePreset(null) }, {}) }
             items(list, key = { it.id }) { p ->
-                PresetCard(p.name, m.presetThumbs[p.id], m.edit.preset == p.id, { m.usePreset(p) }) {
+                PresetCard(p.title, m.presetThumbs[p.id], m.edit.preset == p.id, { m.usePreset(p) }) {
                     if (p.group == EditorModel.MINE) deleting = p
                 }
             }
         }
         m.findPreset(m.edit.preset)?.let { p ->
-            val knob = remember { Param("amount", "Intensidad", 0f, 150f, default = 100f) }
+            val knob = remember { Param("amount", R.string.preset_amount, 0f, 150f, default = 100f) }
             ParamSlider(knob, m.edit.presetAmount * 100f, { m.begin() }, { m.change(p.applyTo(m.edit, it / 100f)) }, { m.commit() }, Modifier.padding(top = 4.dp))
         }
     }
-    deleting?.let { p -> ConfirmDialog("¿Eliminar «${p.name}»?", "Las fotos que ya lo usan conservan sus ajustes.", "Eliminar", { deleting = null }) { m.deletePreset(p); deleting = null } }
+    deleting?.let { p -> ConfirmDialog(str(R.string.delete_question, p.name), str(R.string.preset_delete_note), str(R.string.delete), { deleting = null }) { m.deletePreset(p); deleting = null } }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -140,8 +143,8 @@ private fun PresetCard(name: String, thumb: android.graphics.Bitmap?, selected: 
 
 // --- Encuadre ---
 
-private val RATIOS = listOf<Pair<String, Float?>>(
-    "Libre" to null, "Original" to 0f, "1:1" to 1f, "4:5" to 4f / 5, "5:4" to 5f / 4, "3:4" to 3f / 4, "4:3" to 4f / 3,
+private val RATIOS get() = listOf<Pair<String, Float?>>(
+    str(R.string.ratio_free) to null, str(R.string.original) to 0f, "1:1" to 1f, "4:5" to 4f / 5, "5:4" to 5f / 4, "3:4" to 3f / 4, "4:3" to 4f / 3,
     "2:3" to 2f / 3, "3:2" to 3f / 2, "9:16" to 9f / 16, "16:9" to 16f / 9,
 )
 
@@ -162,15 +165,15 @@ private fun CropPanel(m: EditorModel, ratio: Float?, onRatio: (Float?) -> Unit) 
         }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        QuietButton("Girar", Modifier.weight(1f), icon = Icons.AutoMirrored.Rounded.RotateRight) { chosen = 0; onRatio(null); m.rotate() }
-        QuietButton("Voltear", Modifier.weight(1f), icon = Icons.Rounded.Flip) { m.flip() }
+        QuietButton(str(R.string.rotate), Modifier.weight(1f), icon = Icons.AutoMirrored.Rounded.RotateRight) { chosen = 0; onRatio(null); m.rotate() }
+        QuietButton(str(R.string.flip), Modifier.weight(1f), icon = Icons.Rounded.Flip) { m.flip() }
     }
     Spacer(Modifier.height(8.dp))
     val c = m.edit.crop
-    val straighten = remember { Param("angle", "Enderezar", -45f, 45f, decimals = 1) }
-    val vertical = remember { Param("pv", "Perspectiva vertical") }
-    val horizontal = remember { Param("ph", "Perspectiva horizontal") }
-    ParamSlider(straighten, c.angle, { m.begin() }, { v -> m.warp { it.copy(angle = v) } }, { m.commit() }, text = "%.1f°".format(c.angle))
+    val straighten = remember { Param("angle", R.string.straighten, -45f, 45f, decimals = 1) }
+    val vertical = remember { Param("pv", R.string.perspective_v) }
+    val horizontal = remember { Param("ph", R.string.perspective_h) }
+    ParamSlider(straighten, c.angle, { m.begin() }, { v -> m.warp { it.copy(angle = v) } }, { m.commit() }, text = "%.1f°".format(Texts.locale, c.angle))
     ParamSlider(vertical, c.perspV, { m.begin() }, { v -> m.warp { it.copy(perspV = v) } }, { m.commit() })
     ParamSlider(horizontal, c.perspH, { m.begin() }, { v -> m.warp { it.copy(perspH = v) } }, { m.commit() })
 }
@@ -182,12 +185,12 @@ private fun LightPanel(m: EditorModel) {
     var curves by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         ChipRow {
-            Chip("Ajustes", !curves) { curves = false }
-            Chip("Curvas", curves) { curves = true }
+            Chip(str(R.string.light_basic), !curves) { curves = false }
+            Chip(str(R.string.curves), curves) { curves = true }
         }
         if (curves) CurvePanel(m) else Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
             Sliders(m, Params.light)
-            Section("Por profundidad")
+            Section(str(R.string.relight_depth))
             Sliders(m, Params.relight)
         }
     }
@@ -203,10 +206,10 @@ private fun ColorPanel(m: EditorModel) {
     val mono = m.edit[Params.mono] > 0.5f
     Column(Modifier.fillMaxSize()) {
         ChipRow {
-            Chip("Básico", tab == 0) { tab = 0 }
-            Chip("Mezclador", tab == 1) { tab = 1 }
-            Chip("Gradación", tab == 2) { tab = 2 }
-            Chip("B/N", mono, icon = Icons.Rounded.Contrast) { m.apply(m.edit.set(Params.mono, if (mono) 0f else 1f)) }
+            Chip(str(R.string.color_basic), tab == 0) { tab = 0 }
+            Chip(str(R.string.color_mixer), tab == 1) { tab = 1 }
+            Chip(str(R.string.color_grading), tab == 2) { tab = 2 }
+            Chip(str(R.string.bw_short), mono, icon = Icons.Rounded.Contrast) { m.apply(m.edit.set(Params.mono, if (mono) 0f else 1f)) }
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
             when (tab) {
@@ -271,18 +274,18 @@ private fun HealPanel(m: EditorModel) = Scroll {
         if (sel != null) { m.begin(); m.updateHeal { it.copy(clone = c) }; m.commit() }
     }
     ChipRow {
-        Chip("Corregir", !clone) { mode(false) }
-        Chip("Clonar", clone) { mode(true) }
-        if (sel != null) Chip("Eliminar", false, icon = Icons.Rounded.Delete) { m.deleteHeal() }
+        Chip(str(R.string.heal), !clone) { mode(false) }
+        Chip(str(R.string.clone), clone) { mode(true) }
+        if (sel != null) Chip(str(R.string.delete), false, icon = Icons.Rounded.Delete) { m.deleteHeal() }
     }
-    val size = remember { Param("heal.size", "Tamaño", 2f, 100f, default = 10f) }
+    val size = remember { Param("heal.size", R.string.size, 2f, 100f, default = 10f) }
     ParamSlider(
         size, (sel?.radius ?: m.healSize) * 400f, { if (sel != null) m.begin() },
         { v -> if (sel != null) m.updateHeal { it.copy(radius = v / 400f) } else m.healSize = v / 400f }, { m.commit() },
     )
     Text(
-        if (sel == null) "Toca una mancha, un cable o cualquier detalle que quieras quitar. Acércate con dos dedos para mayor precisión."
-        else "Arrastra el círculo punteado para elegir de dónde se copia.",
+        if (sel == null) str(R.string.heal_hint)
+        else str(R.string.heal_source_hint),
         style = MaterialTheme.typography.bodySmall, color = Ink.soft, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
     )
 }

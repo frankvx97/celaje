@@ -3,11 +3,13 @@ package app.celaje.ai
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import app.celaje.R
 import app.celaje.data.json
 import app.celaje.model.Edit
 import app.celaje.model.Params
 import app.celaje.model.Pt
 import app.celaje.model.Stroke
+import app.celaje.str
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -29,7 +31,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.max
 
-class AiException(message: String) : IOException(message)
+/** [message] se le muestra a la persona, en su idioma; [cause] es para la bitácora. */
+class AiException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 /** Un modelo del catálogo y lo que acepta. Las listas vacías significan que no se conoce o no aplica. */
 data class ModelInfo(
@@ -99,12 +102,12 @@ open class OpenRouter(private val key: String) {
         }
         val answer = request("images", body)
         val item = (answer["data"] as? JsonArray)?.firstOrNull() as? JsonObject
-            ?: throw AiException("El modelo no devolvió ninguna imagen. Prueba con otra instrucción u otro modelo.")
+            ?: throw AiException(str(R.string.error_no_image))
         val b64 = item["b64_json"].text()
         val bytes = if (b64 != null) Base64.decode(b64, Base64.DEFAULT)
         else item["url"].text()?.let { URL(it).openStream().use { s -> s.readBytes() } }
         val image = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-            ?: throw AiException("No se pudo leer la imagen que devolvió el modelo.")
+            ?: throw AiException(str(R.string.error_image_unreadable))
         return Generated(image, ((answer["usage"] as? JsonObject)?.get("cost") as? JsonPrimitive)?.doubleOrNull)
     }
 
@@ -136,7 +139,7 @@ open class OpenRouter(private val key: String) {
               whole object with its shadow and reflection. When the request names a group, look over the entire photo and list every
               instance, including tiny, distant, blurred or partly hidden ones; use one box for those that touch. When something is
               added, give the box it will occupy. Add boxes for whatever must change as a consequence.
-            - "label": names the change in Spanish, in at most four words.
+            - "label": names the change in ${str(R.string.language_for_ai)}, in at most four words.
             - "instruction": the brief, in English, in at most 150 words, written for this photo and not in general terms. Say what to
               change, where it is (in words, never coordinates) and how it should look when done: light, color, texture, sharpness.
               Name every instance, even partly hidden ones, and what becomes of the things that depended on them, including each new
@@ -176,7 +179,7 @@ open class OpenRouter(private val key: String) {
             - "none": what is asked for is not in the photo.
             All coordinates are integers from 0 to 1000. "box" fits the visible region tightly. "inside" has 1 to 4 points spread over the region, clearly on it
             and away from its edges, at least one in each part that differs in color or lighting. "outside" has 0 to 3 points inside the box that belong to something else that could be confused with the region.
-            "label" names the selection in Spanish, in at most three words, in lowercase and without an article.
+            "label" names the selection in ${str(R.string.language_for_ai)}, in at most three words, in lowercase and without an article.
         """.trimIndent()
         return parseSelection(chat(model, system, "Select: $wish", listOf(photo), 0.0, effort = "low"))
     }
@@ -226,7 +229,7 @@ open class OpenRouter(private val key: String) {
             }
         }
         val choice = (request("chat/completions", body)["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
-        return (choice?.get("message") as? JsonObject)?.get("content").text() ?: throw AiException("El modelo no devolvió una respuesta.")
+        return (choice?.get("message") as? JsonObject)?.get("content").text() ?: throw AiException(str(R.string.error_no_answer))
     }
 
     /** Modelos que pueden editar una foto de referencia. */
@@ -247,7 +250,7 @@ open class OpenRouter(private val key: String) {
         val c = URL("$BASE/$path").openConnection() as HttpURLConnection
         open += c
         try {
-            if (aborted) throw AiException("Cancelado")
+            if (aborted) throw AiException(str(R.string.error_cancelled))
             c.connectTimeout = 20_000
             c.readTimeout = 300_000
             c.setRequestProperty("Authorization", "Bearer $key")
@@ -262,14 +265,14 @@ open class OpenRouter(private val key: String) {
             val text = (if (code in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes().decodeToString() }.orEmpty()
             val parsed = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
             val error = parsed?.get("error") as? JsonObject
-            if (code !in 200..299 || error != null) throw AiException(explain(code, error))
-            return parsed ?: throw AiException("OpenRouter envió una respuesta que no se pudo leer.")
+            if (code !in 200..299 || error != null) throw AiException(explain(code, error), IOException("HTTP $code"))
+            return parsed ?: throw AiException(str(R.string.error_answer_unreadable))
         } catch (e: AiException) {
             throw e
         } catch (e: java.net.SocketTimeoutException) {
-            throw AiException("El modelo tardó demasiado en responder. Inténtalo de nuevo.")
+            throw AiException(str(R.string.error_timeout), e)
         } catch (e: IOException) {
-            throw AiException("No hay conexión con OpenRouter. Revisa tu internet.")
+            throw AiException(str(R.string.error_offline), e)
         } finally {
             open -= c
             c.disconnect()
@@ -280,15 +283,15 @@ open class OpenRouter(private val key: String) {
         val detail = error?.get("message").text()
         val limit = (error?.get("metadata") as? JsonObject)?.get("limit_source").text()
         return when {
-            code == 401 -> "La clave de OpenRouter no es válida. Revísala en Ajustes."
-            limit == "openrouter_in_flight_budget" -> "OpenRouter aún está cobrando otras imágenes. Espera un momento."
-            limit == "openrouter_key_limit" -> "Tu clave llegó a su límite de gasto en OpenRouter."
-            code == 402 -> "Tu cuenta de OpenRouter no tiene saldo suficiente."
-            detail?.contains(REFUSED) == true -> "El modelo rechazó este pedido por sus normas de contenido."
-            code == 404 -> "Ese modelo no está disponible para tu cuenta. Elige otro."
-            code == 413 -> "La foto es demasiado grande para este modelo."
-            code == 429 -> "Demasiadas solicitudes seguidas. Espera un momento."
-            else -> "OpenRouter respondió con un error" + (detail?.let { ": ${it.take(160)}" } ?: " ($code).")
+            code == 401 -> str(R.string.error_key)
+            limit == "openrouter_in_flight_budget" -> str(R.string.error_in_flight)
+            limit == "openrouter_key_limit" -> str(R.string.error_key_limit)
+            code == 402 -> str(R.string.error_balance)
+            detail?.contains(REFUSED) == true -> str(R.string.error_refused)
+            code == 404 -> str(R.string.error_model_unavailable)
+            code == 413 -> str(R.string.error_too_big)
+            code == 429 -> str(R.string.error_too_many)
+            else -> detail?.let { str(R.string.error_detail, it.take(160)) } ?: str(R.string.error_code, code)
         }
     }
 
@@ -312,7 +315,7 @@ open class OpenRouter(private val key: String) {
             val start = text.indexOf('{')
             val end = text.lastIndexOf('}')
             val o = runCatching { json.parseToJsonElement(text.substring(start, end + 1)).jsonObject }.getOrNull()
-                ?: throw AiException("El modelo no devolvió ajustes válidos. Inténtalo de nuevo.")
+                ?: throw AiException(str(R.string.error_bad_suggestion))
             // Algunos modelos envuelven la respuesta en otro objeto.
             val flat = if (o.values.any { it is JsonPrimitive }) o else o.values.filterIsInstance<JsonObject>().firstOrNull() ?: o
             val allowed = SUGGESTABLE.associateBy { it.key }
@@ -322,7 +325,7 @@ open class OpenRouter(private val key: String) {
                 val n = (v as? JsonPrimitive)?.floatOrNull ?: continue
                 look = look.set(p, n.coerceIn(p.min, p.max))
             }
-            if (look.values.isEmpty()) throw AiException("El modelo no propuso ningún cambio.")
+            if (look.values.isEmpty()) throw AiException(str(R.string.error_empty_suggestion))
             return edit.withLook(look)
         }
 
@@ -338,7 +341,7 @@ open class OpenRouter(private val key: String) {
 
         fun parseTarget(text: String): Target {
             val o = runCatching { json.parseToJsonElement(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1)).jsonObject }.getOrNull()
-                ?: throw AiException("No se pudo ubicar la zona. Píntala sobre la foto.")
+                ?: throw AiException(str(R.string.error_zone))
             val kind = when (o["target"].text()) {
                 "subject" -> Target.Kind.Subject
                 "background" -> Target.Kind.Background
@@ -350,14 +353,14 @@ open class OpenRouter(private val key: String) {
                 val v = (b as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.floatOrNull?.div(1000f)?.coerceIn(0f, 1f) }
                 if (v == null || v.size != 4 || v[2] - v[0] < 0.004f || v[3] - v[1] < 0.004f) null else Target.Box(v[1], v[0], v[3], v[2])
             }
-            if (kind == Target.Kind.Area && boxes.isEmpty()) throw AiException("No encontré esa zona en la foto. Píntala sobre la foto.")
+            if (kind == Target.Kind.Area && boxes.isEmpty()) throw AiException(str(R.string.error_zone_missing))
             return Target(kind, boxes, o["label"].text().orEmpty().take(40), o["instruction"].text().orEmpty().trim().take(1400),
                 keepSubject = (o["keep_subject"] as? JsonPrimitive)?.booleanOrNull ?: false, light = (o["relight"] as? JsonPrimitive)?.booleanOrNull ?: false)
         }
 
         fun parseSelection(text: String): Selection {
             val o = runCatching { json.parseToJsonElement(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1)).jsonObject }.getOrNull()
-                ?: throw AiException("No se entendió la respuesta del modelo. Inténtalo de nuevo.")
+                ?: throw AiException(str(R.string.error_not_understood))
             val label = o["label"].text().orEmpty().take(30)
             fun numbers(e: JsonElement?) = (e as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.floatOrNull?.div(1000f)?.coerceIn(0f, 1f) }.orEmpty()
             fun points(e: JsonElement?) = (e as? JsonArray).orEmpty().map(::numbers).filter { it.size == 2 }.map { Pt(it[1], it[0]) }
@@ -373,7 +376,7 @@ open class OpenRouter(private val key: String) {
                 "sky" -> Target.Kind.Sky
                 else -> Target.Kind.Area
             }
-            if (kind == Target.Kind.Area && hints.isEmpty()) throw AiException("No encontré eso en la foto. Descríbelo de otra forma.")
+            if (kind == Target.Kind.Area && hints.isEmpty()) throw AiException(str(R.string.error_select_missing))
             return Selection(kind, hints, label)
         }
 

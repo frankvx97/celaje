@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Contraluz es un editor de fotos para Android en Kotlin y Jetpack Compose. La interfaz, los comentarios, los commits y las PR van en español.
+Contraluz es un editor de fotos para Android en Kotlin y Jetpack Compose. Los comentarios, los commits y las PR van en español. La interfaz está en español y en inglés.
 
 ## Comandos
 
@@ -42,7 +42,15 @@ El job de emulador de GitHub tarda unos 13 minutos por empujón. En un Mac con A
 4. Mira las capturas de `shots/` cuando cambie la interfaz: `TourTest` comprueba el recorrido, no el aspecto.
 5. Empuja cuando lo anterior pase. Junta los arreglos en un solo empujón: cada uno cancela y reinicia el job.
 
-`TourTest` y `tools/emulator_tests.sh` buscan los controles por su texto o su `contentDescription`. Si cambias uno, actualízalos.
+`TourTest` (en español) y `tools/emulator_tests.sh` (en inglés) buscan los controles por su texto o su `contentDescription`. Si cambias uno, actualízalos.
+
+## Textos en dos idiomas
+
+Ningún texto de la interfaz se escribe en el código. Agrégalo en `res/values/strings.xml` (inglés, también para los demás idiomas) y en `res/values-es/strings.xml`, y léelo con `str(R.string.…)`, que sirve dentro y fuera de Compose (`Texts.kt`). `TextsTest` falla si falta uno de los dos o si quedó español en el código, y `EnglishTest` recorre los paneles en inglés. La bitácora técnica (`Diary`, `Log`) sigue en español.
+
+Las descripciones de los modelos recomendados van en los dos idiomas dentro de `assets/models.json`. Los nombres y grupos de los presets incluidos son parte del id que guardan las ediciones: se quedan en español en el código y se traducen al mostrarlos.
+
+El README principal es el inglés; `README.es.md` dice lo mismo en español. Cambia los dos a la vez.
 
 ## Arquitectura
 

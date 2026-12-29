@@ -46,8 +46,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.celaje.R
 import app.celaje.model.Lens
 import app.celaje.model.Params
+import app.celaje.str
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -62,7 +64,7 @@ internal fun BlurPanel(m: EditorModel) {
     val distances = m.distances
     if (distances == null) return Measuring(m)
     Scroll {
-        Slide(m, Params.lensBlur, "Cantidad de desenfoque")
+        Slide(m, Params.lensBlur, str(R.string.blur_amount))
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val chosen = m.edit[Params.lens].toInt()
             for (l in Lens.entries) LensButton(l, l.ordinal == chosen, Modifier.weight(1f)) { m.apply(m.edit.set(Params.lens, l.ordinal.toFloat())) }
@@ -71,14 +73,14 @@ internal fun BlurPanel(m: EditorModel) {
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Zona nítida", style = MaterialTheme.typography.bodyMedium, color = Ink.text, modifier = Modifier.weight(1f))
-            Chip(if (m.hasSubject) "Sujeto" else "Auto", m.edit[Params.focus] < 0f && !m.picking, icon = Icons.Rounded.Person) { m.autoFocus() }
-            Chip("Elegir punto", m.picking, icon = Icons.Rounded.CenterFocusStrong) { m.picking = !m.picking }
+            Text(str(R.string.focus_range), style = MaterialTheme.typography.bodyMedium, color = Ink.text, modifier = Modifier.weight(1f))
+            Chip(if (m.hasSubject) str(R.string.subject) else str(R.string.automatic), m.edit[Params.focus] < 0f && !m.picking, icon = Icons.Rounded.Person) { m.autoFocus() }
+            Chip(str(R.string.focus_spot), m.picking, icon = Icons.Rounded.CenterFocusStrong) { m.picking = !m.picking }
         }
         ZoneSelector(distances, m.focusZone, { m.begin() }, { m.change(m.withFocus(it)) }, { m.commit() })
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-            Text("Cerca", style = MaterialTheme.typography.labelSmall, color = Ink.soft, modifier = Modifier.weight(1f))
-            Text("Lejos", style = MaterialTheme.typography.labelSmall, color = Ink.soft)
+            Text(str(R.string.near), style = MaterialTheme.typography.labelSmall, color = Ink.soft, modifier = Modifier.weight(1f))
+            Text(str(R.string.far), style = MaterialTheme.typography.labelSmall, color = Ink.soft)
         }
     }
 }
@@ -91,10 +93,10 @@ private fun Measuring(m: EditorModel) = Column(
 ) {
     if (m.detecting) CircularProgressIndicator(Modifier.size(30.dp), color = Ink.accent, trackColor = Ink.line, strokeCap = StrokeCap.Round)
     Text(
-        if (m.detecting) "Midiendo a qué distancia está cada cosa" else "No se pudo medir la profundidad de esta foto",
+        if (m.detecting) str(R.string.measuring) else str(R.string.measuring_failed),
         style = MaterialTheme.typography.bodyMedium, color = Ink.soft, textAlign = TextAlign.Center,
     )
-    if (!m.detecting) QuietButton("Reintentar", icon = Icons.Rounded.Refresh) { m.detect() }
+    if (!m.detecting) QuietButton(str(R.string.retry), icon = Icons.Rounded.Refresh) { m.detect() }
 }
 
 @Composable
@@ -159,8 +161,8 @@ internal fun ZoneSelector(
         Modifier
             .fillMaxWidth()
             .semantics {
-                contentDescription = "Zona nítida"
-                stateDescription = "De ${((1f - zone.endInclusive) * 100).roundToInt()} a ${((1f - zone.start) * 100).roundToInt()}, donde 0 es lo más cercano"
+                contentDescription = str(R.string.focus_range)
+                stateDescription = str(R.string.focus_range_state, ((1f - zone.endInclusive) * 100).roundToInt(), ((1f - zone.start) * 100).roundToInt())
             }
             .pointerInput(Unit) {
                 awaitEachGesture {
