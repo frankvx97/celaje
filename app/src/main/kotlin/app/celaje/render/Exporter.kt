@@ -16,9 +16,10 @@ object Exporter {
     private const val TILE = 1024
 
     fun render(
-        assets: AssetManager, photo: Bitmap, edit: Edit, ai: AiMaps?, maxSide: Int?,
+        assets: AssetManager, photo: Bitmap, asked: Edit, ai: AiMaps?, maxSide: Int?,
         disposable: Boolean = false, progress: (Float) -> Unit = {},
     ): Bitmap = OffscreenContext().use {
+        val edit = asked.copy(crop = Geometry.settle(photo.width, photo.height, asked.crop))
         val healed = Healer.apply(photo, edit.heals)
         val r = PhotoRenderer(assets)
         r.setPhoto(healed, Analysis.of(healed))

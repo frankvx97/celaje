@@ -3,6 +3,9 @@ package app.celaje.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -24,23 +27,23 @@ import kotlinx.coroutines.delay
 
 /**
  * Muestra el pincel a su tamaño real: el relleno se desvanece igual que el trazo y el círculo punteado
- * marca hasta dónde pinta con toda su fuerza. [radius] va en píxeles y [softness] de 0 a 1.
+ * marca hasta dónde pinta con toda su fuerza. [radius] va en píxeles; [softness] y [opacity], de 0 a 1.
  */
 @Composable
-fun BrushPreview(radius: Float, softness: Float, visible: Boolean, modifier: Modifier = Modifier, color: Color = Ink.accent) {
+fun BrushPreview(radius: Float, softness: Float, visible: Boolean, modifier: Modifier = Modifier, color: Color = Ink.accent, opacity: Float = 1f) {
     val show by animateFloatAsState(if (visible) 1f else 0f, tween(if (visible) 80 else 350), label = "pincel")
     if (show == 0f) return
-    Canvas(modifier.semantics { contentDescription = "Vista previa del pincel" }) { brush(center, radius, softness, color, show, fill = true) }
+    Canvas(modifier.semantics { contentDescription = "Vista previa del pincel" }) { brush(center, radius, softness, color, show, fill = opacity) }
 }
 
-/** Contorno del pincel, con su relleno si hace falta. */
-fun DrawScope.brush(at: Offset, radius: Float, softness: Float, color: Color, alpha: Float = 1f, fill: Boolean = false) {
+/** Contorno del pincel, con un relleno de opacidad [fill] si hace falta. */
+fun DrawScope.brush(at: Offset, radius: Float, softness: Float, color: Color, alpha: Float = 1f, fill: Float = 0f) {
     if (radius < 0.5f) return
     val inner = 1f - softness.coerceIn(0.02f, 1f)
-    if (fill) {
+    if (fill > 0f) {
         val stops = Array(STOPS + 1) {
             val t = it / STOPS.toFloat()
-            t to color.copy(alpha = 0.62f * alpha * (1f - Filters.smoothstep(inner, 1f, t)))
+            t to color.copy(alpha = 0.62f * fill * alpha * (1f - Filters.smoothstep(inner, 1f, t)))
         }
         drawCircle(Brush.radialGradient(*stops, center = at, radius = radius), radius, at)
     }
@@ -56,10 +59,20 @@ private const val STOPS = 16
 
 private val SIZE = Param("brush.size", "Tamaño del pincel", 2f, 100f, default = 20f)
 private val SOFT = Param("brush.soft", "Difuminado", 0f, 100f, default = 70f)
+private val OPACITY = Param("brush.opacity", "Opacidad", 5f, 100f, default = 100f)
 
-/** Tamaño y difuminado del pincel. Mientras se ajustan, el pincel se ve sobre la foto. */
+/** El trazo se hace más grueso al presionar más. Solo aparece si la pantalla tiene un lápiz que lo mide. */
 @Composable
-fun BrushControls(m: EditorModel) {
+fun PressureChip(m: EditorModel) {
+    if (m.hasPressurePen) Chip("Presión del lápiz", m.pressing, icon = Icons.Rounded.Edit) { m.setPressure(!m.pressing) }
+}
+
+/**
+ * Tamaño, difuminado y opacidad del pincel. Mientras se ajustan, el pincel se ve sobre la foto. Al marcar una
+ * zona para la IA no hay opacidad: la zona solo indica dónde.
+ */
+@Composable
+fun BrushControls(m: EditorModel, opacity: Boolean = true) {
     LaunchedEffect(Unit) {
         // Al empezar a pintar se muestra un momento, para saber con qué se va a pintar.
         m.brushShown = true
@@ -70,5 +83,9 @@ fun BrushControls(m: EditorModel) {
     val show = remember(m) { { m.brushShown = true } }
     val hide = remember(m) { { m.brushShown = false } }
     ParamSlider(SIZE, m.brushSize * 400f, show, { m.brushSize = it / 400f }, hide)
-    ParamSlider(SOFT, (1f - m.brushHard) * 100f, show, { m.brushHard = 1f - it / 100f }, hide)
+    // Lado a lado, para que todo el pincel quepa en el panel sin desplazarlo.
+    Row {
+        ParamSlider(SOFT, (1f - m.brushHard) * 100f, show, { m.brushHard = 1f - it / 100f }, hide, Modifier.weight(1f))
+        if (opacity) ParamSlider(OPACITY, m.brushOpacity * 100f, show, { m.brushOpacity = it / 100f }, hide, Modifier.weight(1f))
+    }
 }

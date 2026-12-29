@@ -5,7 +5,7 @@
 
 uniform sampler2D uSrc;          // foto original (sRGB codificado, con mipmaps)
 uniform sampler2D uAi;           // R: cercanía (0 lejos, 1 cerca)  G: sujeto
-uniform highp sampler2DArray uMaskTex; // R: valor o suma  G: resta
+uniform highp sampler2DArray uMaskTex; // Contorno: valor y detalle del borde. Pincel: ver MaskRaster.kt
 uniform float uAspect;           // ancho / alto de la foto original
 uniform int uMaskCount;
 uniform int uMaskEnd[MAX_MASKS];   // paso en el que termina cada máscara; ver MaskProgram.kt
@@ -14,6 +14,11 @@ uniform vec4 uStepA[MAX_STEPS];
 uniform vec4 uLocal[MAX_MASKS * LOCALS / 4];
 
 float localValue(int mask, int k) { return uLocal[mask * (LOCALS / 4) + k / 4][k % 4]; }
+
+// Los mismos valores que en PhotoRenderer.kt, SceneAnalyzer.kt y SkyMatte.kt.
+const float EDGE_MAX = 8.0;
+const float MAP_SIDE = 1024.0;
+const vec3 SKY_GUIDE = vec3(0.1, 0.3, 0.6);
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
@@ -81,16 +86,27 @@ float shapeValue(int type, vec4 a, vec2 b, vec2 uv, vec3 srcEnc) {
     return m;
 }
 
+// Contorno detectado. Donde su borde sigue al brillo de la foto (G), se afina con el píxel exacto: así una rama
+// más fina que un píxel de la máscara también se separa del cielo.
+float outlineValue(float layer, vec2 uv, vec3 srcEnc) {
+    vec2 m = textureLod(uMaskTex, vec3(uv, layer), 0.0).rg;
+    if (m.g < 0.004) return m.r;
+    vec2 size = vec2(textureSize(uSrc, 0));
+    float lod = max(log2(max(size.x, size.y) / MAP_SIDE), 0.0);
+    float detail = dot(srcEnc - textureLod(uSrc, uv, lod).rgb, SKY_GUIDE);
+    return clamp(m.r + m.g * EDGE_MAX * detail, 0.0, 1.0);
+}
+
 // Valor 0..1 de la máscara i: ejecuta sus pasos sobre una pila de cuatro valores (x es el último).
 float maskValue(int i, vec2 uv, vec3 srcEnc) {
     vec4 st = vec4(0.0);
     for (int k = i == 0 ? 0 : uMaskEnd[i - 1]; k < uMaskEnd[i]; k++) {
         int code = int(uStep[k].x + 0.5);
-        if (code == 0) st = vec4(textureLod(uMaskTex, vec3(uv, uStep[k].y), 0.0).r, st.xyz);
+        if (code == 0) st = vec4(outlineValue(uStep[k].y, uv, srcEnc), st.xyz);
         else if (code < 10) st = vec4(shapeValue(code, uStepA[k], uStep[k].zw, uv, srcEnc), st.xyz);
         else if (code == 10) {
             vec2 r = textureLod(uMaskTex, vec3(uv, uStep[k].y), 0.0).rg;
-            st.x = max(st.x, r.r) * (1.0 - r.g);
+            st.x = mix(r.r, 1.0 - r.g, st.x);
         }
         else if (code == 11) st.x = 1.0 - st.x;
         else {

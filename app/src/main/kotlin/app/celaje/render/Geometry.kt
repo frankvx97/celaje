@@ -86,13 +86,44 @@ object Geometry {
     /** Verdadero si el encuadre queda completo dentro de la foto. */
     fun fits(srcW: Int, srcH: Int, c: Crop): Boolean {
         val m = outToSrc(srcW, srcH, c)
-        val e = 1e-3f
+        // Solo el error de redondeo: con más, asomaría una línea negra en el borde de la foto exportada.
+        val e = 1e-5f
         for (p in CORNERS) {
             if (m.weight(p.x, p.y) <= 0.05) return false
             val q = m.map(p.x, p.y)
             if (q.x < -e || q.y < -e || q.x > 1 + e || q.y > 1 + e) return false
         }
         return true
+    }
+
+    /** El encuadre sin nada fuera de la foto. Los guardados por versiones anteriores podían salirse un 0,1 %. */
+    fun settle(srcW: Int, srcH: Int, c: Crop): Crop = when {
+        fits(srcW, srcH, c) -> c
+        c.angle == 0f && c.perspV == 0f && c.perspH == 0f ->
+            c.copy(l = c.l.coerceIn(0f, 1f), t = c.t.coerceIn(0f, 1f), r = c.r.coerceIn(0f, 1f), b = c.b.coerceIn(0f, 1f))
+        else -> shrinkToFit(srcW, srcH, c)
+    }
+
+    /**
+     * Lo más lejos que se puede llevar el encuadre de [from] hacia [to] sin salirse de la foto. Con [slide], lo que
+     * no cabe en un sentido no frena el otro: el encuadre resbala por el borde. Sin él se conserva la proporción.
+     */
+    fun approach(srcW: Int, srcH: Int, from: Crop, to: Crop, slide: Boolean): Crop {
+        fun toward(a: Crop, b: Crop): Crop {
+            if (fits(srcW, srcH, b)) return b
+            fun mix(s: Float) = b.copy(l = a.l + (b.l - a.l) * s, t = a.t + (b.t - a.t) * s, r = a.r + (b.r - a.r) * s, b = a.b + (b.b - a.b) * s)
+            var lo = 0f
+            var hi = 1f
+            repeat(16) {
+                val mid = (lo + hi) / 2
+                if (fits(srcW, srcH, mix(mid))) lo = mid else hi = mid
+            }
+            return if (lo == 0f) a else mix(lo)
+        }
+        val near = toward(from, to)
+        if (!slide || near == to) return near
+        val side = toward(near, near.copy(l = to.l, r = to.r))
+        return toward(side, side.copy(t = to.t, b = to.b))
     }
 
     /** Reduce el encuadre alrededor de su centro hasta que no asome ninguna esquina vacía. */

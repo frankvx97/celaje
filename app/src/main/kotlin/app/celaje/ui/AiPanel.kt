@@ -270,8 +270,9 @@ private fun PaintPanel(m: EditorModel) = Column {
         Chip("Rodear", s.pen == Pen.Lasso, icon = Icons.Rounded.Gesture) { if (s.pen != Pen.Lasso) s.pickPen(Pen.Lasso) }
         Chip("Borrar", s.erasing) { s.erasing = !s.erasing }
         Chip("Borde exacto", s.exact) { s.exact = !s.exact }
+        if (s.pen == Pen.Paint) PressureChip(m)
     }
-    if (s.pen == Pen.Paint) BrushControls(m)
+    if (s.pen == Pen.Paint) BrushControls(m, opacity = false)
     Spacer(Modifier.height(8.dp))
 }
 
@@ -308,6 +309,7 @@ private fun RetouchPanel(m: EditorModel) = Column {
         Chip("Mostrar cambio", !s.erasing) { s.erasing = false }
         Chip("Volver a la original", s.erasing) { s.erasing = true }
         Chip("Ver máscara", s.showMask, icon = Icons.Rounded.Visibility) { s.showMask = !s.showMask }
+        PressureChip(m)
     }
     BrushControls(m)
     val layer = m.edit.layers.find { it.id == s.retouching }

@@ -12,6 +12,7 @@ import app.celaje.model.Params
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.cos
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
@@ -92,7 +93,7 @@ class PhotoRenderer(assets: AssetManager) {
     fun setAi(maps: AiMaps?) {
         ai = maps
         blurKey = null
-        for (i in layerOwner.indices) if (layerOwner[i] == MaskSource.Subject || layerOwner[i] == MaskSource.Sky) layerOwner[i] = null
+        for (i in layerOwner.indices) if (layerOwner[i] is MaskSource.Subject || layerOwner[i] is MaskSource.Sky) layerOwner[i] = null
         val m = maps ?: return
         val buf = ByteBuffer.allocateDirect(m.w * m.h * 2).order(ByteOrder.nativeOrder())
         for (i in 0 until m.w * m.h) {
@@ -253,16 +254,17 @@ class PhotoRenderer(assets: AssetManager) {
                     layerData.clear()
                     layerData.put(r.px)
                 }
-                else -> {
+                is MaskSource.Outline -> {
                     if (layerOwner[i] == s) return@forEachIndexed
-                    fill(
-                        when (s) {
-                            MaskSource.Subject -> ai?.subject
-                            MaskSource.Sky -> ai?.sky
-                            is MaskSource.Area -> AreaCodec.decode(s.data)
-                            else -> null
-                        },
-                    )
+                    val raw = when (s) {
+                        is MaskSource.Subject -> ai?.subject
+                        is MaskSource.Sky -> ai?.sky
+                        is MaskSource.Area -> area(s.data)
+                    }
+                    // Al mover el borde, el detalle fino del cielo deja de coincidir con la foto: se retira poco a poco.
+                    val moved = max(abs(s.grow), s.smooth * SMOOTH_REACH) * max(raw?.w ?: 0, raw?.h ?: 0)
+                    val exact = if (s is MaskSource.Sky) 1f - moved / 2f else 0f
+                    fill(raw?.let { refine(it, s) }, ai?.skyEdge?.takeIf { exact > 0f }?.map { it * exact })
                 }
             }
             layerOwner[i] = s
@@ -277,9 +279,25 @@ class PhotoRenderer(assets: AssetManager) {
         }
     }
 
-    private fun fill(p: Plane?) {
+    private var lastArea: Pair<String, Plane?>? = null
+
+    /** El último contorno descomprimido se guarda: mientras se ajusta su borde se usa muchas veces. */
+    private fun area(data: String): Plane? =
+        (lastArea?.takeIf { it.first == data } ?: (data to AreaCodec.decode(data)).also { lastArea = it }).second
+
+    private fun refine(p: Plane, s: MaskSource.Outline): Plane {
+        val side = max(p.w, p.h)
+        return Filters.soften(Filters.grow(p, s.grow * side), s.smooth * SMOOTH_REACH * side)
+    }
+
+    /** Pone [p] en el primer canal y [edge], si lo hay, en el segundo. */
+    private fun fill(p: Plane?, edge: Plane?) {
         val out = ByteArray(layerData.capacity())
-        p?.resize(MaskRaster.SIZE, MaskRaster.SIZE)?.d?.forEachIndexed { i, v -> out[i * 2] = (v.coerceIn(0f, 1f) * 255f + 0.5f).toInt().toByte() }
+        fun put(q: Plane?, channel: Int, scale: Float) = q?.resize(MaskRaster.SIZE, MaskRaster.SIZE)?.d?.forEachIndexed { i, v ->
+            out[i * 2 + channel] = ((v / scale).coerceIn(0f, 1f) * 255f + 0.5f).toInt().toByte()
+        }
+        put(p, 0, 1f)
+        put(edge, 1, EDGE_MAX)
         layerData.clear()
         layerData.put(out)
     }
@@ -396,6 +414,10 @@ class PhotoRenderer(assets: AssetManager) {
         val FULL = View(0f, 0f, 1f, 1f)
         /** Radio del desenfoque máximo, como fracción del lado largo. */
         private const val MAX_BLUR = 0.035f
+        /** Valor de skyEdge que ocupa todo el canal. Tiene que coincidir con EDGE_MAX en common.glsl. */
+        const val EDGE_MAX = 8f
+        /** Desenfoque del borde de una máscara con el suavizado al máximo, como fracción del lado largo. */
+        private const val SMOOTH_REACH = 0.01f
         /** Croma que suma el teñido de una máscara a toda su fuerza. */
         private const val TINT_REACH = 0.16f
 
