@@ -9,6 +9,7 @@ La app de iPhone es la misma que la de Android: compila los archivos de `app/src
 | `src/iosMain/kotlin/app/celaje` | Lo mismo que hay en `src/android`, para iOS: un archivo por cada uno, con las mismas funciones. |
 | `src/iosMain/kotlin/base` | Las clases de Android y de Java que usa el código compartido (`Bitmap`, `File`, `Uri`…), hechas con lo que trae iOS. Solo tienen lo que hace falta. |
 | `src/iosMain/kotlin/alias` | Lo que en Android no necesita importarse, para cada paquete. |
+| `res` | Los pocos textos que en iOS dicen otra cosa. |
 | `shaders` | Los shaders de Android traducidos a Metal por `tools/metal_shaders.py`. |
 | `Contraluz` | La app de Xcode: el arranque en Swift, ONNX Runtime y el icono. |
 | `src/pruebas`, `ContraluzUITests` | Las pruebas. `src/publicar` las reemplaza por nada en la versión que se publica. |

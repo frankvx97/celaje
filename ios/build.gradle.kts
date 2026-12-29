@@ -17,11 +17,20 @@ val published = providers.gradleProperty("contraluz.version").orElse(appVersion)
 /** Pasa los textos de Android (res/values) a Kotlin, para que las dos apps digan exactamente lo mismo. */
 abstract class GenerateTexts : DefaultTask() {
     @get:InputDirectory abstract val res: DirectoryProperty
+    /** Los que en iOS dicen otra cosa. */
+    @get:InputDirectory abstract val own: DirectoryProperty
     @get:Input abstract val version: Property<String>
     @get:OutputDirectory abstract val out: DirectoryProperty
 
     private fun read(folder: String): Pair<Map<String, String>, Map<String, Map<String, String>>> {
-        val root = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(res.file("$folder/strings.xml").get().asFile).documentElement
+        val (all, many) = read(res, folder)
+        val (mine, manyMine) = read(own, folder)
+        check(all.keys.containsAll(mine.keys) && many.keys.containsAll(manyMine.keys)) { "ios/res tiene textos que no están en app/src/main/res" }
+        return all + mine to many + manyMine
+    }
+
+    private fun read(from: DirectoryProperty, folder: String): Pair<Map<String, String>, Map<String, Map<String, String>>> {
+        val root = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(from.file("$folder/strings.xml").get().asFile).documentElement
         fun children(e: Element, tag: String) = e.getElementsByTagName(tag).let { l -> (0 until l.length).map { l.item(it) as Element } }
         return children(root, "string").associate { it.getAttribute("name") to plain(it.textContent) } to
             children(root, "plurals").associate { p -> p.getAttribute("name") to children(p, "item").associate { it.getAttribute("quantity") to plain(it.textContent) } }
@@ -74,6 +83,7 @@ abstract class GenerateTexts : DefaultTask() {
 
 val generateTexts by tasks.registering(GenerateTexts::class) {
     res = shared.resolve("res")
+    own = rootDir.resolve("res")
     version = published
     out = layout.buildDirectory.dir("generated/textos")
 }
