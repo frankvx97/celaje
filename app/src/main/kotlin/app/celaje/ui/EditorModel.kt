@@ -15,10 +15,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.celaje.ContraluzApp
 import app.celaje.ai.AiException
+import app.celaje.ai.Extra
 import app.celaje.ai.OpenRouter
 import app.celaje.ai.Target
 import app.celaje.data.ExportOptions
 import app.celaje.data.Photos
+import app.celaje.model.Changes
 import app.celaje.model.Crop
 import app.celaje.model.Edit
 import app.celaje.model.Heal
@@ -26,11 +28,14 @@ import app.celaje.model.Layer
 import app.celaje.model.Mask
 import app.celaje.model.MaskKind
 import app.celaje.model.MaskOp
+import app.celaje.model.Param
 import app.celaje.model.Params
 import app.celaje.model.Preset
 import app.celaje.model.Presets
 import app.celaje.model.Pt
+import app.celaje.model.Step
 import app.celaje.model.Stroke
+import app.celaje.model.Timeline
 import app.celaje.render.AiMaps
 import app.celaje.render.Analysis
 import app.celaje.render.AreaCodec
@@ -63,7 +68,16 @@ import kotlin.math.min
 /** Herramientas del editor, en el orden de la barra. */
 enum class Tool(val label: String) {
     Presets("Presets"), Crop("Encuadre"), Light("Luz"), Color("Color"), Effects("Efectos"), Blur("Fondo"),
-    Masks("Máscaras"), Heal("Corregir"), Detail("Detalle"), Optics("Óptica"), Ai("IA")
+    Masks("Máscaras"), Heal("Corregir"), Detail("Detalle"), Optics("Óptica"), Ai("IA");
+
+    /** Ocupa el panel completo, sin la barra de herramientas, para dejarle más espacio a la foto. */
+    val alone get() = this == Masks || this == Ai
+}
+
+/** Grupos de ajustes dentro de una máscara. */
+enum class MaskModule(val label: String, val params: List<Param>) {
+    Shape("Forma", emptyList()), Light("Luz", Params.light), Color("Color", Params.localColor + Params.localTint + Params.localTintHue),
+    Effects("Efectos", Params.effects), Detail("Detalle", Params.localDetail), Optics("Óptica", Params.localOptics)
 }
 
 class EditorModel(app: Application) : AndroidViewModel(app) {
@@ -78,7 +92,12 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         private set
     var tool by mutableStateOf(Tool.Light)
         private set
-    var message by mutableStateOf<String?>(null)
+    /** A dónde se vuelve al cerrar una herramienta que ocupa todo el panel. */
+    private var lastTool = Tool.Light
+    /** El historial está abierto en lugar del panel de la herramienta. */
+    var history by mutableStateOf(false)
+        private set
+    var message by mutableStateOf<Toast?>(null)
     /** Texto del trabajo en curso; bloquea la edición mientras no sea nulo. */
     var busy by mutableStateOf<String?>(null)
         private set
@@ -103,6 +122,13 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     // Máscaras, pinceles y parches
     var maskId by mutableStateOf<Long?>(null)
+        private set
+    var maskModule by mutableStateOf(MaskModule.Light)
+        private set
+    /** Se está eligiendo qué máscara crear. */
+    var addingMask by mutableStateOf(false)
+    /** La tira flotante de máscaras está desplegada. */
+    var maskRail by mutableStateOf(true)
     var brushing by mutableStateOf(false)
     var erasing by mutableStateOf(false)
     var brushSize by mutableFloatStateOf(0.05f)
@@ -132,12 +158,13 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     val presetThumbs = mutableStateMapOf<String, Bitmap>()
     private var thumbsFor: Any? = null
 
-    private val undo = ArrayDeque<Edit>()
-    private val redo = ArrayDeque<Edit>()
-    var canUndo by mutableStateOf(false)
+    /** Pasos dados en la foto y puntos de restauración guardados. */
+    var timeline by mutableStateOf(Timeline())
         private set
-    var canRedo by mutableStateOf(false)
-        private set
+    val canUndo get() = timeline.canUndo
+    val canRedo get() = timeline.canRedo
+    val stepThumbs = mutableStateMapOf<Long, Bitmap>()
+    private var stepJob: Job? = null
     private var gesture: Edit? = null
 
     private var photo: Bitmap? = null
@@ -163,20 +190,27 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         maps = null
         zoom = 1f
         pan = Offset.Zero
-        undo.clear()
-        redo.clear()
-        syncHistory()
+        timeline = Timeline()
+        stepThumbs.clear()
         presetThumbs.clear()
         thumbsFor = null
         userPresets = store.userPresets()
         viewModelScope.launch {
             try {
-                val e = withContext(Dispatchers.IO) { store.load(source) }
+                val (e, past) = withContext(Dispatchers.IO) { store.load(source) to store.timeline(source) }
                 edit = e
+                // La edición pudo cambiar fuera del editor, por ejemplo al pegar ajustes en la galería.
+                timeline = when (val last = past.current?.edit) {
+                    e -> past
+                    null -> past.push(step(if (e.isIdentity) "Original" else "Edición guardada"))
+                    else -> past.push(step(Changes.describe(last, e)))
+                }
                 loadBase(e)
                 ready = true
+                captureStep()
             } catch (t: Throwable) {
-                message = "No se pudo abrir la foto. Puede que se haya movido o que el formato no sea compatible."
+                android.util.Log.e("Contraluz", "Abrir foto", t)
+                message = failure("No se pudo abrir la foto. Puede que se haya movido o que el formato no sea compatible.")
                 uri = null
             }
         }
@@ -232,42 +266,105 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         if (e.needsAi && e.layers == old.layers) detect()
     }
 
-    fun commit() {
+    /** Cierra el gesto en curso y lo anota en el historial. Sin [label], el nombre sale de lo que cambió. */
+    fun commit(label: String? = null) {
         val g = gesture ?: return
         gesture = null
         if (g == edit) return
-        undo.addLast(g)
-        if (undo.size > 100) undo.removeFirst()
-        redo.clear()
-        syncHistory()
+        record(label ?: Changes.describe(g, edit))
+    }
+
+    private fun record(label: String) {
+        timeline = timeline.push(step(label))
+        captureStep()
         save()
     }
 
+    private fun step(label: String) = Step(newId(), label, System.currentTimeMillis(), edit)
+
     /** Cambio de un solo paso. */
-    fun apply(e: Edit) {
+    fun apply(e: Edit, label: String? = null) {
         begin()
         change(e)
-        commit()
+        commit(label)
     }
 
-    private fun travel(from: ArrayDeque<Edit>, to: ArrayDeque<Edit>) {
-        val e = from.removeLastOrNull() ?: return
+    /** Pone la foto como estaba en un paso, sin perder los demás. */
+    fun goTo(index: Int) {
+        // Un gesto a medias se descarta: lo que se ve pasa a ser el paso elegido.
         gesture = null
+        val to = timeline.move(index)
+        val e = to.current?.edit ?: return
+        timeline = to
+        show(e)
+        save()
+    }
+
+    fun undo() = goTo(timeline.now - 1)
+    fun redo() = goTo(timeline.now + 1)
+
+    private fun show(e: Edit) {
         val old = edit
-        to.addLast(old)
-        syncHistory()
         if (e.masks.none { it.id == maskId }) selectMask(null)
         healIndex = null
         if (e.baseFile != old.baseFile) rebase(e) else change(e)
+    }
+
+    /** Guarda cómo está la foto ahora para poder volver a ella siempre. */
+    fun savePoint(name: String) {
+        val p = step(name.trim())
+        timeline = timeline.keep(p)
+        capture(p)
+        save()
+        message = success("Punto «${p.label}» guardado")
+    }
+
+    /** Vuelve a un punto guardado. Es un paso más del historial, así que se puede deshacer. */
+    fun restore(p: Step) {
+        if (p.edit == edit) return
+        show(p.edit)
+        record("Punto: ${p.label}")
+        message = success("La foto volvió a «${p.label}»")
+    }
+
+    fun renamePoint(p: Step, name: String) {
+        timeline = timeline.rename(p.id, name.trim())
         save()
     }
 
-    fun undo() = travel(undo, redo)
-    fun redo() = travel(redo, undo)
+    fun deletePoint(p: Step) {
+        timeline = timeline.forget(p.id)
+        stepThumbs.remove(p.id)
+        save()
+    }
 
-    private fun syncHistory() {
-        canUndo = undo.isNotEmpty()
-        canRedo = redo.isNotEmpty()
+    /** Miniatura del paso actual, cuando la foto ya se ve como quedó. */
+    private fun captureStep() {
+        stepJob?.cancel()
+        stepJob = timeline.current?.let(::capture)
+    }
+
+    private fun capture(s: Step): Job = viewModelScope.launch {
+        delay(300)
+        healJob?.join()
+        renderStep(s)
+    }
+
+    /** Dibuja la miniatura de [s] si la foto cargada tiene las mismas capas y parches. */
+    private suspend fun renderStep(s: Step) {
+        val u = uri ?: return
+        if (comparing || trial != null || s.edit.layers != edit.layers || s.edit.heals != edit.heals || s.edit.baseFile != edit.baseFile) return
+        val b = render { it.thumbnail(s.edit, 180) } ?: return
+        stepThumbs[s.id] = b
+        withContext(Dispatchers.IO) { runCatching { store.saveStepThumb(u, s, b) } }
+    }
+
+    /** Busca la miniatura de un paso: en memoria, guardada en el teléfono o dibujándola ahora. */
+    suspend fun loadStepThumb(s: Step) {
+        val u = uri ?: return
+        if (s.id in stepThumbs) return
+        val saved = withContext(Dispatchers.IO) { store.stepThumb(u, s) }
+        if (saved != null) stepThumbs[s.id] = saved else renderStep(s)
     }
 
     private fun rebase(e: Edit) {
@@ -275,7 +372,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         maps = null
         hasAi = false
         viewModelScope.launch {
-            runCatching { loadBase(e) }.onFailure { message = "No se pudo recuperar esa versión de la foto." }
+            runCatching { loadBase(e) }.onFailure { message = failure("No se pudo recuperar esa versión de la foto.") }
         }
     }
 
@@ -290,9 +387,15 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     private suspend fun saveNow() = saving.withLock {
         val u = uri ?: return@withLock
         val e = edit
+        val past = timeline
         val thumb = if (e.isIdentity) null else render { it.preview(e, 640) }
-        runCatching { withContext(Dispatchers.IO) { store.save(u, e, thumb) } }
-            .onFailure { if (it is CancellationException) throw it else message = "No se pudo guardar la edición. Revisa el espacio libre." }
+        runCatching {
+            withContext(Dispatchers.IO) {
+                store.save(u, e, thumb)
+                store.saveTimeline(u, past)
+            }
+        }
+            .onFailure { if (it is CancellationException) throw it else message = failure("No se pudo guardar la edición. Revisa el espacio libre.") }
         Unit
     }
 
@@ -307,6 +410,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
             if (ready) saveNow()
             withContext(Dispatchers.IO) { runCatching { store.pruneLayers() } }
             uri = null
+            studio.forget()
             ready = false
             selectTool(Tool.Light)
             done()
@@ -323,7 +427,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     // --- Vista ---
 
-    private val cropping get() = tool == Tool.Crop
+    val cropping get() = tool == Tool.Crop && !history
 
     /** Encuadre que se muestra: completo mientras se recorta. */
     fun shownCrop(): Crop = if (cropping) edit.crop.copy(l = 0f, t = 0f, r = 1f, b = 1f) else edit.crop
@@ -395,15 +499,37 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         return f * max(srcSize.first, srcSize.second) * imageRect().width / w
     }
 
-    fun selectTool(t: Tool) {
+    fun openHistory(on: Boolean) {
         commit()
-        tool = t
+        if (on) {
+            stopTools()
+            // Un resultado de IA sin aceptar no es parte de la foto: el historial muestra pasos reales.
+            studio.leave()
+            selectMask(null)
+        } else if (tool == Tool.Ai) studio.enter()
+        history = on
+    }
+
+    /** Cierra la herramienta que ocupa todo el panel y vuelve a la anterior. */
+    fun leaveTool() = selectTool(lastTool)
+
+    private fun stopTools() {
         brushShown = false
         brushing = false
         picking = false
         healIndex = null
+    }
+
+    fun selectTool(t: Tool) {
+        commit()
+        if (!tool.alone) lastTool = tool
+        tool = t
+        history = false
+        addingMask = false
+        stopTools()
         studio.leave()
-        if (t != Tool.Masks) selectMask(null)
+        stopTracing()
+        selectMask(null)
         if (t == Tool.Crop) {
             zoom = 1f
             pan = Offset.Zero
@@ -429,14 +555,14 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     fun findPreset(id: String?) = (userPresets + Presets.builtIn).find { it.id == id }
 
-    fun usePreset(p: Preset?) = apply(if (p == null) edit.withLook(Edit()) else p.applyTo(edit, 1f))
+    fun usePreset(p: Preset?) = apply(if (p == null) edit.withLook(Edit()) else p.applyTo(edit, 1f), p?.let { "Preset ${it.name}" })
 
     fun savePreset(name: String) {
         val look = edit.look()
         val p = Preset("mine/${System.currentTimeMillis()}", name.trim(), MINE, look.values, look.curves)
         userPresets = listOf(p) + userPresets
         store.saveUserPresets(userPresets)
-        message = "Preset «${p.name}» guardado"
+        message = success("Preset «${p.name}» guardado")
         if (tool == Tool.Presets) presetPreviews()
     }
 
@@ -446,26 +572,23 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         store.saveUserPresets(userPresets)
     }
 
-    fun auto() = analysis?.let { apply(AutoTune.apply(edit, it.stats)) }
+    fun auto() = analysis?.let { apply(AutoTune.apply(edit, it.stats), "Ajuste automático") }
 
     fun copyLook() {
         host.clipboard = edit.look()
-        message = "Ajustes copiados"
+        message = success("Ajustes copiados")
     }
 
     val canPaste get() = host.clipboard != null
 
-    fun pasteLook() { host.clipboard?.let { apply(edit.withLook(it)) } }
+    fun pasteLook() { host.clipboard?.let { apply(edit.withLook(it), "Ajustes pegados") } }
 
     fun reset() {
         selectMask(null)
         healIndex = null
         if (edit.baseFile == null) apply(Edit()) else {
-            undo.addLast(edit)
-            redo.clear()
-            syncHistory()
             rebase(Edit())
-            save()
+            record("Restablecer todo")
         }
     }
 
@@ -511,17 +634,36 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         overlay = false
         combining = null
         picking = mask?.kind == MaskKind.Color && mask?.a?.getOrNull(3) == 0f
+        maskModule = if (brushing || picking) MaskModule.Shape else MaskModule.Light
+        // Al entrar a una máscara la tira se recoge para no tapar la foto.
+        maskRail = id == null
+        if (id != null) addingMask = false
+    }
+
+    fun openModule(module: MaskModule) {
+        maskModule = module
+        if (module != MaskModule.Shape) {
+            brushing = false
+            picking = false
+        }
+    }
+
+    /** Miniatura de una máscara, o de una de sus partes, en blanco y negro. */
+    suspend fun maskThumb(k: Mask): Bitmap? {
+        val all = if (edit.masks.any { it.id == k.id }) edit.masks else listOf(k)
+        val bare = Edit(crop = edit.crop, masks = all.map { it.copy(values = emptyMap()) })
+        return render { it.maskPreview(bare, k.id, 144) }
     }
 
     fun addMask(kind: MaskKind) = addMask(newMask(kind))
 
     private fun addMask(m: Mask) {
         if (edit.masks.size >= PhotoRenderer.MAX_MASKS) {
-            message = "Puedes usar hasta ${PhotoRenderer.MAX_MASKS} máscaras por foto"
+            message = warning("Puedes usar hasta ${PhotoRenderer.MAX_MASKS} máscaras por foto")
             return
         }
         if (!MaskProgram.fits(edit.masks + m)) {
-            message = CROWDED
+            message = warning(CROWDED)
             return
         }
         apply(edit.copy(masks = edit.masks + m))
@@ -556,7 +698,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         val k = mask ?: return
         val next = k.combine(op, other, ::newId)
         if (!MaskProgram.fits(edit.masks.map { if (it.id == k.id) next else it })) {
-            message = CROWDED
+            message = warning(CROWDED)
             return
         }
         begin()
@@ -589,7 +731,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         // Lo que el teléfono ya sabe detectar no necesita conexión.
         SIMPLE[wish.trim().lowercase().removePrefix("el ").removePrefix("al ")]?.let { return use(named(it)) }
         val key = host.settings.apiKey ?: run {
-            message = "Agrega tu clave de OpenRouter en Ajustes para seleccionar con palabras"
+            message = warning("Agrega tu clave de OpenRouter en Ajustes para seleccionar con palabras")
             return
         }
         val source = uri
@@ -630,8 +772,10 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
             } catch (t: Throwable) {
                 android.util.Log.e("Contraluz", "Selección con palabras", t)
                 host.diary.note("Selección con palabras: ${t.javaClass.simpleName}")
-                message = if (t is OutOfMemoryError) "No hay memoria suficiente para trazar esta zona."
-                else (t as? AiException)?.message ?: "No se pudo completar la selección"
+                message = failure(
+                    if (t is OutOfMemoryError) "No hay memoria suficiente para trazar esta zona."
+                    else (t as? AiException)?.message ?: "No se pudo completar la selección",
+                )
             } finally {
                 if (traceApi === api) {
                     tracing = false
@@ -663,6 +807,10 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         val id = maskId ?: return
         change(edit.copy(masks = edit.masks.map { if (it.id == id) f(it) else it }))
     }
+
+    fun changeMask(id: Long, f: (Mask) -> Mask) = apply(edit.copy(masks = edit.masks.map { if (it.id == id) f(it) else it }))
+
+    fun duplicateMask(k: Mask) = addMask(k.copy(id = newId(), name = "${k.name} (copia)".take(30)))
 
     fun deleteMask(id: Long) {
         if (maskId == id) selectMask(null)
@@ -819,7 +967,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                         o to if (fresh) Analysis.of(o) else null
                     }
                 } catch (e: OutOfMemoryError) {
-                    message = "No hay memoria suficiente para este cambio"
+                    message = failure("No hay memoria suficiente para este cambio")
                     return@launch
                 }
                 if (photo !== b) return@launch
@@ -843,6 +991,16 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     }
 
     // --- Capas generadas ---
+
+    /** La foto tal como se ve ahora, para dibujar encima. */
+    suspend fun capture(side: Int): Bitmap? = render { it.preview(edit, side) }
+
+    /** Una copia de la foto original, sin ningún cambio. */
+    suspend fun original(side: Int): Bitmap? = withContext(Dispatchers.Default) {
+        val b = photo ?: return@withContext null
+        val k = min(1f, side / max(b.width, b.height).toFloat())
+        b.downscale((b.width * k).toInt(), (b.height * k).toInt()).let { if (it === b) it.copy(Bitmap.Config.ARGB_8888, false) else it }
+    }
 
     /** Muestra una capa sobre la foto sin guardarla en la edición. */
     fun tryLayer(l: Layer?) {
@@ -909,7 +1067,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         val key = store.mapsKey(u, edit)
         if (maps != null && mapsFor == key || detectJob?.isActive == true) return
         if (auto && host.scene.risky) {
-            message = "El análisis de la escena falló la última vez. Entra a Fondo para reintentarlo."
+            message = warning("El análisis de la escena falló la última vez. Entra a Fondo para reintentarlo.")
             return
         }
         val b = photo ?: return
@@ -926,7 +1084,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                 view?.withRenderer { it.setAi(m) }
             } catch (t: Throwable) {
                 android.util.Log.e("Contraluz", "Detección", t)
-                message = "No se pudo analizar la escena"
+                message = failure("No se pudo analizar la escena")
             } finally {
                 detecting = false
             }
@@ -954,7 +1112,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     private fun online(label: String, work: suspend (OpenRouter) -> Unit) {
         val key = host.settings.apiKey ?: run {
-            message = "Agrega tu clave de OpenRouter en Ajustes para usar esta función"
+            message = warning("Agrega tu clave de OpenRouter en Ajustes para usar esta función")
             return
         }
         if (busy != null) return
@@ -968,19 +1126,21 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
             } catch (t: Throwable) {
                 android.util.Log.e("Contraluz", "OpenRouter", t)
                 host.diary.note("IA en línea: ${t.javaClass.simpleName}")
-                message = if (t is OutOfMemoryError) "No hay memoria suficiente para editar esta foto con IA."
-                else (t as? AiException)?.message ?: "No se pudo completar la edición"
+                message = failure(
+                    if (t is OutOfMemoryError) "No hay memoria suficiente para editar esta foto con IA."
+                    else (t as? AiException)?.message ?: "No se pudo completar la edición",
+                )
             } finally {
                 busy = null
             }
         }
     }
 
-    fun aiSuggest(wish: String) = online("Pensando los ajustes…") { api ->
+    fun aiSuggest(wish: String, extras: List<Extra> = emptyList()) = online("Pensando los ajustes…") { api ->
         val base = render { it.preview(edit.withLook(Edit()).copy(masks = emptyList()), 1024) } ?: return@online
-        val e = withContext(Dispatchers.IO) { api.suggest(host.settings.textModel, wish, base, edit) }
-        apply(e)
-        message = "Listo. Puedes afinar cada control."
+        val e = withContext(Dispatchers.IO) { api.suggest(host.settings.textModel, wish, base, edit, extras) }
+        apply(e, "Estilo: ${wish.ifBlank { "automático" }.take(28)}")
+        message = success("Listo. Puedes afinar cada control.")
     }
 
     // --- Exportar ---
@@ -1000,8 +1160,10 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                 done(out)
             } catch (t: Throwable) {
                 android.util.Log.e("Contraluz", "Exportar", t)
-                message = if (t is OutOfMemoryError) "No hay memoria suficiente. Prueba con un tamaño menor."
-                else "No se pudo exportar la foto"
+                message = failure(
+                    if (t is OutOfMemoryError) "No hay memoria suficiente. Prueba con un tamaño menor."
+                    else "No se pudo exportar la foto",
+                )
             } finally {
                 busy = null
                 progress = -1f

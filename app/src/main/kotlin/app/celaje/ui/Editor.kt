@@ -10,7 +10,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,13 +38,16 @@ import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Details
 import androidx.compose.material.icons.rounded.Flare
 import androidx.compose.material.icons.rounded.Healing
-import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.InvertColors
 import androidx.compose.material.icons.rounded.LensBlur
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Tonality
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -89,65 +96,108 @@ val Tool.icon: ImageVector
         Tool.Ai -> Icons.Rounded.AutoAwesome
     }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditorScreen(m: EditorModel, onClose: () -> Unit, onSettings: () -> Unit) {
     var exporting by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     var ratio by remember { mutableStateOf<Float?>(null) }
+    // Con el teclado abierto solo queda lo necesario para escribir: el resto del alto es para la foto.
+    val writing = WindowInsets.isImeVisible && m.tool.alone && !m.history
 
     BackHandler {
         when {
             m.busy != null -> Unit
-            m.tool == Tool.Ai && m.studio.back() -> Unit
+            m.history -> m.openHistory(false)
+            m.tool == Tool.Ai -> if (!m.studio.back()) m.leaveTool()
             m.tracing -> m.stopTracing()
             m.combining != null -> m.combining = null
             m.brushing || m.picking -> { m.brushing = false; m.picking = false }
             m.maskId != null -> m.selectMask(null)
+            m.addingMask && m.edit.masks.isNotEmpty() -> m.addingMask = false
+            m.tool == Tool.Masks -> m.leaveTool()
             else -> onClose()
         }
     }
 
     Column(Modifier.fillMaxSize().background(Ink.back)) {
-        Column(Modifier.weight(1f)) {
-            TopBar(m, onClose, onExport = { exporting = true }, onSavePreset = { naming = true })
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                PhotoCanvas(m)
-                if (m.tool == Tool.Crop) CropOverlay(m, ratio, Modifier.fillMaxSize())
-                else PhotoGestures(m, Modifier.fillMaxSize())
-                if (m.tool in setOf(Tool.Light, Tool.Color, Tool.Effects, Tool.Presets)) m.histogram?.let {
-                    HistogramView(it, Modifier.align(Alignment.TopEnd).padding(10.dp))
-                }
-                BrushPreview(
-                    m.brushOnScreen(), 1f - m.brushHard, m.brushShown && !m.comparing, Modifier.fillMaxSize(),
-                    if (if (m.tool == Tool.Ai) m.studio.erasing else m.erasing) Color.White else Ink.accent,
-                )
-                if (!m.ready) CircularProgressIndicator(Modifier.align(Alignment.Center).size(34.dp), color = Ink.accent, trackColor = Ink.line)
-                if (m.comparing) Hint("Original", Modifier.align(Alignment.TopCenter))
-                else if (m.tool == Tool.Ai && m.studio.status != null) Hint(m.studio.status!!, Modifier.align(Alignment.TopCenter), true)
-                else if (m.tracing) Hint("Buscando en la foto…", Modifier.align(Alignment.TopCenter), true)
-                else if (m.detecting) Hint("Detectando sujeto y profundidad…", Modifier.align(Alignment.TopCenter), true)
-                else if (m.picking) Hint(
-                    if (m.tool == Tool.Blur) "Toca lo que quieres enfocar" else "Toca un color de la foto", Modifier.align(Alignment.TopCenter),
-                )
+        if (writing) Spacer(Modifier.statusBarsPadding())
+        else TopBar(m, onClose, onExport = { exporting = true }, onSavePreset = { naming = true })
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            PhotoCanvas(m)
+            if (m.cropping) CropOverlay(m, ratio, Modifier.fillMaxSize())
+            else PhotoGestures(m, Modifier.fillMaxSize())
+            if (!m.history && m.tool in setOf(Tool.Light, Tool.Color, Tool.Effects, Tool.Presets)) m.histogram?.let {
+                HistogramView(it, Modifier.align(Alignment.TopEnd).padding(10.dp))
             }
+            BrushPreview(
+                m.brushOnScreen(), 1f - m.brushHard, m.brushShown && !m.comparing, Modifier.fillMaxSize(),
+                if (if (m.tool == Tool.Ai) m.studio.erasing else m.erasing) Color.White else Ink.accent,
+            )
+            if (!m.ready) CircularProgressIndicator(Modifier.align(Alignment.Center).size(34.dp), color = Ink.accent, trackColor = Ink.line)
+            if (m.ready && !writing) PhotoButtons(m, Modifier.align(Alignment.BottomStart).padding(10.dp))
+            if (m.tool == Tool.Masks && !m.history && !writing && m.edit.masks.isNotEmpty())
+                MaskRail(m, Modifier.align(Alignment.CenterEnd).padding(vertical = 10.dp, horizontal = 8.dp))
+            Status(m, Modifier.align(Alignment.TopCenter))
+            ToastHost(m.message, Modifier.align(Alignment.BottomCenter)) { m.message = null }
         }
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(Ink.panel)
                 .imePadding().navigationBarsPadding(),
         ) {
-            Box(Modifier.fillMaxWidth().height(when (m.tool) { Tool.Presets -> 212.dp; Tool.Ai -> 268.dp; else -> 248.dp })) {
-                if (m.ready) ToolPanel(m, ratio, { ratio = it }, onSettings)
+            when {
+                m.ready && m.history -> HistoryPanel(m)
+                m.ready && m.tool == Tool.Masks -> MaskPanel(m, writing, onSettings)
+                m.ready && m.tool == Tool.Ai -> AiPanel(m, writing, onSettings)
+                else -> {
+                    Box(Modifier.fillMaxWidth().height(if (m.tool == Tool.Presets) 212.dp else 248.dp)) {
+                        if (m.ready) ToolPanel(m, ratio) { ratio = it }
+                    }
+                    ToolBar(m)
+                }
             }
-            ToolBar(m)
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Working(m.busy, m.progress)
-        Notice(m.message) { m.message = null }
-    }
+    m.studio.drawing?.let { SketchEditor(it, { m.studio.drawing = null }) { marks -> m.studio.sketched(it, marks) } }
+    Box(Modifier.fillMaxSize()) { Working(m.busy, m.progress) }
     if (exporting) ExportSheet(m) { exporting = false }
     if (naming) NameDialog("Guardar como preset", "Nombre", "Guardar", { naming = false }) { m.savePreset(it); naming = false }
+}
+
+/** Lo que está pasando con la foto, arriba de ella. */
+@Composable
+private fun Status(m: EditorModel, modifier: Modifier) {
+    val status = m.studio.status
+    when {
+        m.comparing -> Hint("Original", modifier)
+        m.tool == Tool.Ai && status != null -> Hint(status, modifier, true)
+        m.tracing -> Hint("Buscando en la foto…", modifier, true)
+        m.detecting -> Hint("Detectando sujeto y profundidad…", modifier, true)
+        m.picking -> Hint(if (m.tool == Tool.Blur) "Toca lo que quieres enfocar" else "Toca un color de la foto", modifier)
+    }
+}
+
+/** Botones pequeños sobre la foto, al alcance del pulgar: comparar y, en una máscara, verla o invertirla. */
+@Composable
+private fun PhotoButtons(m: EditorModel, modifier: Modifier) = Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (!m.cropping) Box(
+        Modifier.size(44.dp).background(Ink.back.copy(alpha = 0.62f), CircleShape).pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown()
+                m.compare(true)
+                waitForUpOrCancellation()
+                m.compare(false)
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Rounded.Compare, "Mantén presionado para ver la original", Modifier.size(22.dp), tint = Ink.text) }
+    val mask = m.mask
+    if (mask != null && m.combining == null) {
+        val back = Modifier.background(Ink.back.copy(alpha = 0.62f), CircleShape)
+        IconAction(if (m.overlay) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, "Mostrar la máscara", back, tint = if (m.overlay) Ink.accent else Ink.text) { m.overlay = !m.overlay }
+        IconAction(Icons.Rounded.InvertColors, "Invertir la máscara", back, tint = if (mask.invert) Ink.accent else Ink.text) { m.changeMask(mask.id) { it.copy(invert = !it.invert) } }
+    }
 }
 
 @Composable
@@ -167,7 +217,7 @@ private fun PhotoCanvas(m: EditorModel) {
         factory = { c ->
             PhotoView(c, { m.onContext() }, { h -> view?.post { m.histogram = h } }, { e ->
                 android.util.Log.e("Contraluz", e)
-                view?.post { m.message = "Este teléfono no pudo dibujar la foto: ${e.take(120)}" }
+                view?.post { m.message = failure("Este teléfono no pudo dibujar la foto: ${e.take(120)}") }
             }).also {
                 view = it
                 m.attach(it)
@@ -193,17 +243,7 @@ private fun TopBar(m: EditorModel, onClose: () -> Unit, onExport: () -> Unit, on
     Box(Modifier.weight(1f))
     IconAction(Icons.AutoMirrored.Rounded.Undo, "Deshacer", enabled = m.canUndo) { m.undo() }
     IconAction(Icons.AutoMirrored.Rounded.Redo, "Rehacer", enabled = m.canRedo) { m.redo() }
-    Box(
-        Modifier.size(46.dp).pointerInput(Unit) {
-            awaitEachGesture {
-                awaitFirstDown()
-                m.compare(true)
-                waitForUpOrCancellation()
-                m.compare(false)
-            }
-        },
-        contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Rounded.Compare, "Mantén presionado para ver la original", Modifier.size(22.dp), tint = Ink.text) }
+    IconAction(Icons.Rounded.History, "Historial", enabled = m.ready, tint = if (m.history) Ink.accent else Ink.text) { m.openHistory(!m.history) }
     Box {
         var open by remember { mutableStateOf(false) }
         IconAction(Icons.Rounded.MoreVert, "Más opciones") { open = true }

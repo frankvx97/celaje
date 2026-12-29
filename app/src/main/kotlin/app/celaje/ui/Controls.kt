@@ -16,12 +16,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,11 +59,6 @@ import app.celaje.model.Track
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.round
-
-fun Param.format(v: Float): String {
-    val s = if (decimals == 0) round(v).toInt().toString() else "%.${decimals}f".format(v)
-    return if (min < 0 && v > 0 && s.any { it in '1'..'9' }) "+$s" else s
-}
 
 /**
  * Control de ajuste. Arrastrar en cualquier punto mueve el valor desde donde está (no salta),
@@ -166,6 +164,20 @@ fun Section(title: String, modifier: Modifier = Modifier, trailing: @Composable 
     trailing()
 }
 
+/** Cabecera de los paneles que ocupan el lugar de la barra de herramientas. */
+@Composable
+fun SheetHeader(title: String, close: String?, onClose: () -> Unit, subtitle: String? = null, trailing: @Composable () -> Unit = {}) = Row(
+    Modifier.fillMaxWidth().padding(start = if (close == null) 20.dp else 6.dp, end = 8.dp, top = 4.dp, bottom = 2.dp).heightIn(min = 48.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    if (close != null) IconAction(Icons.Rounded.Close, close, tint = Ink.soft, onClick = onClose)
+    Column(Modifier.weight(1f).padding(horizontal = if (close == null) 0.dp else 4.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = Ink.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Ink.soft)
+    }
+    trailing()
+}
+
 @Composable
 fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, icon: ImageVector? = null, onClick: () -> Unit) = Row(
     modifier
@@ -199,6 +211,7 @@ fun ToolButton(
         .width(72.dp)
         .clip(RoundedCornerShape(14.dp))
         .clickable(enabled = enabled, onClick = onClick)
+        .semantics { this.selected = selected }
         .padding(vertical = 8.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
 ) {

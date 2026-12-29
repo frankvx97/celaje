@@ -7,7 +7,6 @@ import app.celaje.model.Crop
 import app.celaje.model.CurveMath
 import app.celaje.model.Curves
 import app.celaje.model.Edit
-import app.celaje.model.Param
 import app.celaje.model.Params
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -102,7 +101,7 @@ class PhotoRenderer(assets: AssetManager) {
      */
     fun draw(
         edit: Edit, view: View, fullW: Float, fullH: Float, viewportW: Int, viewportH: Int, fbo: Int,
-        showMask: Long? = null, original: Boolean = false, backdrop: FloatArray = BLACK,
+        showMask: Long? = null, original: Boolean = false, backdrop: FloatArray = BLACK, maskOnly: Boolean = false,
     ) {
         if (!ready) return
         GLES30.glBindVertexArray(vao)
@@ -132,10 +131,11 @@ class PhotoRenderer(assets: AssetManager) {
         develop.f("uPx", outW / fullW)
         develop.f("uDetail", detailScale)
         develop.f3("uAir", air[0], air[1], air[2])
-        develop.fv("uG", globals(edit))
-        develop.fv("uMix", mixer(edit))
+        develop.v4("uGlobal", globals(edit))
+        develop.v4("uMix", mixer(edit))
         develop.v4("uGrade", grading(edit))
         develop.i("uShowMask", masks.indexOfFirst { it.id == showMask })
+        develop.i("uMaskOnly", if (maskOnly) 1 else 0)
         develop.i("uSplit", if (original) 1 else 0)
         develop.f3("uBackdrop", backdrop[0], backdrop[1], backdrop[2])
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
@@ -144,11 +144,11 @@ class PhotoRenderer(assets: AssetManager) {
     private val fboId = IntArray(1)
 
     /** Dibuja una zona de la salida y la devuelve como imagen. */
-    fun snapshot(edit: Edit, view: View, w: Int, h: Int, fullW: Float, fullH: Float): Bitmap {
+    fun snapshot(edit: Edit, view: View, w: Int, h: Int, fullW: Float, fullH: Float, maskOnly: Long? = null): Bitmap {
         small.bind(w, h)
         check(small.complete()) { "Framebuffer incompleto" }
         GLES30.glGetIntegerv(GLES30.GL_FRAMEBUFFER_BINDING, fboId, 0)
-        draw(edit, view, fullW, fullH, w, h, fboId[0])
+        draw(edit, view, fullW, fullH, w, h, fboId[0], showMask = maskOnly, maskOnly = maskOnly != null)
         val buf = pixelBuffer(w * h * 4)
         GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1)
         GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
@@ -175,12 +175,17 @@ class PhotoRenderer(assets: AssetManager) {
     }
 
     /** Foto completa reducida para que su lado largo mida [side]. */
-    fun preview(edit: Edit, side: Int): Bitmap {
+    fun preview(edit: Edit, side: Int): Bitmap = whole(edit, side, null)
+
+    /** La máscara [id] en blanco y negro, con el encuadre de la foto. */
+    fun maskPreview(edit: Edit, id: Long, side: Int): Bitmap = whole(edit, side, id)
+
+    private fun whole(edit: Edit, side: Int, maskOnly: Long?): Bitmap {
         val (w, h) = Geometry.outputSize(srcW, srcH, edit.crop)
         val k = side / max(w, h)
         val iw = max((w * k).toInt(), 1)
         val ih = max((h * k).toInt(), 1)
-        return snapshot(edit, FULL, iw, ih, iw.toFloat(), ih.toFloat())
+        return snapshot(edit, FULL, iw, ih, iw.toFloat(), ih.toFloat(), maskOnly)
     }
 
     private fun common(p: Program, program: MaskProgram) {
@@ -203,7 +208,13 @@ class PhotoRenderer(assets: AssetManager) {
         val local = FloatArray(MAX_MASKS * Params.LOCAL_SLOTS)
         program.masks.forEachIndexed { i, m ->
             ends[i] = program.ends[i]
-            if (m.visible) for (q in Params.local) local[i * Params.LOCAL_SLOTS + q.slot] = (m.values[q.key] ?: 0f) / q.scale
+            if (!m.visible) return@forEachIndexed
+            val at = i * Params.LOCAL_SLOTS
+            for (q in Params.local) local[at + q.slot] = (m.values[q.key] ?: 0f) / q.scale
+            val (ta, tb) = hueDirection(m.values[Params.localTintHue.key] ?: 0f)
+            val strength = (m.values[Params.localTint.key] ?: 0f) / 100f * TINT_REACH
+            local[at + Params.TINT_SLOT] = ta * strength
+            local[at + Params.TINT_SLOT + 1] = tb * strength
         }
         p.iv("uMaskEnd", ends)
         p.v4("uStep", head)
@@ -321,17 +332,16 @@ class PhotoRenderer(assets: AssetManager) {
 
     private fun globals(e: Edit): FloatArray {
         val g = FloatArray(48)
-        for (p in SLOTTED) g[p.slot] = e[p] / p.scale
-        g[Params.localBlur.slot] = 0f
+        for (p in Params.global) g[p.slot] = e[p] / p.scale
         return g
     }
 
     private fun mixer(e: Edit): FloatArray {
-        val m = FloatArray(24)
+        val m = FloatArray(32)
         for (i in 0 until 8) {
-            m[i] = e[Params.mixHue[i]] / 100f
-            m[8 + i] = e[Params.mixSat[i]] / 100f
-            m[16 + i] = e[Params.mixLum[i]] / 100f
+            m[i * 4] = e[Params.mixHue[i]] / 100f
+            m[i * 4 + 1] = e[Params.mixSat[i]] / 100f
+            m[i * 4 + 2] = e[Params.mixLum[i]] / 100f
         }
         return m
     }
@@ -352,7 +362,8 @@ class PhotoRenderer(assets: AssetManager) {
         const val MAX_MASKS = MaskProgram.MAX_MASKS
         val BLACK = floatArrayOf(0f, 0f, 0f)
         val FULL = View(0f, 0f, 1f, 1f)
-        private val SLOTTED: List<Param> = Params.all.filter { it.slot >= 0 }
+        /** Croma que suma el teñido de una máscara a toda su fuerza. */
+        private const val TINT_REACH = 0.16f
 
         /** Dirección en el plano a/b de Oklab para un tono de la rueda (0 rojo, 120 verde, 240 azul). */
         fun hueDirection(hue: Float): Pair<Float, Float> {

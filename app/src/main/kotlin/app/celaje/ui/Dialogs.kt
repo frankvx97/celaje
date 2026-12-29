@@ -83,7 +83,7 @@ fun ExportSheet(m: EditorModel, onClose: () -> Unit) {
                     Intent(Intent.ACTION_SEND).setType(format.mime).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
                     "Compartir foto",
                 ),
-            ) else m.message = "Guardada en Imágenes/${Photos.ALBUM}"
+            ) else m.message = success("Guardada en Imágenes/${Photos.ALBUM}")
         }
     }
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(true), containerColor = Ink.panel) {
@@ -116,8 +116,8 @@ fun ExportSheet(m: EditorModel, onClose: () -> Unit) {
 }
 
 @Composable
-fun NameDialog(title: String, label: String, action: String, onClose: () -> Unit, onDone: (String) -> Unit) {
-    var text by remember { mutableStateOf("") }
+fun NameDialog(title: String, label: String, action: String, onClose: () -> Unit, initial: String = "", onDone: (String) -> Unit) {
+    var text by remember { mutableStateOf(initial) }
     AlertDialog(
         onClose, containerColor = Ink.raised,
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },

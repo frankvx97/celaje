@@ -61,7 +61,7 @@ import app.celaje.model.Preset
 import app.celaje.model.Presets
 
 @Composable
-fun ToolPanel(m: EditorModel, ratio: Float?, onRatio: (Float?) -> Unit, onSettings: () -> Unit) = when (m.tool) {
+fun ToolPanel(m: EditorModel, ratio: Float?, onRatio: (Float?) -> Unit) = when (m.tool) {
     Tool.Presets -> PresetPanel(m)
     Tool.Crop -> CropPanel(m, ratio, onRatio)
     Tool.Light -> LightPanel(m)
@@ -74,11 +74,11 @@ fun ToolPanel(m: EditorModel, ratio: Float?, onRatio: (Float?) -> Unit, onSettin
         Sliders(m, if (m.edit[Params.grain] != 0f) Params.grainGroup else listOf(Params.grain))
     }
     Tool.Blur -> BlurPanel(m)
-    Tool.Masks -> MaskPanel(m, onSettings)
     Tool.Heal -> HealPanel(m)
     Tool.Detail -> Scroll { Sliders(m, Params.detail) }
     Tool.Optics -> Scroll { Sliders(m, Params.optics) }
-    Tool.Ai -> AiPanel(m, onSettings)
+    // Ocupan el panel completo: los dibuja el editor.
+    Tool.Masks, Tool.Ai -> Unit
 }
 
 @Composable

@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import app.celaje.model.Edit
 import app.celaje.model.Preset
+import app.celaje.model.Step
+import app.celaje.model.Timeline
 import app.celaje.render.AiMaps
 import app.celaje.render.Plane
 import kotlinx.serialization.Serializable
@@ -29,6 +31,8 @@ class Store(private val context: Context) {
     private val edits = File(context.filesDir, "edits").apply { mkdirs() }
     private val thumbs = File(context.filesDir, "thumbs").apply { mkdirs() }
     val layers = File(context.filesDir, "layers").apply { mkdirs() }
+    /** Un archivo por foto con sus pasos y puntos de restauración, y una carpeta al lado con sus miniaturas. */
+    private val history = File(context.filesDir, "history").apply { mkdirs() }
     private val maps = File(context.cacheDir, "maps-v2").apply {
         // Los mapas de versiones anteriores se detectaron peor: se recalculan.
         File(context.cacheDir, "maps").deleteRecursively()
@@ -57,6 +61,37 @@ class Store(private val context: Context) {
         thumb?.let { t -> File(thumbs, id(uri) + ".jpg").outputStream().use { t.compress(Bitmap.CompressFormat.JPEG, 88, it) } }
     }
 
+    // --- Historial ---
+
+    fun timeline(uri: Uri): Timeline = read(File(history, id(uri) + ".json")) ?: Timeline()
+
+    private fun read(f: File) = runCatching { json.decodeFromString(Timeline.serializer(), f.readText()) }.getOrNull()
+
+    @Synchronized
+    fun saveTimeline(uri: Uri, t: Timeline) {
+        val f = File(history, id(uri) + ".json")
+        val dir = File(history, id(uri))
+        if (t.steps.size < 2 && t.points.isEmpty()) {
+            f.delete()
+            dir.deleteRecursively()
+            return
+        }
+        val tmp = File(history, id(uri) + ".tmp")
+        val small = t.trimmed()
+        tmp.writeText(json.encodeToString(Timeline.serializer(), small))
+        tmp.renameTo(f)
+        val used = (small.steps + small.points).map { "${it.id}.jpg" }.toSet()
+        dir.listFiles().orEmpty().filter { it.name !in used }.forEach { it.delete() }
+    }
+
+    fun stepThumb(uri: Uri, s: Step): Bitmap? = BitmapFactory.decodeFile(File(File(history, id(uri)), "${s.id}.jpg").path)
+
+    @Synchronized
+    fun saveStepThumb(uri: Uri, s: Step, b: Bitmap) {
+        val dir = File(history, id(uri)).apply { mkdirs() }
+        File(dir, "${s.id}.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+    }
+
     /** Fotos editadas, de la más reciente a la más antigua. */
     fun edited(): List<EditRecord> = edits.listFiles { f -> f.extension == "json" }.orEmpty()
         .mapNotNull { f -> runCatching { json.decodeFromString(EditRecord.serializer(), f.readText()) }.getOrNull() }
@@ -81,9 +116,23 @@ class Store(private val context: Context) {
     /** La máscara con la que se creó una capa. */
     fun firstMask(image: String) = image.removeSuffix(".jpg") + ".png"
 
-    /** Borra las capas que ninguna edición usa. Solo es seguro sin una foto abierta, porque deshacer las necesita. */
-    fun pruneLayers() {
-        val used = edited().flatMap { it.edit.layers }.flatMap { listOf(it.image, it.mask, firstMask(it.image)) }.toSet()
+    /**
+     * Borra las capas que ninguna edición ni historial usa, y los historiales abandonados: sin edición,
+     * sin puntos guardados y sin tocar en un mes. Solo es seguro sin una foto abierta. Si algún historial
+     * no se puede leer no borra nada, porque no se sabe qué capas necesita.
+     */
+    fun pruneLayers(now: Long = System.currentTimeMillis()) {
+        val records = edited()
+        val open = records.map { id(Uri.parse(it.uri)) }.toSet()
+        val past = history.listFiles { f -> f.extension == "json" }.orEmpty().flatMap { f ->
+            val t = read(f) ?: return
+            if (t.points.isEmpty() && f.nameWithoutExtension !in open && now - f.lastModified() > ABANDONED) {
+                f.delete()
+                File(history, f.nameWithoutExtension).deleteRecursively()
+                emptyList()
+            } else t.edits
+        }
+        val used = (records.map { it.edit } + past).flatMap { it.layers }.flatMap { listOf(it.image, it.mask, firstMask(it.image)) }.toSet()
         layers.listFiles().orEmpty().filter { it.name !in used }.forEach { it.delete() }
     }
 
@@ -128,4 +177,8 @@ class Store(private val context: Context) {
     }.getOrDefault(emptyList())
 
     fun saveUserPresets(list: List<Preset>) = presets.writeText(json.encodeToString(ListSerializer(Preset.serializer()), list))
+
+    private companion object {
+        const val ABANDONED = 30L * 24 * 60 * 60 * 1000
+    }
 }

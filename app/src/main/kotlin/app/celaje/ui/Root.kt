@@ -56,7 +56,7 @@ fun ContraluzRoot(incoming: Uri?, consumed: () -> Unit) = ContraluzTheme {
         if (incoming == null) return@LaunchedEffect
         runCatching { Photos.import(context, incoming) }
             .onSuccess { u -> if (editor.uri != null) editor.close { edit(u) } else edit(u) }
-            .onFailure { library.message = "No se pudo abrir esa foto" }
+            .onFailure { library.message = failure("No se pudo abrir esa foto") }
         consumed()
     }
 
