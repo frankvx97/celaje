@@ -229,21 +229,26 @@ object RegionEdit {
         val shift = Blend.align(mix?.let { Blend.mixed(sent, it) } ?: sent, answer, soft)
 
         val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val move = Matrix().apply {
+            postTranslate(-w * (0.5f + shift.dx), -h * (0.5f + shift.dy))
+            postScale(1f / shift.scale, 1f / shift.scale)
+            postTranslate(w * 0.5f, h * 0.5f)
+        }
         // Si el resultado movido no llega a algún borde, sigue en espejo: la foto de antes asomaría como un marco.
-        val whole = BitmapShader(cut.downscale(w, h), Shader.TileMode.MIRROR, Shader.TileMode.MIRROR)
-        whole.setLocalMatrix(
-            Matrix().apply {
-                postTranslate(-w * (0.5f + shift.dx), -h * (0.5f + shift.dy))
-                postScale(1f / shift.scale, 1f / shift.scale)
-                postTranslate(w * 0.5f, h * 0.5f)
-            },
-        )
+        val whole = BitmapShader(cut.downscale(w, h), Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply { setLocalMatrix(move) }
         Canvas(image).drawPaint(Paint(Paint.FILTER_BITMAP_FLAG).apply { shader = whole })
+        // Lo que quedó en espejo no se compara con la foto. La holgura es por el redondeo.
+        val covered = RectF(0f, 0f, w.toFloat(), h.toFloat()).also { move.mapRect(it) }
+        fun reached(n: Int, from: Float, to: Float) =
+            ceil(from * n - 0.01f).toInt().coerceIn(0, n - 1)..(floor(to * n + 0.01f).toInt() - 1).coerceIn(0, n - 1)
+        val xs = reached(mw, covered.left / w, covered.right / w)
+        val ys = reached(mh, covered.top / h, covered.bottom / h)
+        val known = Plane(mw, mh, FloatArray(mw * mh) { if (it % mw in xs && it / mw in ys) 1f else 0f })
         val after = pixels(image.downscale(mw, mh))
-        val light = mix?.let { Blend.light(sent, after, it, subject?.let { m -> sample(m, size, mw, mh) }, known(mw, mh, shift)) }
+        val light = mix?.let { Blend.light(sent, after, it, subject?.let { m -> sample(m, size, mw, mh) }, known) }
         // Con la luz ya igualada, lo que todavía difiere es lo que cambió de contenido.
         val before = light?.let { Blend.lit(sent, it) } ?: sent
-        val field = Blend.colorField(before, after, soft)
+        val field = Blend.colorField(before, after, soft, known)
         correct(image, field)
         val limit = when (reach) {
             Reach.Exact -> null
@@ -261,43 +266,16 @@ object RegionEdit {
             val safe = Filters.gauss(core, feather)
             for (i in limit.d.indices) limit.d[i] *= 1f - safe.d[i].coerceIn(0f, 1f)
         }
-        val mask = if (limit == null) soft else follow(before, after, field, soft.takeIf { zone != null }, limit, shift)
+        val mask = if (limit == null) soft else extend(Blend.follow(before, after, field, soft.takeIf { zone != null }, limit, known), xs, ys, limit)
         return Patch(image, alpha(mask), size, light)
     }
 
-    /** Las columnas (o filas), de [n], a las que llega el resultado después de moverlo. */
-    private fun reached(n: Int, d: Float, scale: Float): IntRange {
-        val from = (0.5f + (-0.5f - d) / scale) * n
-        val to = (0.5f + (0.5f - d) / scale) * n
-        return ceil(from - 0.01f).toInt().coerceIn(0, n - 1)..(floor(to + 0.01f).toInt() - 1).coerceIn(0, n - 1)
-    }
-
-    private fun known(w: Int, h: Int, shift: Blend.Shift): Plane {
-        val xs = reached(w, shift.dx, shift.scale)
-        val ys = reached(h, shift.dy, shift.scale)
-        return Plane(w, h, FloatArray(w * h) { if (it % w in xs && it / w in ys) 1f else 0f })
-    }
-
-    /**
-     * [Blend.follow], sin tomar por un cambio la franja en espejo adonde no llegó el resultado movido. Ahí la
-     * máscara repite la del punto más cercano al que sí llegó.
-     */
-    private fun follow(before: Blend.Pixels, after: Blend.Pixels, field: Array<Plane>, guide: Plane?, limit: Plane, shift: Blend.Shift): Plane {
-        val w = before.w
-        val xs = reached(w, shift.dx, shift.scale)
-        val ys = reached(before.h, shift.dy, shift.scale)
-        fun missing(i: Int) = i % w !in xs || i / w !in ys
-        val seen = Blend.Pixels(w, before.h, IntArray(after.px.size) { i ->
-            if (!missing(i)) after.px[i] else (0..2).fold(255 shl 24) { c, n ->
-                val s = 16 - 8 * n
-                c or (((before.px[i] shr s and 255) - field[n].d[i]).roundToInt().coerceIn(0, 255) shl s)
-            }
-        })
-        val mask = Blend.follow(before, seen, field, guide, limit)
-        return Plane(w, before.h, FloatArray(mask.d.size) { i ->
-            if (missing(i)) min(mask.d[(i / w).coerceIn(ys) * w + (i % w).coerceIn(xs)], limit.d[i]) else mask.d[i]
-        })
-    }
+    /** Donde no llegó el resultado movido, la máscara repite la del punto más cercano al que sí llegó. */
+    private fun extend(mask: Plane, xs: IntRange, ys: IntRange, limit: Plane) = Plane(mask.w, mask.h, FloatArray(mask.d.size) {
+        val x = it % mask.w
+        val y = it / mask.w
+        if (x in xs && y in ys) mask.d[it] else min(mask.d[y.coerceIn(ys) * mask.w + x.coerceIn(xs)], limit.d[it])
+    })
 
     /** 1 en toda la ventana, con un desvanecido en los lados que no son el borde de la foto: ahí no puede haber corte. */
     private fun inside(f: Frame, w: Int, h: Int) =

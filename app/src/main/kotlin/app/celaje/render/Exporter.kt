@@ -19,6 +19,7 @@ object Exporter {
         assets: AssetManager, photo: Bitmap, asked: Edit, ai: AiMaps?, maxSide: Int?,
         disposable: Boolean = false, progress: (Float) -> Unit = {},
     ): Bitmap = OffscreenContext().use {
+        // La holgura del shader es solo para la pantalla: lo exportado no debe repetir el borde.
         val edit = asked.copy(crop = Geometry.settle(photo.width, photo.height, asked.crop))
         val healed = Healer.apply(photo, edit.heals)
         val r = PhotoRenderer(assets)
