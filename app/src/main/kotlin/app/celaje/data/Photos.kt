@@ -4,13 +4,16 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import app.celaje.R
 import app.celaje.render.Device
 import androidx.exifinterface.media.ExifInterface
+import app.celaje.str
 import java.io.File
 import java.io.IOException
 import kotlin.math.max
@@ -46,7 +49,7 @@ object Photos {
                 val taken = c.getLong(1)
                 out += Photo(
                     ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(0)),
-                    if (taken > 0) taken else c.getLong(2) * 1000, c.getString(3) ?: "Otras", c.getInt(4), c.getInt(5),
+                    if (taken > 0) taken else c.getLong(2) * 1000, c.getString(3) ?: str(R.string.album_other), c.getInt(4), c.getInt(5),
                 )
             }
         }
@@ -59,7 +62,7 @@ object Photos {
         val dir = File(context.filesDir, "imports").apply { mkdirs() }
         val file = File(dir, "${System.currentTimeMillis()}.img")
         context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } }
-            ?: throw IOException("No se pudo abrir la foto")
+            ?: throw IOException(str(R.string.photo_read_failed))
         return Uri.fromFile(file)
     }
 
@@ -78,6 +81,13 @@ object Photos {
         if (b.config == Bitmap.Config.ARGB_8888) return b
         return b.copy(Bitmap.Config.ARGB_8888, false).also { b.recycle() }
     }
+
+    /** Lado largo de la foto guardada, sin abrirla entera; null si el formato no lo dice. */
+    fun longSide(context: Context, uri: Uri): Int? = runCatching {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o) }
+        max(o.outWidth, o.outHeight).takeIf { it > 0 }
+    }.getOrNull()
 
     fun thumbnail(context: Context, uri: Uri, side: Int): Bitmap =
         if (uri.scheme == "content" && uri.authority == MediaStore.AUTHORITY) {
@@ -104,12 +114,12 @@ object Photos {
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-            ?: throw IOException("No se pudo crear el archivo")
+            ?: throw IOException(str(R.string.file_create_failed))
         try {
             resolver.openOutputStream(uri)?.use {
                 val f = if (o.format == ExportFormat.Png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-                if (!bmp.compress(f, o.quality, it)) throw IOException("No se pudo guardar la foto")
-            } ?: throw IOException("No se pudo escribir la foto")
+                if (!bmp.compress(f, o.quality, it)) throw IOException(str(R.string.photo_save_failed))
+            } ?: throw IOException(str(R.string.photo_write_failed))
             if (o.format == ExportFormat.Jpeg) runCatching { copyExif(context, source, uri, o.keepLocation) }
             resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
             return uri

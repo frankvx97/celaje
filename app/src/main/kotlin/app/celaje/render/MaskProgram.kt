@@ -7,9 +7,14 @@ import app.celaje.model.Stroke
 
 /** Contenido de una capa de la textura de máscaras. */
 sealed interface MaskSource {
-    data object Subject : MaskSource
-    data object Sky : MaskSource
-    data class Area(val data: String) : MaskSource
+    /** Contorno detectado: [grow] lo expande o contrae y [smooth] lo suaviza; ver [Mask.grow]. */
+    sealed interface Outline : MaskSource {
+        val grow: Float
+        val smooth: Float
+    }
+    data class Subject(override val grow: Float = 0f, override val smooth: Float = 0f) : Outline
+    data class Sky(override val grow: Float = 0f, override val smooth: Float = 0f) : Outline
+    data class Area(val data: String, override val grow: Float = 0f, override val smooth: Float = 0f) : Outline
     data class Painted(val key: String, val strokes: List<Stroke>) : MaskSource {
         // Al pintar, la capa es la misma aunque crezcan los trazos.
         override fun equals(other: Any?) = other is Painted && other.key == key
@@ -50,13 +55,14 @@ class MaskProgram(masks: List<Mask>) {
 
     private fun emit(m: Mask) {
         when (m.kind) {
-            MaskKind.Subject -> steps += Step(LAYER, layer(MaskSource.Subject))
+            MaskKind.Subject -> steps += Step(LAYER, layer(MaskSource.Subject(m.grow, m.smooth)))
             MaskKind.Background -> {
-                steps += Step(LAYER, layer(MaskSource.Subject))
+                // Expandir el fondo es contraer al sujeto. Restar de cero evita un -0, que contaría como otra capa.
+                steps += Step(LAYER, layer(MaskSource.Subject(0f - m.grow, m.smooth)))
                 steps += Step(INVERT)
             }
-            MaskKind.Sky -> steps += Step(LAYER, layer(MaskSource.Sky))
-            MaskKind.Prompt -> steps += m.area?.let { Step(LAYER, layer(MaskSource.Area(it))) } ?: Step(EMPTY)
+            MaskKind.Sky -> steps += Step(LAYER, layer(MaskSource.Sky(m.grow, m.smooth)))
+            MaskKind.Prompt -> steps += m.area?.let { Step(LAYER, layer(MaskSource.Area(it, m.grow, m.smooth))) } ?: Step(EMPTY)
             MaskKind.Brush -> steps += Step(EMPTY)
             MaskKind.Linear -> steps += Step(LINEAR, a = m.a, b = m.b)
             MaskKind.Radial -> steps += Step(RADIAL, a = m.a, b = m.b)

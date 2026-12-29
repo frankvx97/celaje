@@ -27,15 +27,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.celaje.R
 import app.celaje.model.CurveMath
 import app.celaje.model.Curves
 import app.celaje.model.Pt
+import app.celaje.str
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
-private val CHANNELS = listOf("Luz" to Ink.text, "Rojo" to Color(0xFFE5574F), "Verde" to Color(0xFF55B96B), "Azul" to Color(0xFF5A8BF2))
+private val CHANNELS get() = listOf(str(R.string.light) to Ink.text, str(R.string.red) to Color(0xFFE5574F), str(R.string.green) to Color(0xFF55B96B), str(R.string.blue) to Color(0xFF5A8BF2))
 
 @Composable
 fun CurvePanel(m: EditorModel) {
@@ -54,7 +56,7 @@ private fun CurveEditor(m: EditorModel, ch: Int, color: Color, modifier: Modifie
     val pts = m.edit.curves.channel(ch)
     val now by rememberUpdatedState(pts)
     Canvas(
-        modifier.semantics { contentDescription = "Curva de tono" }.pointerInput(ch) {
+        modifier.semantics { contentDescription = str(R.string.curve_tone) }.pointerInput(ch) {
             awaitEachGesture {
                 val pad = 10.dp.toPx()
                 val w = size.width - 2 * pad
@@ -120,7 +122,7 @@ private fun CurveEditor(m: EditorModel, ch: Int, color: Color, modifier: Modifie
 fun ColorWheel(
     hue: Float, sat: Float, modifier: Modifier, onStart: () -> Unit, onChange: (Float, Float) -> Unit, onEnd: () -> Unit,
 ) = Canvas(
-    modifier.semantics { contentDescription = "Rueda de color" }.pointerInput(Unit) {
+    modifier.semantics { contentDescription = str(R.string.color_wheel) }.pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown()
             down.consume()

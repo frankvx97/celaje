@@ -7,11 +7,14 @@ import app.celaje.model.Crop
 import app.celaje.model.CurveMath
 import app.celaje.model.Curves
 import app.celaje.model.Edit
+import app.celaje.model.Mask
 import app.celaje.model.Params
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.cos
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.sin
 
 /** Zona de la salida que se dibuja: origen y tamaño en coordenadas 0..1 del encuadre final. */
@@ -24,6 +27,7 @@ class View(val x: Float, val y: Float, val w: Float, val h: Float)
 class PhotoRenderer(assets: AssetManager) {
     private val head = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
     private val develop: Program
+    private val blurCoc: Program
     private val blurPrepare: Program
     private val blurGather: Program
 
@@ -35,6 +39,7 @@ class PhotoRenderer(assets: AssetManager) {
     private val curveTex = Tex()
     private var maskTex = Tex(GLES30.GL_TEXTURE_2D_ARRAY)
     private var maskLayers = 0
+    private val coc = Target(GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE)
     private var pre = Target(GLES30.GL_RGBA16F, GLES30.GL_HALF_FLOAT)
     private val blur = Target(GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE)
     private val small = Target(GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE)
@@ -52,6 +57,9 @@ class PhotoRenderer(assets: AssetManager) {
     /** Escala del detalle fino: 1 en la vista previa, mayor al exportar a más resolución. */
     var detailScale = 1f
 
+    /** Mientras se mueve un control el desenfoque se calcula más pequeño, para que siga al dedo. */
+    var draft = false
+
     val ready get() = srcW > 0
 
     init {
@@ -59,6 +67,7 @@ class PhotoRenderer(assets: AssetManager) {
         val quad = read("quad.vert")
         val common = head + read("common.glsl")
         develop = Program(quad, common + read("develop.frag"))
+        blurCoc = Program(quad, common + read("blur_coc.frag"))
         blurPrepare = Program(quad, common + read("blur_prepare.frag"))
         blurGather = Program(quad, common + read("blur_gather.frag"))
         reserveMasks(MaskProgram.MAX_LAYERS / 2)
@@ -84,7 +93,7 @@ class PhotoRenderer(assets: AssetManager) {
     fun setAi(maps: AiMaps?) {
         ai = maps
         blurKey = null
-        for (i in layerOwner.indices) if (layerOwner[i] == MaskSource.Subject || layerOwner[i] == MaskSource.Sky) layerOwner[i] = null
+        for (i in layerOwner.indices) if (layerOwner[i] is MaskSource.Subject || layerOwner[i] is MaskSource.Sky) layerOwner[i] = null
         val m = maps ?: return
         val buf = ByteBuffer.allocateDirect(m.w * m.h * 2).order(ByteOrder.nativeOrder())
         for (i in 0 until m.w * m.h) {
@@ -245,16 +254,17 @@ class PhotoRenderer(assets: AssetManager) {
                     layerData.clear()
                     layerData.put(r.px)
                 }
-                else -> {
+                is MaskSource.Outline -> {
                     if (layerOwner[i] == s) return@forEachIndexed
-                    fill(
-                        when (s) {
-                            MaskSource.Subject -> ai?.subject
-                            MaskSource.Sky -> ai?.sky
-                            is MaskSource.Area -> AreaCodec.decode(s.data)
-                            else -> null
-                        },
-                    )
+                    val raw = when (s) {
+                        is MaskSource.Subject -> ai?.subject
+                        is MaskSource.Sky -> ai?.sky
+                        is MaskSource.Area -> area(s.data)
+                    }
+                    // Al mover el borde, el detalle fino del cielo deja de coincidir con la foto: se retira poco a poco.
+                    val moved = max(abs(s.grow), s.smooth * SMOOTH_REACH) * max(raw?.w ?: 0, raw?.h ?: 0)
+                    val exact = if (s is MaskSource.Sky) 1f - moved / 2f else 0f
+                    fill(raw?.let { refine(it, s) }, ai?.skyEdge?.takeIf { exact > 0f }?.map { it * exact })
                 }
             }
             layerOwner[i] = s
@@ -269,9 +279,25 @@ class PhotoRenderer(assets: AssetManager) {
         }
     }
 
-    private fun fill(p: Plane?) {
+    private var lastArea: Pair<String, Plane?>? = null
+
+    /** El último contorno descomprimido se guarda: mientras se ajusta su borde se usa muchas veces. */
+    private fun area(data: String): Plane? =
+        (lastArea?.takeIf { it.first == data } ?: (data to AreaCodec.decode(data)).also { lastArea = it }).second
+
+    private fun refine(p: Plane, s: MaskSource.Outline): Plane {
+        val side = max(p.w, p.h)
+        return Filters.soften(Filters.grow(p, s.grow * side), s.smooth * SMOOTH_REACH * side)
+    }
+
+    /** Pone [p] en el primer canal y [edge], si lo hay, en el segundo. */
+    private fun fill(p: Plane?, edge: Plane?) {
         val out = ByteArray(layerData.capacity())
-        p?.resize(MaskRaster.SIZE, MaskRaster.SIZE)?.d?.forEachIndexed { i, v -> out[i * 2] = (v.coerceIn(0f, 1f) * 255f + 0.5f).toInt().toByte() }
+        fun put(q: Plane?, channel: Int, scale: Float) = q?.resize(MaskRaster.SIZE, MaskRaster.SIZE)?.d?.forEachIndexed { i, v ->
+            out[i * 2 + channel] = ((v / scale).coerceIn(0f, 1f) * 255f + 0.5f).toInt().toByte()
+        }
+        put(p, 0, 1f)
+        put(edge, 1, EDGE_MAX)
         layerData.clear()
         layerData.put(out)
     }
@@ -285,19 +311,39 @@ class PhotoRenderer(assets: AssetManager) {
     /** Recalcula el desenfoque solo cuando cambia algo que lo afecta. */
     private fun updateBlur(edit: Edit, program: MaskProgram): Boolean {
         val masks = program.masks
-        val amount = if (ai != null) edit[Params.lensBlur] / 100f else 0f
-        val local = masks.filter { it.visible && (it.values[Params.localBlur.key] ?: 0f) > 0f }
-        if (amount <= 0f && local.isEmpty()) return false
-        val focus = edit[Params.focus].let { if (it < 0f) ai?.focus ?: 1f else it / 100f }
+        val maps = ai
+        val amount = if (maps != null) strength(edit[Params.lensBlur]) else 0f
+        fun local(m: Mask) = if (m.visible) strength(m.values[Params.localBlur.key] ?: 0f) else 0f
+        val blurring = masks.filter { local(it) > 0f }
+        if (amount <= 0f && blurring.isEmpty()) return false
+        val zone = if (maps == null) 0f..1f else AiMaps.zone(edit, maps.zone)
+        val lens = edit[Params.lens].toInt()
         val key = listOf(
-            amount, focus, edit[Params.focusRange], edit[Params.protectSubject],
-            local.map { it.copy(values = it.values.filterKeys { k -> k == Params.localBlur.key }) },
+            amount, zone, edit[Params.protectSubject], lens, draft,
+            blurring.map { it.copy(values = it.values.filterKeys { k -> k == Params.localBlur.key }) },
         )
         if (key == blurKey) return true
         blurKey = key
-        val s = minOf(1f, Device.limits.blurSide.toFloat() / max(srcW, srcH))
+        val side = Device.limits.blurSide * if (draft) 0.6f else 1f
+        val s = minOf(1f, side / max(srcW, srcH))
         val w = max((srcW * s).toInt(), 1)
         val h = max((srcH * s).toInt(), 1)
+        // Cada desenfoque se expresa como parte del más fuerte, que fija el radio.
+        val strongest = max(amount, blurring.maxOfOrNull(::local) ?: 0f)
+        val radius = MAX_BLUR * strongest
+
+        coc.bind(w, h)
+        blurCoc.use()
+        common(blurCoc, program)
+        blurCoc.f4("uView", 0f, 0f, 1f, 1f)
+        blurCoc.f4("uFocus", amount / strongest, zone.start, zone.endInclusive, if (maps == null) 0f else edit[Params.protectSubject] * inside(maps.subjectZone, zone))
+        blurCoc.f("uReach", radius * max(w, h))
+        val scaled = FloatArray(MAX_MASKS * Params.LOCAL_SLOTS)
+        masks.forEachIndexed { i, m -> scaled[i * Params.LOCAL_SLOTS + Params.localBlur.slot] = local(m) / strongest }
+        blurCoc.v4("uLocal", scaled)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+        coc.tex.mipmaps()
+
         pre.bind(w, h)
         if (!pre.complete()) {
             // Dibujar en coma flotante es opcional en OpenGL ES 3.0: sin eso se usa color normal.
@@ -305,29 +351,33 @@ class PhotoRenderer(assets: AssetManager) {
             pre = Target(GLES30.GL_RGBA8, GLES30.GL_UNSIGNED_BYTE).also { it.bind(w, h) }
         }
         blurPrepare.use()
-        common(blurPrepare, program)
+        src.bind(0); blurPrepare.i("uSrc", 0)
+        coc.tex.bind(8); blurPrepare.i("uCoc", 8)
         blurPrepare.f4("uView", 0f, 0f, 1f, 1f)
-        // La cantidad controla el radio; el peso llega a 1 enseguida para que la transición sea limpia.
-        val strongest = max(amount, local.maxOfOrNull { (it.values[Params.localBlur.key] ?: 0f) / 100f } ?: 0f)
-        blurPrepare.f4("uLens", amount / strongest, focus, edit[Params.focusRange] / 100f * 0.75f, edit[Params.protectSubject])
-        val scaled = FloatArray(MAX_MASKS * Params.LOCAL_SLOTS)
-        masks.forEachIndexed { i, m ->
-            if (m.visible) scaled[i * Params.LOCAL_SLOTS + Params.localBlur.slot] =
-                (m.values[Params.localBlur.key] ?: 0f) / 100f / strongest
-        }
-        blurPrepare.v4("uLocal", scaled)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
         pre.tex.mipmaps()
 
         blur.bind(w, h)
         blurGather.use()
-        pre.tex.bind(7)
-        blurGather.i("uPre", 7)
+        src.bind(0); blurGather.i("uSrc", 0)
+        pre.tex.bind(7); blurGather.i("uPre", 7)
+        coc.tex.bind(8); blurGather.i("uCoc", 8)
         blurGather.f("uAspect", srcW.toFloat() / srcH)
-        blurGather.f("uRadius", 0.004f + 0.041f * strongest)
+        blurGather.f("uRadius", radius)
+        blurGather.i("uLens", lens)
         blurGather.f4("uView", 0f, 0f, 1f, 1f)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
         return true
+    }
+
+    /** Los primeros puntos del control dan cambios finos y el final llega lejos. */
+    private fun strength(v: Float) = (v / 100f).coerceIn(0f, 1f).pow(1.3f)
+
+    /** Cuánto del sujeto cae en la zona nítida; su contorno solo se protege si él es lo enfocado. */
+    private fun inside(subject: ClosedFloatingPointRange<Float>?, zone: ClosedFloatingPointRange<Float>): Float {
+        val s = subject ?: return 0f
+        val shared = minOf(s.endInclusive, zone.endInclusive) - max(s.start, zone.start)
+        return Filters.smoothstep(0.3f, 0.7f, (shared + 0.01f) / (s.endInclusive - s.start + 0.01f))
     }
 
     private fun globals(e: Edit): FloatArray {
@@ -362,6 +412,12 @@ class PhotoRenderer(assets: AssetManager) {
         const val MAX_MASKS = MaskProgram.MAX_MASKS
         val BLACK = floatArrayOf(0f, 0f, 0f)
         val FULL = View(0f, 0f, 1f, 1f)
+        /** Radio del desenfoque máximo, como fracción del lado largo. */
+        private const val MAX_BLUR = 0.035f
+        /** Valor de skyEdge que ocupa todo el canal. Tiene que coincidir con EDGE_MAX en common.glsl. */
+        const val EDGE_MAX = 8f
+        /** Desenfoque del borde de una máscara con el suavizado al máximo, como fracción del lado largo. */
+        private const val SMOOTH_REACH = 0.01f
         /** Croma que suma el teñido de una máscara a toda su fuerza. */
         private const val TINT_REACH = 0.16f
 

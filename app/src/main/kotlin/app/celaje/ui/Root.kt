@@ -13,15 +13,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.celaje.ContraluzApp
+import app.celaje.R
 import app.celaje.data.Photos
+import app.celaje.str
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -32,7 +36,8 @@ fun ContraluzRoot(incoming: Uri?, consumed: () -> Unit) = ContraluzTheme {
     val context = LocalContext.current
     val editor: EditorModel = viewModel()
     val library: LibraryModel = viewModel()
-    val updates = (context.applicationContext as ContraluzApp).updates
+    val app = context.applicationContext as ContraluzApp
+    val updates = app.updates
     val scope = rememberCoroutineScope()
     var screen by rememberSaveable { mutableStateOf(Screen.Library) }
     var back by rememberSaveable { mutableStateOf(Screen.Library) }
@@ -42,10 +47,27 @@ fun ContraluzRoot(incoming: Uri?, consumed: () -> Unit) = ContraluzTheme {
         screen = Screen.Editor
     }
 
+    // La guía sigue abierta aunque Android cierre la app mientras se crea la clave en el navegador.
+    var reading by rememberSaveable { mutableStateOf<GuidePage?>(null) }
+    var askKey by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        // Se abre sola la primera vez, y solo en la galería: nunca encima de una foto que se está editando.
+        val first = !app.settings.guideSeen && incoming == null && screen == Screen.Library && editor.uri == null
+        if (app.guide == null) app.guide = reading ?: if (first) GuidePage.Free else null
+        snapshotFlow { app.guide }.collect { reading = it }
+    }
+    app.guide?.let { page ->
+        fun close() { app.settings.guideSeen = true; app.guide = null }
+        Guide(page, app.settings.apiKey != null, ::close) {
+            close()
+            askKey = true
+            if (screen != Screen.Settings) { back = screen; screen = Screen.Settings }
+        }
+    }
     CrashNotice()
     UpdateSheet()
-    // Al volver a la app también se busca, sin repetir la consulta más de una vez por hora.
-    LifecycleResumeEffect(Unit) {
+    // Se busca al abrir la app, al volver a ella y al cambiar de pantalla; Updates evita repetir la consulta muy seguido.
+    LifecycleResumeEffect(screen) {
         val job = scope.launch(Dispatchers.IO) { runCatching { updates.check() } }
         onPauseOrDispose { job.cancel() }
     }
@@ -56,7 +78,7 @@ fun ContraluzRoot(incoming: Uri?, consumed: () -> Unit) = ContraluzTheme {
         if (incoming == null) return@LaunchedEffect
         runCatching { Photos.import(context, incoming) }
             .onSuccess { u -> if (editor.uri != null) editor.close { edit(u) } else edit(u) }
-            .onFailure { library.message = failure("No se pudo abrir esa foto") }
+            .onFailure { library.message = failure(str(R.string.photo_open_failed_short)) }
         consumed()
     }
 
@@ -73,7 +95,7 @@ fun ContraluzRoot(incoming: Uri?, consumed: () -> Unit) = ContraluzTheme {
             )
             Screen.Settings -> {
                 BackHandler { screen = back }
-                SettingsScreen { screen = back }
+                SettingsScreen(askKey, { askKey = false }) { screen = back }
             }
         }
     }

@@ -114,7 +114,8 @@ float bandWeight(float hue, int band) {
 void main() {
     vec3 g = uGeo * vec3(vOut, 1.0);
     vec2 uv = lensWarp(g.xy / g.z, G(DISTORT) * 0.25);
-    if (g.z <= 0.0 || any(lessThan(uv, vec2(-0.0005))) || any(greaterThan(uv, vec2(1.0005)))
+    // La holgura cubre los encuadres guardados que se salían un 0,1 %: se repite el borde en vez de verse el fondo.
+    if (g.z <= 0.0 || any(lessThan(uv, vec2(-0.0011))) || any(greaterThan(uv, vec2(1.0011)))
         || any(lessThan(vOut, vec2(0.0))) || any(greaterThan(vOut, vec2(1.0)))) {
         frag = vec4(uBackdrop, 1.0);
         return;
@@ -166,7 +167,7 @@ void main() {
 
     if (uBlurOn > 0.5) {
         vec4 b = texture(uBlur, uv);
-        float w = smoothstep(0.0, 0.12, b.a);
+        float w = b.a;
         enc = mix(enc, b.rgb, w);
         detail *= 1.0 - w;
         float lb = lumaEnc(enc);

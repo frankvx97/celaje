@@ -1,5 +1,8 @@
 package app.celaje.model
 
+import androidx.annotation.StringRes
+import app.celaje.R
+import app.celaje.str
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -48,12 +51,14 @@ data class Crop(
 }
 
 @Serializable
-enum class MaskKind(val label: String) {
-    Subject("Sujeto"), Background("Fondo"), Sky("Cielo"),
-    Brush("Pincel"), Linear("Degradado lineal"), Radial("Degradado radial"),
-    Luminance("Rango de luz"), Color("Rango de color"),
+enum class MaskKind(@param:StringRes private val title: Int) {
+    Subject(R.string.subject), Background(R.string.background), Sky(R.string.sky),
+    Brush(R.string.brush), Linear(R.string.mask_linear), Radial(R.string.mask_radial),
+    Luminance(R.string.mask_luminance), Color(R.string.mask_color),
     /** Zona que se pidió con palabras; su contorno va en [Mask.area]. */
-    Prompt("Con palabras");
+    Prompt(R.string.mask_words);
+
+    val label get() = str(title)
 
     val usesAi get() = this == Subject || this == Background || this == Sky
 }
@@ -64,10 +69,21 @@ data class Stroke(
     val pts: List<Pt>, val radius: Float, val hardness: Float, val erase: Boolean = false,
     /** Verdadero si el trazo rodea un área; se rellena por dentro. Solo lo usan las zonas de la IA. */
     val fill: Boolean = false,
-)
+    /** De 0 a 1. Los trazos a medias se acumulan unos sobre otros; dentro de un mismo trazo no. */
+    val opacity: Float = 1f,
+    /** Parte del radio que se usa en cada punto, según la presión del lápiz. Vacía si el grosor es parejo. */
+    val press: List<Float> = emptyList(),
+) {
+    fun radiusAt(i: Int) = radius * (press.getOrNull(i) ?: 1f)
+}
 
 @Serializable
-enum class MaskOp(val label: String, val word: String) { Subtract("Restar", "menos"), Add("Sumar", "más"), Intersect("Cruzar", "en común con") }
+enum class MaskOp(@param:StringRes private val title: Int, @param:StringRes private val joint: Int) {
+    Subtract(R.string.op_subtract, R.string.op_subtract_word), Add(R.string.op_add, R.string.op_add_word), Intersect(R.string.op_intersect, R.string.op_intersect_word);
+
+    val label get() = str(title)
+    val word get() = str(joint)
+}
 
 /** Una máscara completa que se combina con otra. Es una copia: cambiar la original después no la afecta. */
 @Serializable
@@ -96,7 +112,17 @@ data class Mask(
     val parts: List<MaskPart> = emptyList(),
     /** Contorno ya trazado, comprimido con [app.celaje.render.AreaCodec]. */
     val area: String? = null,
+    /** Cuánto se expande el borde de lo detectado, o se contrae si es negativo: fracción del lado largo de la foto. */
+    val grow: Float = 0f,
+    /** Cuánto se suaviza ese borde, de 0 a 1. */
+    val smooth: Float = 0f,
 ) {
+    /** Tiene un contorno detectado, que se puede expandir, contraer y suavizar. */
+    val refinable: Boolean get() = kind.usesAi || kind == MaskKind.Prompt
+
+    /** Su propia forma se ve al revés: cuenta también las veces que se invirtió antes de combinarla. */
+    val flipped: Boolean get() = invert != (parts.count { it.flip } % 2 == 1)
+
     /** Necesita los mapas de la escena para poder dibujarse. */
     val usesScene: Boolean get() = kind.usesAi || parts.any { it.shape.usesScene }
 
@@ -186,7 +212,7 @@ data class Edit(
         val EMPTY = Edit()
         private val PHOTO_ONLY = setOf(
             Params.distort, Params.fringe, Params.lensVig, Params.focus, Params.lensBlur, Params.focusRange,
-            Params.protectSubject,
+            Params.protectSubject, Params.lens,
         ).map { it.key }.toSet()
     }
 }

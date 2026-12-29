@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -50,6 +51,7 @@ import app.celaje.model.Heal
 import app.celaje.model.MaskKind
 import app.celaje.model.Pt
 import app.celaje.render.Geometry
+import app.celaje.render.Layers
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -101,6 +103,9 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
                 val painting = m.paints(pen, down.type == PointerType.Eraser || currentEvent.buttons.isSecondaryPressed)
                 var mode = 0 // 0 sin decidir, 1 un dedo, 2 dos dedos, 3 comparando
                 var grab: Grab? = null
+                // Al levantar el lápiz la presión ya es cero: para un toque cuenta la mayor.
+                var firmest = down.pressure
+                fun force(p: Float) = if (pen) p else null
                 var moved = Offset.Zero
                 val longPress = down.uptimeMillis + 380
                 while (true) {
@@ -127,9 +132,10 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
                         val c = ev.changes.first()
                         val d = c.position - c.previousPosition
                         moved += d
+                        firmest = max(firmest, c.pressure)
                         if (mode == 0 && moved.getDistance() > viewConfiguration.touchSlop * (if (painting) 0.4f else 1f)) {
                             mode = 1
-                            if (painting) m.strokeStart(down.position)
+                            if (painting) m.strokeStart(down.position, force(down.pressure))
                             else {
                                 grab = if (m.history) null else Grab.find(m, down.position, 34.dp.toPx())
                                 if (grab != null) m.begin()
@@ -140,7 +146,7 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
                             when {
                                 painting -> {
                                     cursor = c.position
-                                    m.strokeMove(c.position)
+                                    m.strokeMove(c.position, force(c.pressure))
                                 }
                                 g != null -> g.drag(m, c.position, d)
                                 else -> m.transform(Offset(size.width / 2f, size.height / 2f), d, 1f)
@@ -153,7 +159,7 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
                             val at = ev.changes.first().position
                             val now = ev.changes.first().uptimeMillis
                             if (painting) {
-                                m.strokeStart(at)
+                                m.strokeStart(at, force(firmest))
                                 m.strokeEnd()
                             } else if (now - lastTap < 280 && (at - lastAt).getDistance() < 60.dp.toPx() && !picking && m.tool != Tool.Heal) {
                                 m.toggleZoom(at)
@@ -179,7 +185,7 @@ fun PhotoGestures(m: EditorModel, modifier: Modifier = Modifier) {
             if (m.tool == Tool.Heal) healGuides(m)
             if (m.tool == Tool.Ai) zoneOverlay(m)
             cursor?.takeUnless { m.tool == Tool.Ai && m.studio.lasso }?.let {
-                brush(it, m.brushOnScreen(), 1f - m.brushHard, Ink.accent)
+                brush(it, m.strokeOnScreen(), 1f - m.brushHard, Ink.accent)
             }
         }
     }
@@ -205,6 +211,9 @@ private fun DrawScope.zoneOverlay(m: EditorModel) {
     if (live.fill) {
         drawPath(p, c.copy(alpha = 0.25f))
         guide(p)
+    } else if (live.press.isNotEmpty()) {
+        val at = live.pts.map { q -> m.toScreen(q).let { android.graphics.PointF(it.x, it.y) } }
+        drawPath(Layers.ribbon(at) { m.screenRadius(live.radiusAt(it)) }.asComposePath(), c.copy(alpha = 0.45f))
     } else if (live.pts.size == 1) drawCircle(c.copy(alpha = 0.45f), m.screenRadius(live.radius), m.toScreen(live.pts[0]))
     else drawPath(p, c.copy(alpha = 0.45f), style = Stroke(m.screenRadius(live.radius) * 2, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
@@ -369,7 +378,8 @@ fun CropOverlay(m: EditorModel, ratio: Float?, modifier: Modifier = Modifier) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 val img = m.imageRect()
-                val c0 = m.edit.crop
+                val (w, h) = m.srcSize
+                val c0 = Geometry.settle(w, h, m.edit.crop)
                 fun sx(v: Float) = img.left + v * img.width
                 fun sy(v: Float) = img.top + v * img.height
                 val reach = 32.dp.toPx()
@@ -395,7 +405,11 @@ fun CropOverlay(m: EditorModel, ratio: Float?, modifier: Modifier = Modifier) {
                         c0.copy(l = c0.l + dx, r = c0.r + dx, t = c0.t + dy, b = c0.b + dy)
                     } else resize(c0, dx, dy, left, right, top, bottom, lock?.let { it * img.height / img.width })
                     // Si no cabe completo, se acerca lo más posible al borde.
-                    if (next != null) fitBetween(m, m.edit.crop, next)?.let(m::setCrop)
+                    if (next != null) {
+                        // Se parte de lo que hay ahora, que pudo cambiar al deshacer con otro dedo.
+                        val from = Geometry.settle(w, h, m.edit.crop)
+                        m.setCrop(Geometry.approach(w, h, from, next, slide = move || lock == null))
+                    }
                     if (!ev.changes.any { it.pressed }) break
                 }
                 dragging = false
@@ -462,21 +476,4 @@ private fun resize(c: Crop, dx: Float, dy: Float, left: Boolean, right: Boolean,
         }
     }
     return c.copy(l = l, t = t, r = r, b = b).takeIf { it.w >= small / 2 && it.h >= small / 2 }
-}
-
-private fun fitBetween(m: EditorModel, from: Crop, to: Crop): Crop? {
-    val (w, h) = m.srcSize
-    if (Geometry.fits(w, h, to)) return to
-    if (!Geometry.fits(w, h, from)) return null
-    fun mix(s: Float) = to.copy(
-        l = from.l + (to.l - from.l) * s, t = from.t + (to.t - from.t) * s,
-        r = from.r + (to.r - from.r) * s, b = from.b + (to.b - from.b) * s,
-    )
-    var lo = 0f
-    var hi = 1f
-    repeat(12) {
-        val mid = (lo + hi) / 2
-        if (Geometry.fits(w, h, mix(mid))) lo = mid else hi = mid
-    }
-    return if (lo > 0.001f) mix(lo) else null
 }

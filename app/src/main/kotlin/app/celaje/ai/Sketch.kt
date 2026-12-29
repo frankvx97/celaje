@@ -5,7 +5,10 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import androidx.annotation.StringRes
+import app.celaje.R
 import app.celaje.model.Pt
+import app.celaje.str
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -16,7 +19,11 @@ import kotlin.math.sin
 
 /** Algo dibujado sobre una imagen para explicar un pedido. Los puntos van de 0 a 1. */
 data class Mark(val tool: Tool, val color: Int, val pts: List<Pt>) {
-    enum class Tool(val label: String) { Pen("Dibujar"), Arrow("Flecha"), Circle("Círculo"), Highlight("Resaltar") }
+    enum class Tool(@param:StringRes private val title: Int) {
+        Pen(R.string.sketch_pen), Arrow(R.string.sketch_arrow), Circle(R.string.sketch_circle), Highlight(R.string.sketch_highlight);
+
+        val label get() = str(title)
+    }
 
     /** Agrega un punto. La flecha y el círculo solo guardan dónde empiezan y dónde acaban. */
     fun to(p: Pt) = copy(pts = if (tool == Tool.Pen || tool == Tool.Highlight) pts + p else listOf(pts.first(), p))

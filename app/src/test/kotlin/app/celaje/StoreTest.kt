@@ -6,6 +6,8 @@ import android.net.Uri
 import app.celaje.data.Store
 import app.celaje.model.Edit
 import app.celaje.model.Layer
+import app.celaje.model.Params
+import app.celaje.render.AiMaps
 import app.celaje.render.Plane
 import app.celaje.render.Relight
 import org.junit.Assert.assertArrayEquals
@@ -28,6 +30,21 @@ class StoreTest {
         FloatArray(12) { if (it % 5 == 0) 1f else 0f },
         Array(3) { n -> Plane(4, 3, FloatArray(12) { 1f + n / 4f }) }, Array(3) { Plane(4, 3, FloatArray(12) { it.toFloat() }) },
     )
+
+    /** Los mapas guardados vuelven iguales, con la zona que ocupa el sujeto. */
+    @Test
+    fun sceneMapsSurvive() {
+        val at = Uri.parse("content://foto/9")
+        val depth = Plane(20, 10, FloatArray(200) { it / 200f })
+        store.saveMaps(at, AiMaps(20, 10, depth, depth.map { if (it > 0.8f) 1f else 0f }, Plane(20, 10)))
+        val back = store.loadMaps(at)!!
+        assertArrayEquals(depth.d, back.depth.d, 0.01f)
+        assertEquals(0.8f, back.subjectZone!!.start, 0.03f)
+        assertEquals(1f, back.zone.endInclusive, 0.02f)
+        val chosen = AiMaps.zone(Edit().set(Params.focus, 30f).set(Params.focusRange, 40f), back.zone)
+        assertEquals(0f, chosen.start, 0f)
+        assertEquals(0.7f, chosen.endInclusive, 0.001f)
+    }
 
     /** La limpieza conserva la luz de las capas en uso y borra la de las demás. */
     @Test

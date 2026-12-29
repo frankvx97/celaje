@@ -3,6 +3,9 @@ package app.celaje.ui
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -14,6 +17,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.celaje.ContraluzApp
+import app.celaje.R
 import app.celaje.ai.AiException
 import app.celaje.ai.Extra
 import app.celaje.ai.OpenRouter
@@ -51,6 +55,7 @@ import app.celaje.render.MaskProgram
 import app.celaje.render.PhotoRenderer
 import app.celaje.render.PhotoView
 import app.celaje.render.downscale
+import app.celaje.str
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -64,20 +69,26 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.round
 
 /** Herramientas del editor, en el orden de la barra. */
-enum class Tool(val label: String) {
-    Presets("Presets"), Crop("Encuadre"), Light("Luz"), Color("Color"), Effects("Efectos"), Blur("Fondo"),
-    Masks("Máscaras"), Heal("Corregir"), Detail("Detalle"), Optics("Óptica"), Ai("IA");
+enum class Tool(@param:StringRes private val title: Int) {
+    Presets(R.string.presets), Crop(R.string.crop), Light(R.string.light), Color(R.string.color), Effects(R.string.effects), Blur(R.string.blur),
+    Masks(R.string.masks), Heal(R.string.heal), Detail(R.string.detail), Optics(R.string.optics), Ai(R.string.ai);
+
+    val label get() = str(title)
 
     /** Ocupa el panel completo, sin la barra de herramientas, para dejarle más espacio a la foto. */
     val alone get() = this == Masks || this == Ai
 }
 
 /** Grupos de ajustes dentro de una máscara. */
-enum class MaskModule(val label: String, val params: List<Param>) {
-    Shape("Forma", emptyList()), Light("Luz", Params.light), Color("Color", Params.localColor + Params.localTint + Params.localTintHue),
-    Effects("Efectos", Params.effects), Detail("Detalle", Params.localDetail), Optics("Óptica", Params.localOptics)
+enum class MaskModule(@param:StringRes private val title: Int, val params: List<Param>) {
+    Shape(R.string.shape, emptyList()), Light(R.string.light, Params.light), Color(R.string.color, Params.localColor + Params.localTint + Params.localTintHue),
+    Effects(R.string.effects, Params.effects), Detail(R.string.detail, Params.localDetail), Optics(R.string.optics, Params.localOptics);
+
+    val label get() = str(title)
 }
 
 class EditorModel(app: Application) : AndroidViewModel(app) {
@@ -112,6 +123,9 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         private set
     var srcSize by mutableStateOf(1 to 1)
         private set
+    /** Lado largo de la foto a tamaño completo, que puede ser mayor que el de trabajo. */
+    var fullSide by mutableStateOf(1)
+        private set
 
     // Vista
     var canvas by mutableStateOf(Size.Zero)
@@ -133,7 +147,20 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     var erasing by mutableStateOf(false)
     var brushSize by mutableFloatStateOf(0.05f)
     var brushHard by mutableFloatStateOf(0.3f)
+    var brushOpacity by mutableFloatStateOf(1f)
+    /** Hay un lápiz que mide cuánto se presiona. */
+    val hasPressurePen = InputDevice.getDeviceIds().any { id ->
+        // Muchas pantallas declaran el dedo y el lápiz como una sola fuente combinada.
+        InputDevice.getDevice(id)?.motionRanges?.any { it.axis == MotionEvent.AXIS_PRESSURE && it.isFromSource(InputDevice.SOURCE_STYLUS) } == true
+    }
+    /** La presión del lápiz cambia el grosor del trazo. */
+    var pressing by mutableStateOf(host.settings.penPressure)
+        private set
+    /** Grosor del trazo en curso según la presión, de 0 a 1. */
+    private var penWidth = 1f
     var overlay by mutableStateOf(false)
+    /** Se está moviendo el borde de la máscara y hay que ver qué abarca. */
+    var refining by mutableStateOf(false)
     /** Se está eligiendo con qué combinar la máscara abierta. */
     var combining by mutableStateOf<MaskOp?>(null)
     /** Se está buscando en la foto lo que se pidió con palabras. */
@@ -165,12 +192,12 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     val canRedo get() = timeline.canRedo
     val stepThumbs = mutableStateMapOf<Long, Bitmap>()
     private var stepJob: Job? = null
-    private var gesture: Edit? = null
+    private var gesture by mutableStateOf<Edit?>(null)
 
     private var photo: Bitmap? = null
     private var shown: Bitmap? = null
     private var analysis: Analysis? = null
-    private var maps: AiMaps? = null
+    private var maps by mutableStateOf<AiMaps?>(null)
     private var mapsFor: Uri? = null
     private var view: PhotoView? = null
     private var detectJob: Job? = null
@@ -202,7 +229,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                 // La edición pudo cambiar fuera del editor, por ejemplo al pegar ajustes en la galería.
                 timeline = when (val last = past.current?.edit) {
                     e -> past
-                    null -> past.push(step(if (e.isIdentity) "Original" else "Edición guardada"))
+                    null -> past.push(step(if (e.isIdentity) str(R.string.original) else str(R.string.edit_saved)))
                     else -> past.push(step(Changes.describe(last, e)))
                 }
                 loadBase(e)
@@ -210,7 +237,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                 captureStep()
             } catch (t: Throwable) {
                 android.util.Log.e("Contraluz", "Abrir foto", t)
-                message = failure("No se pudo abrir la foto. Puede que se haya movido o que el formato no sea compatible.")
+                message = failure(str(R.string.photo_open_failed))
                 uri = null
             }
         }
@@ -219,7 +246,9 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadBase(e: Edit) {
         val source = store.source(uri!!, e)
         val key = store.mapsKey(uri!!, e)
+        var full: Int? = null
         withContext(Dispatchers.Default) {
+            full = Photos.longSide(getApplication(), source)
             val b = host.diary.time("Abrir foto") { Photos.decode(getApplication(), source, Device.limits.previewSide) }
             host.diary.note("Vista previa de ${b.width} x ${b.height}")
             val healed = Layers.apply(b, e, store.layers)
@@ -232,6 +261,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
             mapsFor = key
         }
         srcSize = photo!!.width to photo!!.height
+        fullSide = max(full ?: 0, max(srcSize.first, srcSize.second))
         hasAi = maps != null
         upload()
         if (e.needsAi) detect(auto = true)
@@ -323,7 +353,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         timeline = timeline.keep(p)
         capture(p)
         save()
-        message = success("Punto «${p.label}» guardado")
+        message = success(str(R.string.point_saved, p.label))
     }
 
     /** Vuelve a un punto guardado. Es un paso más del historial, así que se puede deshacer. */
@@ -331,8 +361,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         gesture = null
         if (p.edit == edit) return
         show(p.edit)
-        record("Punto: ${p.label}")
-        message = success("La foto volvió a «${p.label}»")
+        record(str(R.string.point_step, p.label))
+        message = success(str(R.string.point_restored, p.label))
     }
 
     fun renamePoint(p: Step, name: String) {
@@ -382,7 +412,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         maps = null
         hasAi = false
         viewModelScope.launch {
-            runCatching { loadBase(e) }.onFailure { message = failure("No se pudo recuperar esa versión de la foto.") }
+            runCatching { loadBase(e) }.onFailure { message = failure(str(R.string.version_lost)) }
         }
     }
 
@@ -405,7 +435,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                 store.saveTimeline(u, past)
             }
         }
-            .onFailure { if (it is CancellationException) throw it else message = failure("No se pudo guardar la edición. Revisa el espacio libre.") }
+            .onFailure { if (it is CancellationException) throw it else message = failure(str(R.string.edit_save_failed)) }
         Unit
     }
 
@@ -460,10 +490,11 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     fun frame(): Frame {
         val r = imageRect()
         val e = if (cropping) edit.copy(crop = shownCrop(), values = edit.values - Params.vignette.key) else edit
-        val brushOn = overlay || brushing || combining != null
+        val brushOn = overlay || refining || brushing || combining != null
         return Frame(
             e, r.left, r.top, r.width, r.height,
             showMask = if (tool == Tool.Masks && brushOn) maskId else null, original = comparing,
+            draft = gesture?.let { g -> g.masks != edit.masks || Params.blurGroup.any { g[it] != edit[it] } } ?: false,
         )
     }
 
@@ -526,6 +557,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     private fun stopTools() {
         brushShown = false
+        refining = false
         brushing = false
         picking = false
         healIndex = null
@@ -568,14 +600,14 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     fun findPreset(id: String?) = (userPresets + Presets.builtIn).find { it.id == id }
 
-    fun usePreset(p: Preset?) = apply(if (p == null) edit.withLook(Edit()) else p.applyTo(edit, 1f), p?.let { "Preset ${it.name}" })
+    fun usePreset(p: Preset?) = apply(if (p == null) edit.withLook(Edit()) else p.applyTo(edit, 1f), p?.let { str(R.string.preset_step, it.title) })
 
     fun savePreset(name: String) {
         val look = edit.look()
         val p = Preset("mine/${System.currentTimeMillis()}", name.trim(), MINE, look.values, look.curves)
         userPresets = listOf(p) + userPresets
         store.saveUserPresets(userPresets)
-        message = success("Preset «${p.name}» guardado")
+        message = success(str(R.string.preset_saved, p.name))
         if (tool == Tool.Presets) presetPreviews()
     }
 
@@ -585,23 +617,23 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         store.saveUserPresets(userPresets)
     }
 
-    fun auto() = analysis?.let { apply(AutoTune.apply(edit, it.stats), "Ajuste automático") }
+    fun auto() = analysis?.let { apply(AutoTune.apply(edit, it.stats), str(R.string.auto_step)) }
 
     fun copyLook() {
         host.clipboard = edit.look()
-        message = info("Ajustes copiados. Pégalos en otra foto desde Más opciones.")
+        message = info(str(R.string.look_copied))
     }
 
     val canPaste get() = host.clipboard != null
 
-    fun pasteLook() { host.clipboard?.let { apply(edit.withLook(it), "Ajustes pegados") } }
+    fun pasteLook() { host.clipboard?.let { apply(edit.withLook(it), str(R.string.look_pasted)) } }
 
     fun reset() {
         selectMask(null)
         healIndex = null
-        if (edit.baseFile == null) apply(Edit(), "Restablecer todo") else {
+        if (edit.baseFile == null) apply(Edit(), str(R.string.reset_all)) else {
             rebase(Edit())
-            record("Restablecer todo")
+            record(str(R.string.reset_all))
         }
     }
 
@@ -672,7 +704,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     private fun addMask(m: Mask) {
         if (edit.masks.size >= PhotoRenderer.MAX_MASKS) {
-            message = warning("Puedes usar hasta ${PhotoRenderer.MAX_MASKS} máscaras por foto")
+            message = warning(str(R.string.masks_limit, PhotoRenderer.MAX_MASKS))
             return
         }
         if (!MaskProgram.fits(edit.masks + m)) {
@@ -742,9 +774,9 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         }
         fun named(kind: MaskKind) = newMask(kind).let { if (op == null) it else it.copy(name = kind.label) }
         // Lo que el teléfono ya sabe detectar no necesita conexión.
-        SIMPLE[wish.trim().lowercase().removePrefix("el ").removePrefix("al ")]?.let { return use(named(it)) }
+        SIMPLE[wish.trim().lowercase().removePrefix("el ").removePrefix("al ").removePrefix("the ")]?.let { return use(named(it)) }
         val key = host.settings.apiKey ?: run {
-            message = warning("Agrega tu clave de OpenRouter en Ajustes para seleccionar con palabras")
+            message = warning(str(R.string.key_needed_select))
             return
         }
         val source = uri
@@ -774,7 +806,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                     } else {
                         val r = reading.await().getOrThrow()
                         val area = withContext(Dispatchers.Default) { host.scene.select(r, found.hints)?.let(AreaCodec::encode) }
-                            ?: throw AiException("No se pudo trazar esa zona. Descríbela de otra forma o píntala.")
+                            ?: throw AiException(str(R.string.trace_failed))
                         val name = found.label.ifBlank { wish.trim() }.replaceFirstChar(Char::uppercase).take(30)
                         Mask(newId(), MaskKind.Prompt, name, area = area)
                     }
@@ -786,8 +818,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                 android.util.Log.e("Contraluz", "Selección con palabras", t)
                 host.diary.note("Selección con palabras: ${t.javaClass.simpleName}")
                 message = failure(
-                    if (t is OutOfMemoryError) "No hay memoria suficiente para trazar esta zona."
-                    else (t as? AiException)?.message ?: "No se pudo completar la selección",
+                    if (t is OutOfMemoryError) str(R.string.trace_memory)
+                    else (t as? AiException)?.message ?: str(R.string.select_failed),
                 )
             } finally {
                 if (traceApi === api) {
@@ -821,11 +853,17 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         change(edit.withMask(id, f))
     }
 
+    /** Mueve el borde de lo detectado. Deja de compartir el contorno con otras máscaras, así que puede no caber. */
+    fun refineMask(f: (Mask) -> Mask) {
+        val id = maskId ?: return
+        if (MaskProgram.fits(edit.withMask(id, f).masks)) updateMask(f) else message = warning(CROWDED)
+    }
+
     fun changeMask(id: Long, f: (Mask) -> Mask) = apply(edit.withMask(id, f))
 
     private fun Edit.withMask(id: Long, f: (Mask) -> Mask) = copy(masks = masks.map { if (it.id == id) f(it) else it })
 
-    fun duplicateMask(k: Mask) = addMask(k.copy(id = newId(), name = "${k.name} (copia)".take(30)))
+    fun duplicateMask(k: Mask) = addMask(k.copy(id = newId(), name = str(R.string.mask_copy_name, k.name).take(30)))
 
     fun deleteMask(id: Long) {
         if (maskId == id) selectMask(null)
@@ -859,10 +897,27 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     /** Lo que ocupa el pincel en pantalla, en píxeles. */
     fun brushOnScreen() = screenRadius(brushRadius())
 
-    fun strokeStart(at: Offset) {
+    /** Lo mismo para el trazo en curso, que puede ser más fino por la presión del lápiz. */
+    fun strokeOnScreen() = brushOnScreen() * penWidth
+
+    /** La zona para la IA solo indica dónde, así que siempre se marca entera. */
+    val strokeOpacity get() = if (tool == Tool.Ai && studio.retouching == null) 1f else brushOpacity
+
+    fun setPressure(on: Boolean) {
+        pressing = on
+        host.settings.penPressure = on
+    }
+
+    /** [pressure] es la del lápiz, o null si se pinta con el dedo. */
+    fun strokeStart(at: Offset, pressure: Float? = null) {
         // En una máscara invertida, pintar debe seguir agregando a lo que se ve seleccionado.
         val flip = tool == Tool.Masks && mask?.invert == true
-        val s = Stroke(listOf(toSource(at)), brushRadius(), brushHard, erasing != flip)
+        val varies = pressure != null && pressing && !(tool == Tool.Ai && studio.lasso)
+        penWidth = if (varies) pressWidth(pressure!!) else 1f
+        val s = Stroke(
+            listOf(toSource(at)), brushRadius(), brushHard, erasing != flip, opacity = strokeOpacity,
+            press = if (varies) listOf(penWidth) else emptyList(),
+        )
         if (tool == Tool.Ai) {
             studio.live = s.copy(fill = studio.lasso, erase = studio.erasing)
             return
@@ -871,15 +926,19 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         updateMask { it.copy(strokes = it.strokes + s) }
     }
 
-    fun strokeMove(at: Offset) {
+    fun strokeMove(at: Offset, pressure: Float? = null) {
         val p = toSource(at)
+        fun Stroke.plus() = copy(pts = pts + p, press = if (press.isEmpty()) press else press + penWidth)
+        val drawing = if (tool == Tool.Ai) studio.live else mask?.strokes?.lastOrNull()
+        // Se acerca poco a poco a la presión medida, para que el borde no tiemble.
+        if (pressure != null && drawing?.press?.isNotEmpty() == true) penWidth = round((penWidth + (pressWidth(pressure) - penWidth) * 0.4f) * 100f) / 100f
         if (tool == Tool.Ai) {
-            studio.live = studio.live?.let { it.copy(pts = it.pts + p) }
+            studio.live = studio.live?.plus()
             return
         }
         updateMask { k ->
             val s = k.strokes.lastOrNull() ?: return@updateMask k
-            k.copy(strokes = k.strokes.dropLast(1) + s.copy(pts = s.pts + p))
+            k.copy(strokes = k.strokes.dropLast(1) + s.plus())
         }
     }
 
@@ -984,7 +1043,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                         o to if (fresh) Analysis.of(o) else null
                     }
                 } catch (e: OutOfMemoryError) {
-                    message = failure("No hay memoria suficiente para este cambio")
+                    message = failure(str(R.string.change_memory))
                     return@launch
                 }
                 if (photo !== b) return@launch
@@ -1101,7 +1160,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         val key = store.mapsKey(u, edit)
         if (maps != null && mapsFor == key || detectJob?.isActive == true) return
         if (auto && host.scene.risky) {
-            message = warning("El análisis de la escena falló la última vez. Entra a Fondo para reintentarlo.")
+            message = warning(str(R.string.scene_failed_before))
             return
         }
         val b = photo ?: return
@@ -1118,25 +1177,45 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                 view?.withRenderer { it.setAi(m) }
             } catch (t: Throwable) {
                 android.util.Log.e("Contraluz", "Detección", t)
-                if (!quiet) message = failure("No se pudo analizar la escena")
+                if (!quiet) message = failure(str(R.string.scene_failed))
             } finally {
                 detecting = false
             }
         }
     }
 
-    fun autoFocus() = maps?.focus?.times(100f) ?: 100f
+    // --- Desenfoque ---
 
+    /** Qué hay a cada distancia, de lejos a cerca; null mientras no se ha analizado la foto. */
+    val distances get() = maps?.distances
+    val hasSubject get() = maps?.subjectZone != null
+
+    /** Zona nítida de lejos (0) a cerca (1). */
+    val focusZone get() = AiMaps.zone(edit, maps?.zone ?: 0.7f..1f)
+
+    fun withFocus(z: ClosedFloatingPointRange<Float>) =
+        edit.set(Params.focus, (z.start + z.endInclusive) * 50f).set(Params.focusRange, (z.endInclusive - z.start) * 50f).set(Params.protectSubject, 1f)
+
+    /** La zona nítida vuelve a seguir al sujeto. */
+    fun autoFocus() {
+        picking = false
+        apply(edit.set(Params.focus, Params.focus.default).set(Params.focusRange, Params.focusRange.default).set(Params.protectSubject, 1f))
+    }
+
+    /** Enfoca lo que está a la distancia del punto tocado. */
     fun focusAt(at: Offset) {
         val m = maps ?: return
         val p = toSource(at)
+        if (p.x !in 0f..1f || p.y !in 0f..1f) return
         val x = (p.x * m.w).toInt().coerceIn(0, m.w - 1)
         val y = (p.y * m.h).toInt().coerceIn(0, m.h - 1)
         val i = y * m.w + x
-        apply(
-            edit.set(Params.focus, m.depth.d[i] * 100f).set(Params.protectSubject, if (m.subject.d[i] > 0.4f) 1f else 0f)
-                .let { if (it[Params.lensBlur] == 0f) it.set(Params.lensBlur, 50f) else it },
-        )
+        val subject = m.subjectZone
+        // Tocar al sujeto lo enfoca entero, no solo la parte que está a esa distancia.
+        val zone = if (subject != null && m.subject.d[i] > 0.5f) m.zone
+        else (m.depth.d[i] - TOUCHED).coerceAtLeast(0f)..(m.depth.d[i] + TOUCHED).coerceAtMost(1f)
+        val e = withFocus(zone)
+        apply(if (e[Params.lensBlur] == 0f) e.set(Params.lensBlur, 30f) else e, Params.focus.label)
         picking = false
     }
 
@@ -1146,7 +1225,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
 
     private fun online(label: String, work: suspend (OpenRouter) -> Unit) {
         val key = host.settings.apiKey ?: run {
-            message = warning("Agrega tu clave de OpenRouter en Ajustes para usar esta función")
+            message = warning(str(R.string.key_needed))
             return
         }
         if (busy != null) return
@@ -1161,8 +1240,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
                 android.util.Log.e("Contraluz", "OpenRouter", t)
                 host.diary.note("IA en línea: ${t.javaClass.simpleName}")
                 message = failure(
-                    if (t is OutOfMemoryError) "No hay memoria suficiente para editar esta foto con IA."
-                    else (t as? AiException)?.message ?: "No se pudo completar la edición",
+                    if (t is OutOfMemoryError) str(R.string.memory_ai)
+                    else (t as? AiException)?.message ?: str(R.string.edit_failed),
                 )
             } finally {
                 busy = null
@@ -1170,11 +1249,11 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun aiSuggest(wish: String, extras: List<Extra> = emptyList()) = online("Pensando los ajustes…") { api ->
+    fun aiSuggest(wish: String, extras: List<Extra> = emptyList()) = online(str(R.string.status_thinking)) { api ->
         val base = render { it.preview(edit.withLook(Edit()).copy(masks = emptyList()), 1024) } ?: return@online
         val e = withContext(Dispatchers.IO) { api.suggest(host.settings.textModel, wish, base, edit, extras) }
-        apply(e, "Estilo: ${wish.ifBlank { "automático" }.take(28)}")
-        message = success("Listo. Puedes afinar cada control.")
+        apply(e, str(R.string.style_step, wish.ifBlank { str(R.string.style_automatic) }.take(28)))
+        message = success(str(R.string.style_done))
     }
 
     // --- Exportar ---
@@ -1182,7 +1261,7 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     fun export(o: ExportOptions, done: (Uri) -> Unit) {
         val u = uri ?: return
         if (busy != null) return
-        busy = "Exportando…"
+        busy = str(R.string.status_exporting)
         progress = 0f
         viewModelScope.launch {
             try {
@@ -1195,8 +1274,8 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
             } catch (t: Throwable) {
                 android.util.Log.e("Contraluz", "Exportar", t)
                 message = failure(
-                    if (t is OutOfMemoryError) "No hay memoria suficiente. Prueba con un tamaño menor."
-                    else "No se pudo exportar la foto",
+                    if (t is OutOfMemoryError) str(R.string.export_memory)
+                    else str(R.string.export_failed),
                 )
             } finally {
                 busy = null
@@ -1208,9 +1287,18 @@ class EditorModel(app: Application) : AndroidViewModel(app) {
     companion object {
         const val ORIGINAL = "original"
         const val MINE = "Míos"
-        private const val CROWDED = "Esta foto ya tiene demasiadas máscaras combinadas. Elimina alguna para seguir."
-        private val SIMPLE = mapOf("cielo" to MaskKind.Sky, "sujeto" to MaskKind.Subject, "fondo" to MaskKind.Background)
+        /** Cuánto se extiende la zona nítida a cada lado de la distancia tocada. */
+        private const val TOUCHED = 0.07f
+        private val CROWDED get() = str(R.string.masks_crowded)
+        private val SIMPLE = mapOf("cielo" to MaskKind.Sky, "sujeto" to MaskKind.Subject, "fondo" to MaskKind.Background,
+            "sky" to MaskKind.Sky, "subject" to MaskKind.Subject, "background" to MaskKind.Background)
         private val ZERO = listOf(0f, 0f, 0f, 0f)
+
+        /**
+         * Parte del grosor del pincel que se usa con una presión de 0 a 1. Se llega al total antes del tope, que
+         * es incómodo de alcanzar, y un lápiz que no mide la presión informa siempre 1: pinta con el grosor completo.
+         */
+        fun pressWidth(pressure: Float) = round((0.4f + 0.6f * (pressure / 0.85f).coerceIn(0f, 1f).pow(0.8f)) * 100f) / 100f
     }
 }
 

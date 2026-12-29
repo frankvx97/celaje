@@ -69,11 +69,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewModelScope
 import app.celaje.ContraluzApp
+import app.celaje.R
 import app.celaje.data.ExportOptions
 import app.celaje.data.Photo
 import app.celaje.data.Photos
 import app.celaje.model.Edit
+import app.celaje.plural
 import app.celaje.render.Exporter
+import app.celaje.str
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -133,18 +136,18 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             var ok = 0
             list.forEachIndexed { i, u ->
-                busy = "$label ${i + 1} de ${list.size}"
+                busy = str(R.string.batch_progress, label, i + 1, list.size)
                 withContext(Dispatchers.Default) { runCatching { work(u) } }.onSuccess { ok++ }
             }
             busy = null
-            message = if (ok == list.size) success(done(ok)) else warning("${done(ok)} (${list.size - ok} con error)")
+            message = if (ok == list.size) success(done(ok)) else warning(str(R.string.batch_errors, done(ok), list.size - ok))
             refresh()
         }
     }
 
     fun paste() {
         val look = host.clipboard ?: return
-        batch("Pegando ajustes", { "Ajustes aplicados a $it fotos" }) { u ->
+        batch(str(R.string.batch_pasting), { plural(R.plurals.photos_adjusted, it) }) { u ->
             val e = host.store.load(u).withLook(look)
             val small = Photos.decode(getApplication(), host.store.source(u, e), 800)
             val maps = host.store.loadMaps(host.store.source(u, e))
@@ -152,9 +155,9 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun reset() = batch("Restableciendo", { "$it fotos restablecidas" }) { u -> host.store.save(u, Edit(), null) }
+    fun reset() = batch(str(R.string.batch_resetting), { plural(R.plurals.photos_reset, it) }) { u -> host.store.save(u, Edit(), null) }
 
-    fun export() = batch("Exportando", { "$it fotos guardadas en Imágenes/${Photos.ALBUM}" }) { u ->
+    fun export() = batch(str(R.string.batch_exporting), { plural(R.plurals.photos_exported, it, Photos.ALBUM) }) { u ->
         Export.run(getApplication(), u, host.store.load(u), ExportOptions())
     }
 }
@@ -182,7 +185,7 @@ fun LibraryScreen(model: LibraryModel, onOpen: (Uri) -> Unit, onSettings: () -> 
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
         if (u != null) runCatching { Photos.import(context, u) }.onSuccess(onOpen)
-            .onFailure { model.message = failure("No se pudo abrir esa foto") }
+            .onFailure { model.message = failure(str(R.string.photo_open_failed_short)) }
     }
     fun pick() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
 
@@ -198,38 +201,38 @@ fun LibraryScreen(model: LibraryModel, onOpen: (Uri) -> Unit, onSettings: () -> 
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (selecting) {
-                    Text(if (model.selection.size == 1) "1 seleccionada" else "${model.selection.size} seleccionadas", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), color = Ink.text)
-                    IconAction(Icons.Rounded.Close, "Cancelar selección") { model.selection = emptySet() }
+                    Text(plural(R.plurals.photos_selected, model.selection.size), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), color = Ink.text)
+                    IconAction(Icons.Rounded.Close, str(R.string.selection_cancel)) { model.selection = emptySet() }
                 } else {
                     Text("Contraluz", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f), color = Ink.text)
-                    IconAction(Icons.Rounded.AddPhotoAlternate, "Elegir una foto") { pick() }
-                    IconAction(Icons.Rounded.Settings, "Ajustes", onClick = onSettings)
+                    IconAction(Icons.Rounded.AddPhotoAlternate, str(R.string.photo_pick)) { pick() }
+                    IconAction(Icons.Rounded.Settings, str(R.string.settings), onClick = onSettings)
                 }
             }
             if (!selecting) UpdateBanner()
             if (allowed || model.edited.isNotEmpty()) {
                 ChipRow {
-                    Chip("Todas", !model.onlyEdited && model.album == null) { model.onlyEdited = false; model.album = null }
-                    if (model.edited.isNotEmpty()) Chip("Editadas", model.onlyEdited) { model.onlyEdited = true; model.album = null }
+                    Chip(str(R.string.filter_all), !model.onlyEdited && model.album == null) { model.onlyEdited = false; model.album = null }
+                    if (model.edited.isNotEmpty()) Chip(str(R.string.filter_edited), model.onlyEdited) { model.onlyEdited = true; model.album = null }
                     model.albums.forEach { a -> Chip(a, !model.onlyEdited && model.album == a) { model.onlyEdited = false; model.album = a } }
                 }
             }
             when {
                 model.visible.isNotEmpty() -> PhotoGrid(model, selecting, onOpen)
                 !allowed -> Welcome(
-                    "Tus fotos, a tu manera", "Contraluz necesita ver tu galería para mostrarte las fotos que puedes editar. Nada sale de tu teléfono.",
-                    "Permitir acceso", { ask.launch(PERMISSIONS) }, "Elegir solo una foto", ::pick,
+                    str(R.string.welcome_title), str(R.string.welcome_body),
+                    str(R.string.welcome_allow), { ask.launch(PERMISSIONS) }, str(R.string.welcome_pick), ::pick,
                 )
-                else -> Welcome("Aún no hay fotos aquí", "Toma una foto o elige una desde otra app.", "Elegir una foto", ::pick, null) {}
+                else -> Welcome(str(R.string.empty_title), str(R.string.empty_body), str(R.string.photo_pick), ::pick, null) {}
             }
         }
         if (selecting) Row(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Ink.panel).navigationBarsPadding().padding(8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            ToolButton(Icons.Rounded.ContentPaste, "Pegar", enabled = model.canPaste) { model.paste() }
-            ToolButton(Icons.Rounded.IosShare, "Exportar") { model.export() }
-            ToolButton(Icons.Rounded.RestartAlt, "Restablecer") { model.reset() }
+            ToolButton(Icons.Rounded.ContentPaste, str(R.string.paste), enabled = model.canPaste) { model.paste() }
+            ToolButton(Icons.Rounded.IosShare, str(R.string.export)) { model.export() }
+            ToolButton(Icons.Rounded.RestartAlt, str(R.string.reset)) { model.reset() }
         }
         Working(model.busy, -1f)
         ToastHost(model.message, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { model.message = null }
@@ -254,7 +257,7 @@ private fun PhotoGrid(model: LibraryModel, selecting: Boolean, onOpen: (Uri) -> 
                     onClick = { if (selecting) model.toggle(p.uri) else onOpen(p.uri) },
                     onLongClick = { model.toggle(p.uri) },
                 )
-                .semantics { contentDescription = "Foto" + if (chosen) " seleccionada" else "" },
+                .semantics { contentDescription = if (chosen) str(R.string.photo_selected) else str(R.string.photo) },
         ) {
             image?.let {
                 Image(
@@ -263,7 +266,7 @@ private fun PhotoGrid(model: LibraryModel, selecting: Boolean, onOpen: (Uri) -> 
                 )
             }
             if (p.uri in model.editedUris && !model.onlyEdited) Icon(
-                Icons.Rounded.Tune, "Editada", tint = Ink.text,
+                Icons.Rounded.Tune, str(R.string.edited), tint = Ink.text,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Ink.back.copy(alpha = 0.6f), CircleShape).padding(4.dp).size(13.dp),
             )
             if (selecting) Box(

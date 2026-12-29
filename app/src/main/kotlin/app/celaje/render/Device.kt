@@ -26,9 +26,9 @@ class Limits(
     companion object {
         /** [ram] es la memoria total en MB. Android informa algo menos que la anunciada. */
         fun of(ram: Long, cores: Int) = when {
-            ram >= 9_000 -> Limits(64e6, 4096, 1280, cores.coerceIn(2, 4))
-            ram >= 5_000 -> Limits(50.5e6, 3584, 1024, cores.coerceIn(2, 4))
-            else -> Limits(24.5e6, 2560, 800, cores.coerceIn(1, 3))
+            ram >= 9_000 -> Limits(64e6, 4096, 1920, cores.coerceIn(2, 4))
+            ram >= 5_000 -> Limits(50.5e6, 3584, 1440, cores.coerceIn(2, 4))
+            else -> Limits(24.5e6, 2560, 1024, cores.coerceIn(1, 3))
         }
     }
 }

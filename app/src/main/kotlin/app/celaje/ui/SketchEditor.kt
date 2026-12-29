@@ -65,9 +65,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import app.celaje.R
 import app.celaje.ai.Mark
 import app.celaje.ai.Sketch
 import app.celaje.model.Pt
+import app.celaje.str
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -79,7 +81,7 @@ private val Mark.Tool.icon: ImageVector
         Mark.Tool.Highlight -> Icons.Rounded.Highlight
     }
 
-private val NAMES = listOf("Rojo", "Amarillo", "Verde", "Azul", "Blanco", "Negro")
+private val NAMES get() = listOf(str(R.string.red), str(R.string.yellow), str(R.string.green), str(R.string.blue), str(R.string.white), str(R.string.black))
 
 /** Dibujar sobre una imagen a pantalla completa para explicarle a la IA qué se quiere. */
 @Composable
@@ -96,12 +98,12 @@ fun SketchEditor(a: Attachment, onClose: () -> Unit, onDone: (List<Mark>) -> Uni
     // Los toques no deben llegar al editor, que sigue debajo.
     Column(Modifier.fillMaxSize().background(Ink.back).pointerInput(Unit) { detectTapGestures { } }.statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconAction(Icons.Rounded.Close, "Cancelar dibujo") { close() }
+            IconAction(Icons.Rounded.Close, str(R.string.sketch_cancel)) { close() }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center) {
-                IconAction(Icons.AutoMirrored.Rounded.Undo, "Deshacer trazo", enabled = marks.isNotEmpty()) { undone = undone + marks.last(); marks = marks.dropLast(1) }
-                IconAction(Icons.AutoMirrored.Rounded.Redo, "Rehacer trazo", enabled = undone.isNotEmpty()) { marks = marks + undone.last(); undone = undone.dropLast(1) }
+                IconAction(Icons.AutoMirrored.Rounded.Undo, str(R.string.stroke_undo), enabled = marks.isNotEmpty()) { undone = undone + marks.last(); marks = marks.dropLast(1) }
+                IconAction(Icons.AutoMirrored.Rounded.Redo, str(R.string.stroke_redo), enabled = undone.isNotEmpty()) { marks = marks + undone.last(); undone = undone.dropLast(1) }
             }
-            PrimaryButton("Listo", icon = Icons.Rounded.Check) { onDone(marks) }
+            PrimaryButton(str(R.string.done), icon = Icons.Rounded.Check) { onDone(marks) }
         }
         SketchCanvas(a, marks + listOfNotNull(live), Modifier.weight(1f).fillMaxWidth()) { p, touch ->
             when (touch) {
@@ -113,7 +115,7 @@ fun SketchEditor(a: Attachment, onClose: () -> Unit, onDone: (List<Mark>) -> Uni
         }
         // Se borra sin soltar su lugar: el lienzo no puede cambiar de tamaño a mitad de un trazo.
         Text(
-            "Marca lo que quieres cambiar. Usa dos dedos para acercar.",
+            str(R.string.sketch_hint),
             Modifier.fillMaxWidth().padding(top = 10.dp).alpha(if (marks.isEmpty() && live == null) 1f else 0f),
             style = MaterialTheme.typography.bodySmall, color = Ink.soft, textAlign = TextAlign.Center,
         )
@@ -134,7 +136,7 @@ fun SketchEditor(a: Attachment, onClose: () -> Unit, onDone: (List<Mark>) -> Uni
             Mark.Tool.entries.forEach { t -> ToolButton(t.icon, t.label, Modifier.weight(1f), selected = tool == t) { tool = t } }
         }
     }
-    if (leaving) ConfirmDialog("¿Descartar el dibujo?", "Se perderá lo que dibujaste ahora.", "Descartar", { leaving = false }) { leaving = false; onClose() }
+    if (leaving) ConfirmDialog(str(R.string.sketch_discard), str(R.string.sketch_discard_note), str(R.string.discard), { leaving = false }) { leaving = false; onClose() }
 }
 
 private enum class Touch { Down, Move, Up, Cancel }
@@ -153,7 +155,7 @@ private fun SketchCanvas(a: Attachment, marks: List<Mark>, modifier: Modifier, o
     }
 
     Canvas(
-        modifier.clipToBounds().semantics { contentDescription = "Lienzo para dibujar" }.pointerInput(a.id) {
+        modifier.clipToBounds().semantics { contentDescription = str(R.string.sketch_canvas) }.pointerInput(a.id) {
             fun full() = Size(size.width.toFloat(), size.height.toFloat())
             fun at(o: Offset) = area(full()).let { r -> Pt(((o.x - r.left) / r.width).coerceIn(0f, 1f), ((o.y - r.top) / r.height).coerceIn(0f, 1f)) }
             awaitEachGesture {

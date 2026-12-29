@@ -62,6 +62,13 @@ class TourTest {
     private val app = inst.targetContext.applicationContext as ContraluzApp
     private val out = File(app.getExternalFilesDir(null), "shots").apply { mkdirs() }
 
+    /** El recorrido busca los controles en español, sea cual sea el idioma del emulador. */
+    @Before
+    fun spanish() {
+        Texts.language = "es"
+        app.settings.guideSeen = true
+    }
+
     @Before
     fun gallery() {
         val r = app.contentResolver
@@ -294,10 +301,13 @@ class TourTest {
         tap("Atardecer")
         tap("Arrebol")
         shot("09_preset")
-        tool("Fondo")
+        tool("Desenfoque")
         ui.waitUntilDoesNotExist(hasText("Detectando sujeto y profundidad…"), 120_000)
-        drag("Desenfoque del fondo", 0.6f)
-        shot("10_fondo", 3000)
+        drag("Cantidad de desenfoque", 0.6f)
+        shot("10_desenfoque", 3000)
+        tap("Burbuja")
+        ui.onNodeWithContentDescription("Zona nítida").performTouchInput { swipe(Offset(width * 0.95f, height * 0.4f), Offset(width * 0.6f, height * 0.4f), 300) }
+        shot("10b_zona", 3000)
         tool("Máscaras")
         shot("11_mascaras")
         tap("Sujeto")
@@ -344,21 +354,49 @@ class TourTest {
         shot("22_ajustes")
         ui.onNodeWithText("Buscar actualizaciones").performScrollTo()
         shot("22b_actualizaciones")
+        guideAndLanguage()
         ui.onNodeWithContentDescription("Volver").performClick()
         update()
     }
 
+    /** La guía de principio a fin y el cambio de idioma, que vuelve a abrir la pantalla. */
+    private fun guideAndLanguage() {
+        ui.onNodeWithText("Ver la guía").performScrollTo().performClick()
+        ui.waitUntilAtLeastOneExists(hasText("Sin cuenta ni clave"), 10_000)
+        shot("22c_guia")
+        tap("Siguiente")
+        ui.waitUntilAtLeastOneExists(hasContentDescription("Página 2 de 3"), 10_000)
+        shot("22d_guia_ia")
+        tap("Siguiente")
+        // Ya hay una clave guardada: la guía no vuelve a pedirla.
+        ui.waitUntilAtLeastOneExists(hasText("Listo"), 10_000)
+        shot("22e_guia_clave")
+        tap("Listo")
+        ui.onNodeWithText("English").performScrollTo().performClick()
+        ui.waitUntilAtLeastOneExists(hasText("Same as phone"), 15_000)
+        shot("22f_ingles", 2500)
+        ui.onNodeWithText("Español").performScrollTo().performClick()
+        ui.waitUntilAtLeastOneExists(hasText("El del teléfono"), 15_000)
+        shot("22g_espanol", 2500)
+    }
+
     /** Aparece una versión nueva: aviso en la galería y detalle con sus novedades. */
     private fun update() {
-        app.updates.fetch = {
-            """{"tag_name":"v99.0.0","html_url":"https://github.com/a/b/releases/tag/v99.0.0","body":"- Pinceles más rápidos\n- Máscaras que se combinan",
-                "assets":[{"name":"contraluz.apk","size":181000000,"browser_download_url":"https://github.com/a/b/releases/download/v99.0.0/contraluz.apk"}]}"""
+        fun publish(version: String) {
+            app.updates.fetch = {
+                """{"tag_name":"v$version","html_url":"https://github.com/a/b/releases/tag/v$version","body":"- Pinceles más rápidos\n- Máscaras que se combinan",
+                    "assets":[{"name":"contraluz.apk","size":181000000}]}"""
+            }
         }
+        publish("99.0.0")
         app.updates.check(force = true)
         ui.waitUntilAtLeastOneExists(hasText("Contraluz 99.0.0 está lista"), 10_000)
         shot("23_aviso")
+        // Salió otra versión después de mostrar el aviso: al abrirlo ya aparece esa.
+        publish("99.1.0")
         tap("Contraluz 99.0.0 está lista")
-        ui.waitUntilAtLeastOneExists(hasText("Descarga de 181 MB", substring = true), 10_000)
+        ui.waitUntilAtLeastOneExists(hasText("Contraluz 99.1.0"), 10_000)
+        ui.onNodeWithText("Descarga de 181 MB", substring = true).assertExists()
         shot("23b_novedades", 1500)
         // Activa el aviso con la programación real de Android y fuerza la búsqueda diaria.
         tap("Avisarme de versiones nuevas")

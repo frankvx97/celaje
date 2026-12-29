@@ -7,6 +7,7 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -18,8 +19,14 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import app.celaje.model.Mask
+import app.celaje.model.MaskKind
 import app.celaje.model.Params
+import app.celaje.render.AiMaps
+import app.celaje.render.AreaCodec
+import app.celaje.render.Plane
 import app.celaje.ui.ContraluzTheme
 import app.celaje.ui.EditorModel
 import app.celaje.ui.EditorScreen
@@ -28,6 +35,7 @@ import app.celaje.ui.failure
 import app.celaje.ui.success
 import app.celaje.ui.warning
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -46,7 +54,7 @@ import java.io.File
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w384dp-h832dp-xhdpi", shadows = [FakeImageDecoder::class])
+@Config(sdk = [35], qualifiers = "es-rMX-w384dp-h832dp-xhdpi", shadows = [FakeImageDecoder::class])
 class EditorTest {
     @get:Rule
     val ui = createAndroidComposeRule<ComponentActivity>()
@@ -57,6 +65,8 @@ class EditorTest {
     fun open() {
         FakeKeyStore.install()
         app.settings.apiKey = "prueba"
+        // Aquí no corren los modelos: la escena ya viene analizada.
+        app.store.saveMaps(Uri.fromFile(File(app.filesDir, "foto.jpg")), scene())
         val photo = File(app.filesDir, "foto.jpg")
         File("src/androidTest/assets/landscape.jpg").copyTo(photo, true)
         m = EditorModel(app)
@@ -143,6 +153,39 @@ class EditorTest {
     }
 
     @Test
+    fun detectedMasksCanBeRefinedAndPaintedSoftly() {
+        val disc = AreaCodec.encode(Plane(64, 64, FloatArray(64 * 64) { if (it % 64 in 16..47 && it / 64 in 16..47) 1f else 0f }))
+        ui.runOnUiThread { m.selectTool(Tool.Masks); m.duplicateMask(Mask(1, MaskKind.Prompt, "Casa", area = disc)) }
+        tap("Forma")
+        ui.onNodeWithContentDescription("Expandir o contraer").performScrollTo().performTouchInput { swipe(center, Offset(center.x + width * 0.2f, center.y), 200) }
+        ui.runOnIdle { assertTrue(m.mask!!.grow > 0f); assertFalse(m.refining) }
+        ui.onNodeWithContentDescription("Suavizar el borde").performScrollTo().performTouchInput { swipe(center, Offset(center.x + width * 0.2f, center.y), 200) }
+        ui.runOnIdle { assertTrue(m.mask!!.smooth > 0f) }
+        shot("mascara_borde")
+        assertTrue(photoHeight() > rootHeight() * 0.4f)
+        // Volver a entrar deja el panel arriba, donde está el pincel.
+        tap("Luz")
+        tap("Forma")
+        tap("Pincel")
+        shot("mascara_pincel")
+        ui.onNodeWithContentDescription("Opacidad").performTouchInput { swipe(center, Offset(center.x - width * 0.2f, center.y), 200) }
+        ui.runOnIdle { assertTrue(m.brushOpacity < 1f) }
+        assertTrue(photoHeight() > rootHeight() * 0.4f)
+        // Un toque y un arrastre con lápiz guardan la opacidad y el grosor; con el dedo, el grosor es parejo.
+        ui.runOnUiThread {
+            m.strokeStart(Offset(200f, 200f), 0.1f); m.strokeMove(Offset(260f, 200f), 0.8f); m.strokeEnd()
+            m.strokeStart(Offset(200f, 300f)); m.strokeMove(Offset(260f, 300f)); m.strokeEnd()
+        }
+        ui.runOnIdle {
+            val (pen, finger) = m.mask!!.strokes
+            assertEquals(pen.pts.size, pen.press.size)
+            assertTrue(pen.press[1] > pen.press[0])
+            assertEquals(m.brushOpacity, pen.opacity, 0f)
+            assertTrue(finger.press.isEmpty())
+        }
+    }
+
+    @Test
     fun aiAsksInItsOwnPanel() {
         ui.runOnUiThread { m.selectTool(Tool.Ai) }
         ui.onNodeWithText("Encuadre").assertDoesNotExist()
@@ -186,6 +229,34 @@ class EditorTest {
     }
 
     @Test
+    fun blurFollowsTheSubjectOrTheZoneYouPick() {
+        ui.runOnUiThread { m.selectTool(Tool.Blur) }
+        ui.onNodeWithText("Cerca").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Cantidad de desenfoque").performTouchInput { swipe(center, Offset(center.x + width * 0.3f, center.y), 200) }
+        tap("Aro")
+        shot("desenfoque")
+        ui.runOnIdle {
+            assertTrue(m.edit[Params.lensBlur] > 20f)
+            assertEquals("Lente: Aro", m.timeline.current!!.label)
+            assertTrue(0.8f in m.focusZone && 0.4f !in m.focusZone)
+        }
+        // El borde de la derecha es el lejano: hacia afuera entra más fondo.
+        ui.onNodeWithContentDescription("Zona nítida").performTouchInput {
+            val edge = 28.dp.toPx() + (1f - m.focusZone.start) * (width - 56.dp.toPx())
+            swipe(Offset(edge, centerY), Offset(edge + width * 0.25f, centerY), 200)
+        }
+        shot("desenfoque_zona")
+        ui.runOnIdle { assertTrue("${m.focusZone}", 0.8f in m.focusZone && 0.55f in m.focusZone && m.edit[Params.focus] >= 0f) }
+        // Tocar el fondo lo enfoca y deja al sujeto fuera de la zona.
+        tap("Elegir punto")
+        ui.onNodeWithContentDescription("Foto en edición").performTouchInput { down(center); up() }
+        ui.runOnIdle { assertTrue("${m.focusZone}", 0.8f !in m.focusZone) }
+        shot("desenfoque_punto")
+        tap("Sujeto")
+        ui.runOnIdle { assertTrue(0.8f in m.focusZone && m.edit[Params.focus] < 0f) }
+    }
+
+    @Test
     fun noticesSayWhatKindTheyAre() {
         for ((name, t) in listOf("exito" to success("Punto «Versión 1» guardado"), "aviso" to warning("Puedes usar hasta 8 máscaras por foto"), "error" to failure("No hay conexión con OpenRouter. Revisa tu internet."))) {
             ui.runOnUiThread { m.message = t }
@@ -195,4 +266,13 @@ class EditorTest {
             ui.waitUntilDoesNotExist(hasText(t.text), 5_000)
         }
     }
+}
+
+/** Una persona cerca, a la izquierda, delante de un fondo que se aleja hacia arriba. */
+internal fun scene(): AiMaps {
+    val w = 80
+    val h = 60
+    val person = Plane(w, h, FloatArray(w * h) { if (it % w in 20..35 && it / w > 15) 1f else 0f })
+    val depth = Plane(w, h, FloatArray(w * h) { if (person.d[it] > 0f) 0.8f else 0.5f * (it / w) / h })
+    return AiMaps(w, h, depth, person, Plane(w, h))
 }

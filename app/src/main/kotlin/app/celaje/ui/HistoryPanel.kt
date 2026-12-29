@@ -48,7 +48,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.celaje.R
 import app.celaje.model.Step
+import app.celaje.str
 
 /**
  * Los cambios de la foto en orden y los puntos que se guardaron con nombre. Tocar uno muestra la foto
@@ -59,15 +61,15 @@ fun HistoryPanel(m: EditorModel) = Column {
     var saved by rememberSaveable { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     val t = m.timeline
-    SheetHeader("Historial", "Cerrar historial", { m.openHistory(false) }) {
-        QuietButton("Guardar punto", icon = Icons.Rounded.BookmarkAdd) { naming = true }
+    SheetHeader(str(R.string.history), str(R.string.history_close), { m.openHistory(false) }) {
+        QuietButton(str(R.string.point_save), icon = Icons.Rounded.BookmarkAdd) { naming = true }
     }
     ChipRow {
-        Chip("Cambios", !saved) { saved = false }
-        Chip(if (t.points.isEmpty()) "Puntos guardados" else "Puntos guardados · ${t.points.size}", saved) { saved = true }
+        Chip(str(R.string.changes), !saved) { saved = false }
+        Chip(if (t.points.isEmpty()) str(R.string.points) else str(R.string.points_count, t.points.size), saved) { saved = true }
     }
     if (saved) Points(m, t.points) else Steps(m)
-    if (naming) NameDialog("Guardar punto de restauración", "Nombre", "Guardar", { naming = false }, "Versión ${t.points.size + 1}") {
+    if (naming) NameDialog(str(R.string.point_save_title), str(R.string.name), str(R.string.save), { naming = false }, str(R.string.point_default, t.points.size + 1)) {
         m.savePoint(it)
         saved = true
         naming = false
@@ -81,7 +83,7 @@ private fun Steps(m: EditorModel) {
     LaunchedEffect(t.now) { list.animateScrollToItem((t.now - 1).coerceAtLeast(0)) }
     LazyRow(Modifier.fillMaxWidth().height(STRIP), list, STRIP_PADDING, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         itemsIndexed(t.steps, key = { _, s -> s.id }) { i, s ->
-            StepCard(m, s, i == t.now, "Paso ${i + 1}: ${s.label}", undone = i > t.now) { m.goTo(i) }
+            StepCard(m, s, i == t.now, str(R.string.step_n, i + 1, s.label), undone = i > t.now) { m.goTo(i) }
         }
     }
 }
@@ -90,7 +92,7 @@ private fun Steps(m: EditorModel) {
 private fun Points(m: EditorModel, points: List<Step>) {
     if (points.isEmpty()) return Box(Modifier.fillMaxWidth().height(STRIP).padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
         Text(
-            "Guarda un punto cuando te guste cómo va la foto. Podrás volver a él siempre, aunque sigas editando.",
+            str(R.string.points_empty),
             style = MaterialTheme.typography.bodyMedium, color = Ink.soft, textAlign = TextAlign.Center,
         )
     }
@@ -100,17 +102,17 @@ private fun Points(m: EditorModel, points: List<Step>) {
     LazyRow(Modifier.fillMaxWidth().height(STRIP), contentPadding = STRIP_PADDING, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(points, key = { it.id }) { p ->
             Box {
-                StepCard(m, p, p.edit == m.edit, "Punto ${p.label}", { menu = p }) { m.restore(p) }
+                StepCard(m, p, p.edit == m.edit, str(R.string.point_named, p.label), { menu = p }) { m.restore(p) }
                 DropdownMenu(menu == p, { menu = null }, containerColor = Ink.raised) {
-                    MenuItem("Cambiar nombre") { menu = null; naming = p }
-                    MenuItem("Eliminar punto") { menu = null; deleting = p }
+                    MenuItem(str(R.string.rename)) { menu = null; naming = p }
+                    MenuItem(str(R.string.point_delete)) { menu = null; deleting = p }
                 }
             }
         }
     }
-    naming?.let { p -> NameDialog("Cambiar nombre", "Nombre", "Guardar", { naming = null }, p.label) { m.renamePoint(p, it); naming = null } }
+    naming?.let { p -> NameDialog(str(R.string.rename), str(R.string.name), str(R.string.save), { naming = null }, p.label) { m.renamePoint(p, it); naming = null } }
     deleting?.let { p ->
-        ConfirmDialog("¿Eliminar «${p.label}»?", "La foto se queda como está; solo se borra este punto.", "Eliminar", { deleting = null }) { m.deletePoint(p); deleting = null }
+        ConfirmDialog(str(R.string.delete_question, p.label), str(R.string.point_delete_note), str(R.string.delete), { deleting = null }) { m.deletePoint(p); deleting = null }
     }
 }
 
@@ -121,7 +123,7 @@ private fun StepCard(m: EditorModel, s: Step, current: Boolean, description: Str
     val shape = RoundedCornerShape(12.dp)
     Column(
         Modifier.width(88.dp).clip(shape)
-            .combinedClickable(onLongClickLabel = if (onLong == null) null else "Opciones", onLongClick = onLong, onClick = onClick)
+            .combinedClickable(onLongClickLabel = if (onLong == null) null else str(R.string.options), onLongClick = onLong, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description; selected = current },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

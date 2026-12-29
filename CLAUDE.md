@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Contraluz es un editor de fotos para Android en Kotlin y Jetpack Compose. La interfaz, los comentarios, los commits y las PR van en español.
+Contraluz es un editor de fotos para Android en Kotlin y Jetpack Compose. Los comentarios, los commits y las PR van en español. La interfaz está en español y en inglés.
 
 ## Comandos
 
@@ -42,13 +42,23 @@ El job de emulador de GitHub tarda unos 13 minutos por empujón. En un Mac con A
 4. Mira las capturas de `shots/` cuando cambie la interfaz: `TourTest` comprueba el recorrido, no el aspecto.
 5. Empuja cuando lo anterior pase. Junta los arreglos en un solo empujón: cada uno cancela y reinicia el job.
 
-`TourTest` y `tools/emulator_tests.sh` buscan los controles por su texto o su `contentDescription`. Si cambias uno, actualízalos.
+`TourTest` (en español) y `tools/emulator_tests.sh` (en inglés) buscan los controles por su texto o su `contentDescription`. Si cambias uno, actualízalos.
+
+## Textos en dos idiomas
+
+Ningún texto de la interfaz se escribe en el código. Agrégalo en `res/values/strings.xml` (inglés, también para los demás idiomas) y en `res/values-es/strings.xml`, y léelo con `str(R.string.…)`, que sirve dentro y fuera de Compose (`Texts.kt`). `TextsTest` falla si falta uno de los dos o si quedó español en el código, y `EnglishTest` recorre los paneles en inglés. La bitácora técnica (`Diary`, `Log`) sigue en español.
+
+Las descripciones de los modelos recomendados van en los dos idiomas dentro de `assets/models.json`. Los nombres y grupos de los presets incluidos son parte del id que guardan las ediciones: se quedan en español en el código y se traducen al mostrarlos.
+
+El README principal es el inglés; `README.es.md` dice lo mismo en español. Cambia los dos a la vez.
 
 ## Arquitectura
 
 **`model/Edit` es toda la edición**: inmutable, serializable y relativa a la foto original, que nunca se toca. Deshacer, el historial, los puntos de restauración, los presets y el guardado manejan valores de `Edit`. Todo campo nuevo necesita un valor por omisión, o las ediciones guardadas dejan de abrir.
 
-**Un solo shader revela en pantalla y al exportar.** `PhotoRenderer` pasa `Edit` a uniforms de `assets/shaders/develop.frag` y `common.glsl`. Los parámetros viven en `model/Params.kt`: los que también existen por máscara ocupan los primeros `LOCAL_SLOTS` lugares, y ese número tiene que coincidir en `Params.kt`, `common.glsl`, `develop.frag` y `blur_prepare.frag`. Las máscaras combinadas se compilan a una lista de pasos (`MaskProgram`) que el shader ejecuta con una pila.
+**Un solo shader revela en pantalla y al exportar.** `PhotoRenderer` pasa `Edit` a uniforms de `assets/shaders/develop.frag` y `common.glsl`. Los parámetros viven en `model/Params.kt`: los que también existen por máscara ocupan los primeros `LOCAL_SLOTS` lugares, y ese número tiene que coincidir en `Params.kt`, `common.glsl`, `develop.frag` y `blur_coc.frag`. Las máscaras combinadas se compilan a una lista de pasos (`MaskProgram`) que el shader ejecuta con una pila. El cielo lo separa `ai/SkyMatte`; su borde fino lo termina el shader con la foto a tamaño real, así que `EDGE_MAX`, `MAP_SIDE` y los pesos de `SKY_GUIDE` también tienen que coincidir en los dos lados.
+
+**El desenfoque son tres pasadas** (`blur_coc.frag`, `blur_prepare.frag`, `blur_gather.frag`): cuánto se desenfoca cada punto según su distancia a la zona nítida, el color de lo que queda fuera de ella y la suma con la forma del lente. La distancia sale de `AiMaps.depth` (0 lejos, 1 cerca); si cambia el modelo que la calcula, sube la carpeta `maps-v*` de `Store`.
 
 **`ui/EditorModel` es el dueño del estado del editor.** Un cambio pasa por `apply` (acción completa) o por `begin`/`change`/`commit` (un gesto continuo que cuenta como un solo paso del historial). Todo lo que toca OpenGL se encola al hilo del `PhotoView`. `ui/AiStudio` lleva la parte de IA y le entrega capas al modelo. Máscaras e IA (`Tool.alone`) ocupan todo el panel, sin la barra de herramientas, y se cierran con su X.
 

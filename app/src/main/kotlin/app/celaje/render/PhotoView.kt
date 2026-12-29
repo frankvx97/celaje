@@ -19,6 +19,8 @@ data class Frame(
     val height: Float,
     val showMask: Long? = null,
     val original: Boolean = false,
+    /** Se está moviendo algo que cambia el desenfoque: mientras tanto se calcula con menos detalle. */
+    val draft: Boolean = false,
 )
 
 @SuppressLint("ViewConstructor")
@@ -26,7 +28,7 @@ class PhotoView(
     context: Context,
     private val onContext: () -> Unit,
     private val onHistogram: (Histogram) -> Unit,
-    private val onError: (String) -> Unit,
+    private val onError: (Throwable) -> Unit,
 ) : GLSurfaceView(context), GLSurfaceView.Renderer {
     private var renderer: PhotoRenderer? = null
     private var w = 1
@@ -61,7 +63,7 @@ class PhotoView(
             try {
                 block(r)
             } catch (e: Throwable) {
-                onError(e.message ?: "Error de render")
+                onError(e)
             }
         }
         requestRender()
@@ -71,7 +73,7 @@ class PhotoView(
         try {
             renderer = PhotoRenderer(context.assets)
         } catch (e: Throwable) {
-            onError(e.message ?: "No se pudo iniciar el motor gráfico")
+            onError(e)
             return
         }
         post(onContext)
@@ -89,7 +91,7 @@ class PhotoView(
         failed = false
     } catch (e: Throwable) {
         // Un cuadro que falla no debe cerrar la app; se avisa una sola vez.
-        if (!failed) onError(e.message ?: e.javaClass.simpleName)
+        if (!failed) onError(e)
         failed = true
     }
 
@@ -100,6 +102,7 @@ class PhotoView(
         val r = renderer ?: return
         val f = frame ?: return
         if (!r.ready || f.width <= 0f) return
+        r.draft = f.draft
         val v = View(-f.left / f.width, (h - f.top) / f.height, w / f.width, -h / f.height)
         r.draw(f.edit, v, f.width, f.height, w, h, 0, f.showMask, f.original, BACK)
 

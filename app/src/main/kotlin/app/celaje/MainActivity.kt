@@ -1,5 +1,6 @@
 package app.celaje
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -14,6 +15,11 @@ import app.celaje.ui.ContraluzRoot
 
 class MainActivity : ComponentActivity() {
     private val incoming = mutableStateOf<Uri?>(null)
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        Texts.override()?.let(::applyOverrideConfiguration)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

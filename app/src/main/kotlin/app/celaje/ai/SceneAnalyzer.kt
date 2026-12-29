@@ -12,6 +12,7 @@ import java.nio.FloatBuffer
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** Detecta sujeto, profundidad y cielo en el propio teléfono, sin conexión. */
@@ -71,97 +72,57 @@ class SceneAnalyzer(context: Context, private val diary: Diary) {
         val small = photo.downscale(w, h)
         val reading = segmenter.read(small, risky)
         val subject = whole(reading, subject(photo).resize(w, h).map { it.coerceIn(0f, 1f) })
-        val rawDepth = depth(photo).resize(w, h)
+        val depth = depth(photo).resize(w, h)
 
         val px = IntArray(w * h)
         small.getPixels(px, 0, w, 0, 0, w, h)
-        val guide = Plane(w, h, FloatArray(w * h) {
-            val c = px[it]
-            ((c shr 16 and 255) * 0.2126f + (c shr 8 and 255) * 0.7152f + (c and 255) * 0.0722f) / 255f
-        })
-        var total = 0f
-        var focus = 0f
-        for (i in subject.d.indices) {
-            total += subject.d[i]
-            focus += subject.d[i] * rawDepth.d[i]
-        }
-        val hasSubject = total / subject.d.size > 0.004f
-        val depth = separate(rawDepth, subject, guide)
-        val sky = sky(reading, small, px, rawDepth, subject)
-        return AiMaps(w, h, depth, subject, sky, if (hasSubject) focus / total else 1f)
+        val matte = SkyMatte(px, w, h)
+        val sky = sky(reading, small, matte, depth, subject)
+        return AiMaps(w, h, depth, subject, sky, matte.edge(sky))
     }
 
-    private fun infer(name: String, photo: Bitmap, side: Int, norm: (Int, Float) -> Float): Plane {
+    private fun infer(name: String, photo: Bitmap, w: Int, h: Int, norm: (Int, Float) -> Float): Plane {
         val input = Bitmap.createScaledBitmap(
-            photo.downscale(min(photo.width, max(side, 1)), min(photo.height, max(side, 1))), side, side, true,
+            photo.downscale(min(photo.width, max(w, 1)), min(photo.height, max(h, 1))), w, h, true,
         )
-        val px = IntArray(side * side)
-        input.getPixels(px, 0, side, 0, 0, side, side)
-        val n = side * side
+        val n = w * h
+        val px = IntArray(n)
+        input.getPixels(px, 0, w, 0, 0, w, h)
         val data = FloatBuffer.allocate(n * 3)
         for (i in 0 until n) for (k in 0..2) data.put(k * n + i, norm(k, (px[i] shr (16 - 8 * k) and 255) / 255f))
         return onnx.open(name, risky).use { s ->
-            OnnxTensor.createTensor(onnx.env, data, longArrayOf(1, 3, side.toLong(), side.toLong())).use { t ->
+            OnnxTensor.createTensor(onnx.env, data, longArrayOf(1, 3, h.toLong(), w.toLong())).use { t ->
                 s.run(mapOf(s.inputNames.first() to t), setOf(s.outputNames.first())).use { r ->
                     val b = (r[0] as OnnxTensor).floatBuffer
                     val out = FloatArray(n)
                     b.get(out)
-                    Plane(side, side, out)
+                    Plane(w, h, out)
                 }
             }
         }
     }
 
-    private fun subject(photo: Bitmap) = infer("subject.onnx", photo, 1024) { _, v -> v - 0.5f }
+    private fun subject(photo: Bitmap) = infer("subject.onnx", photo, 1024, 1024) { _, v -> v - 0.5f }
 
     /** Cercanía relativa de 0 (lejos) a 1 (cerca). */
     private fun depth(photo: Bitmap): Plane {
         val mean = floatArrayOf(0.485f, 0.456f, 0.406f)
         val std = floatArrayOf(0.229f, 0.224f, 0.225f)
-        val d = infer("depth.onnx", photo, 256) { k, v -> (v - mean[k]) / std[k] }
+        // El modelo trabaja por cuadros de 14 píxeles. Con las proporciones de la foto ve hasta los cables.
+        val k = DEPTH_SIDE / max(photo.width, photo.height)
+        fun fit(side: Int) = max((side * k / 14f).roundToInt(), 4) * 14
+        val d = infer("depth.onnx", photo, fit(photo.width), fit(photo.height)) { k, v -> (v - mean[k]) / std[k] }
         val lo = Filters.percentile(d.d, 0.01f)
         val hi = Filters.percentile(d.d, 0.99f)
         return d.map { ((it - lo) / (hi - lo + 1e-6f)).coerceIn(0f, 1f) }
     }
 
     /**
-     * El mapa de profundidad es borroso y "derrama" al sujeto sobre el fondo. Aquí se reconstruye
-     * el fondo que rodea al sujeto con la profundidad de sus alrededores.
-     */
-    private fun separate(d: Plane, subject: Plane, guide: Plane): Plane {
-        val side = max(d.w, d.h)
-        val k = side / 40
-        val near = Filters.extreme(subject.map { if (it > 0.3f) 1f else 0f }, k, true)
-        val weight = near.map { 1f - it }
-        val num = d.zip(weight) { a, b -> a * b }
-        val bg = Plane(d.w, d.h)
-        val acc = Plane(d.w, d.h)
-        for (r in intArrayOf(k / 2, k * 2, k * 6)) {
-            val n = Filters.box(num, r)
-            val q = Filters.box(weight, r)
-            for (i in bg.d.indices) {
-                val t = (1f - acc.d[i]) * (q.d[i] * 20f).coerceIn(0f, 1f)
-                bg.d[i] += t * n.d[i] / max(q.d[i], 1e-5f)
-                acc.d[i] += t
-            }
-        }
-        val keep = Filters.box(weight, k / 2)
-        val out = Plane(d.w, d.h, FloatArray(d.d.size) { i ->
-            val back = if (acc.d[i] > 0.01f) bg.d[i] / max(acc.d[i], 0.01f) else d.d[i]
-            val b = back * (1f - keep.d[i]) + d.d[i] * keep.d[i]
-            b * (1f - subject.d[i]) + d.d[i] * subject.d[i]
-        })
-        // Alinea los bordes de profundidad con los de la imagen.
-        val (a, b) = Filters.guided(guide, out, max(side / 90, 2), 0.002f)
-        return Plane(d.w, d.h, FloatArray(out.d.size) { (a.d[it] * guide.d[it] + b.d[it]).coerceIn(0f, 1f) })
-    }
-
-    /**
      * Cielo. Primero se busca una región lejana, lisa y luminosa o azul que llegue al borde superior, y desde
      * ahí se traza el contorno. Una montaña clara o quemada por el sol se parece al cielo en todo menos en el
-     * tono, que es más cálido.
+     * tono, que es más cálido. Lo que hay entre hojas y ramas lo separa después [SkyMatte].
      */
-    private fun sky(r: Segmenter.Reading, small: Bitmap, px: IntArray, depth: Plane, subject: Plane): Plane {
+    private fun sky(r: Segmenter.Reading, small: Bitmap, matte: SkyMatte, depth: Plane, subject: Plane): Plane {
         val s = 256f / max(small.width, small.height)
         val w = max((small.width * s).toInt(), 4)
         val h = max((small.height * s).toInt(), 4)
@@ -224,26 +185,13 @@ class SceneAnalyzer(context: Context, private val diary: Diary) {
         )
         if (rest != null && rest.mean() > 0.005f) trace(rest)?.let { t -> found = found!!.zip(t) { a, b -> max(a, b) } }
         val closed = (found?.let(Segmenter::soft) ?: Filters.extreme(Filters.extreme(broad, 2, true), 2, false)).resize(small.width, small.height)
-        val guide = Plane(small.width, small.height, FloatArray(px.size) {
-            ((px[it] shr 16 and 255) * 0.1f + (px[it] shr 8 and 255) * 0.3f + (px[it] and 255) * 0.6f) / 255f
-        })
-        val side = max(small.width, small.height)
-        val near = Filters.gauss(Filters.extreme(closed.map { if (it > 0.5f) 1f else 0f }, side / 40, true), side / 200f)
-        val dark = Filters.box(guide.map { if (it < 0.62f) 1f else 0f }, side / 32)
-        val (a, b) = Filters.guided(guide, closed, side / 60, 0.0008f)
-        return Plane(small.width, small.height, FloatArray(px.size) {
-            val red = (px[it] shr 16 and 255) / 255f
-            val blue = (px[it] and 255) / 255f
-            // Entre hojas y ramas el contorno se queda corto: ahí manda el color, claro y sin tono cálido. Junto a
-            // algo claro, como una montaña al sol, el color no distingue nada y se deja el contorno.
-            val gap = near.d[it] * Filters.smoothstep(0.05f, 0.15f, dark.d[it]) * Filters.smoothstep(-0.04f, 0f, blue - red) * Filters.smoothstep(0.78f, 0.92f, blue)
-            max(Filters.smoothstep(0.25f, 0.8f, a.d[it] * guide.d[it] + b.d[it]), gap) *
-                (1f - Filters.smoothstep(0.3f, 0.7f, subject.d[it]))
-        })
+        return matte.refine(closed, subject)
     }
 
     private companion object {
+        /** Lado largo de los mapas. Tiene que coincidir con MAP_SIDE en common.glsl. */
         const val SIDE = 1024
+        const val DEPTH_SIDE = 770f
         const val JOB = "analisis"
     }
 }
