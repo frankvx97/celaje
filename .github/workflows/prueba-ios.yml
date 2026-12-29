@@ -5,9 +5,6 @@ on:
     branches: [claude/project-thread-dhv0nw]
 permissions:
   contents: read
-concurrency:
-  group: prueba-ios
-  cancel-in-progress: true
 jobs:
   app:
     runs-on: macos-26
@@ -37,9 +34,11 @@ jobs:
           h=$'#version 310 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n'
           for f in develop blur_prepare blur_gather; do
             { printf '%s' "$h"; cat $s/common.glsl $s/$f.frag; } > $f.frag
-            glslang -G --auto-map-locations --auto-map-bindings -o $f.spv $f.frag
+            # -R junta los uniforms en un solo bloque: Metal admite 31 búferes como máximo.
+            glslang -V -R --auto-map-locations --auto-map-bindings -o $f.spv $f.frag
             spirv-cross --msl --msl-ios --msl-version 20100 $f.spv --output $f.metal
-            xcrun -sdk iphoneos metal -std=ios-metal2.1 -c $f.metal -o $f.air && echo "$f: Metal lo compila"
+            xcrun -sdk iphoneos metal -std=ios-metal2.1 -c $f.metal -o $f.air
+            echo "$f: Metal lo compila"
           done
 
   modelos:
@@ -52,12 +51,13 @@ jobs:
       - run: pip install onnx numpy && python3 tools/prepare_models.py
       - name: ONNX Runtime en el simulador
         run: |
-          curl -fL -o ort.zip https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.28.0.zip
-          mkdir ort && unzip -q ort.zip -d ort && find ort -maxdepth 4 | head -30
-          x=$(find ort -name 'onnxruntime.xcframework' | head -1)
-          fw=$(ls -d $x/ios-*simulator)
+          # El paquete oficial de NuGet trae la misma versión 1.28.0 que usa la app de Android.
+          curl -fsSL -o ort.zip https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.28.0/microsoft.ml.onnxruntime.1.28.0.nupkg
+          mkdir ort && unzip -qo ort.zip 'runtimes/ios/*' 'build/native/include/*' -d ort
+          unzip -qo ort/runtimes/ios/native/onnxruntime.xcframework.zip -d ort
+          fw=$(ls -d "$PWD"/ort/onnxruntime.xcframework/ios-*simulator)
           xcrun -sdk iphonesimulator clang++ -std=c++17 -O2 -target arm64-apple-ios16.0-simulator \
-            -I ort/Headers -F "$fw" -framework onnxruntime -framework Foundation -framework CoreML -lc++ prueba-ios/ort.cc -o prueba_ort
+            -I ort/build/native/include -F "$fw" -Wl,-rpath,"$fw" -framework onnxruntime -framework Foundation -framework CoreML -lc++ prueba-ios/ort.cc -o prueba_ort
           id=$(xcrun simctl list devices available | grep -E 'iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
           xcrun simctl spawn "$id" "$PWD/prueba_ort" $(ls $PWD/app/src/main/assets/models/{depth,subject}.onnx)
