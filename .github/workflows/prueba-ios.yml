@@ -15,7 +15,7 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
       - run: xcodebuild -version
-      - run: ./gradlew -p prueba-ios linkReleaseExecutableIosSimulatorArm64 linkReleaseExecutableIosArm64 --console=plain
+      - run: ./gradlew -p prueba-ios linkReleaseExecutableIosSimulatorArm64 --console=plain
       - run: ls -l prueba-ios/build/bin/*/releaseExecutable/
       - run: prueba-ios/correr.sh
       - uses: actions/upload-artifact@v4

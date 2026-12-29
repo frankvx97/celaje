@@ -19,7 +19,7 @@ import app.celaje.ui.*
 fun Pantalla(motor: Motor, aviso: Boolean, hoja: () -> Unit) = ContraluzTheme {
     var edit by remember { mutableStateOf(Presets.builtIn.first { it.id == "Atardecer/Celaje" }.applyTo(Edit(), 1f)) }
     var toast by remember { mutableStateOf(if (aviso) success("Foto guardada en la galería") else null) }
-    val vista = remember(edit) { motor.ver(edit, 1100).imagen().toComposeImageBitmap() }
+    val vista = remember(edit) { motor.ver(edit, 900).imagen().toComposeImageBitmap() }
     Column(Modifier.fillMaxSize().background(Ink.back).windowInsetsPadding(WindowInsets.safeDrawing)) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Image(vista, "Foto", Modifier.fillMaxSize())

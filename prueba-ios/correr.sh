@@ -18,12 +18,18 @@ xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batt
 xcrun simctl install "$id" "$app"
 xcrun simctl launch --console-pty --terminate-running-process "$id" app.celaje.prueba medir > salida/consola.txt 2>&1 & pid=$!
 docs=$(xcrun simctl get_app_container "$id" app.celaje.prueba data)/Documents
-for _ in $(seq 60); do [ -f "$docs/resultado.txt" ] && break; sleep 2; done
+for _ in $(seq 120); do grep -qs FIN "$docs/resultado.txt" && break; sleep 2; done
 kill $pid 2>/dev/null || true
 cp "$docs"/* salida/ || true
 for modo in editor aviso hoja; do
   xcrun simctl launch --terminate-running-process "$id" app.celaje.prueba $modo
-  sleep $([ $modo = hoja ] && echo 9 || echo 3)
+  # Hasta que se dibuje la foto, la captura es casi negra y pesa muy poco.
+  for _ in $(seq 40); do
+    sleep 2
+    xcrun simctl io "$id" screenshot "salida/captura-$modo.png" 2>/dev/null
+    [ "$(stat -f %z "salida/captura-$modo.png")" -gt 400000 ] && break
+  done
+  if [ $modo = hoja ]; then sleep 12; fi
   xcrun simctl io "$id" screenshot "salida/captura-$modo.png"
 done
 cp ~/Library/Logs/DiagnosticReports/Contraluz* salida/ 2>/dev/null || true

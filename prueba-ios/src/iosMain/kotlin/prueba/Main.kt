@@ -31,11 +31,11 @@ class AppDelegate @OverrideInit constructor() : UIResponder(), UIApplicationDele
 
     override fun application(application: UIApplication, didFinishLaunchingWithOptions: Map<Any?, *>?): Boolean {
         if ("medir" in args) {
-            val out = runCatching { medir() }.getOrElse { "FALLO ${it.stackTraceToString()}" }
-            guardar("resultado.txt", out.encodeToByteArray())
+            runCatching { medir() }.onFailure { anotar("FALLO ${it.stackTraceToString()}") }
+            anotar("FIN")
             exit(0)
         }
-        val motor = Motor("landscape.jpg")
+        val motor = Motor("landscape.jpg", 900)
         lateinit var raiz: UIViewController
         fun hoja() {
             val c = ComposeUIViewController { Hoja() }
@@ -57,6 +57,14 @@ private fun guardar(n: String, b: ByteArray) {
     b.usePinned { NSData.dataWithBytes(it.addressOf(0), b.size.toULong()) }.writeToFile("$dir/$n", true)
 }
 
+private val lineas = StringBuilder()
+
+/** Deja cada resultado en disco apenas se obtiene. */
+private fun anotar(t: String) {
+    lineas.appendLine(t)
+    guardar("resultado.txt", lineas.toString().encodeToByteArray())
+}
+
 private fun diferencia(a: Bitmap, b: Bitmap): Float {
     check(a.width == b.width && a.height == b.height) { "${a.width}x${a.height} y ${b.width}x${b.height}" }
     var s = 0L
@@ -65,10 +73,11 @@ private fun diferencia(a: Bitmap, b: Bitmap): Float {
 }
 
 /** Las mismas ediciones de RenderTest, para comparar con Android. */
-private fun medir() = buildString {
-    val m = Motor("cat.jpg")
-    appendLine("GPU ${GLES30.text(GLES30.GL_RENDERER)} / ${GLES30.text(GLES30.GL_VERSION)}")
-    appendLine("foto ${m.foto.width}x${m.foto.height}")
+private fun medir() {
+    val (m, abrir) = measureTimedValue { Motor("cat.jpg", 1000) }
+    anotar("abrir y analizar: ${abrir.inWholeMilliseconds} ms")
+    anotar("GPU ${GLES30.text(GLES30.GL_RENDERER)} / ${GLES30.text(GLES30.GL_VERSION)}")
+    anotar("foto ${m.foto.width}x${m.foto.height}")
     val lado = maxOf(m.foto.width, m.foto.height)
     val mapas = AiMaps(
         64, 64, Plane(64, 64, FloatArray(4096) { (it / 64) / 63f }), Plane(64, 64), Plane(64, 64), 1f,
@@ -92,6 +101,6 @@ private fun medir() = buildString {
         val (img, t) = measureTimedValue { m.ver(vuelta, lado) }
         guardar("$n.png", img.png())
         val d = if (img.width == m.foto.width && img.height == m.foto.height) diferencia(m.foto, img).toString() else "${img.width}x${img.height}"
-        appendLine("$n: diferencia con la original $d, ${t.inWholeMilliseconds} ms")
+        anotar("$n: diferencia con la original $d, ${t.inWholeMilliseconds} ms")
     }
 }

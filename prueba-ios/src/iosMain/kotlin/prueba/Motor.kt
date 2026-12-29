@@ -6,6 +6,7 @@ import app.celaje.model.Edit
 import app.celaje.render.Analysis
 import app.celaje.render.OffscreenContext
 import app.celaje.render.PhotoRenderer
+import app.celaje.render.downscale
 import kotlinx.cinterop.*
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
@@ -42,9 +43,9 @@ fun Bitmap.imagen(): Image =
 fun Bitmap.png(): ByteArray = imagen().encodeToData(EncodedImageFormat.PNG)!!.bytes
 
 /** El motor de la app, tal cual, sobre un contexto de iOS. */
-class Motor(foto: String) {
+class Motor(foto: String, lado: Int) {
     private val contexto = OffscreenContext()
-    val foto = abrir(foto)
+    val foto = abrir(foto).let { val k = lado / maxOf(it.width, it.height).toFloat(); it.downscale((it.width * k).toInt(), (it.height * k).toInt()) }
     val r = PhotoRenderer(AssetManager()).also { it.setPhoto(this.foto, Analysis.of(this.foto)) }
     fun ver(e: Edit, lado: Int) = r.preview(e, lado)
 }
