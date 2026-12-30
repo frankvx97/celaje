@@ -22,6 +22,8 @@ En un Mac con Xcode 16 o posterior y Java 17 o posterior:
 bash tools/ios_simulator.sh
 ```
 
+Xcode 27 no trae el compilador de Metal; se agrega una sola vez con `xcodebuild -downloadComponent MetalToolchain`. La ventana del simulador también cambió: ahora la abre Device Hub.
+
 También se puede abrir `ios/Contraluz.xcodeproj` y pulsar Run.
 
 ## Instalarla en un iPhone
@@ -35,7 +37,7 @@ No hace falta la App Store ni una cuenta de pago. Con una cuenta gratuita, Apple
 
 - Si el código compartido usa algo de Android que iOS no tiene, `./gradlew -p ios compileKotlinIosSimulatorArm64` falla. Funciona también en Linux y tarda menos de un minuto. Hay dos salidas: agregar esa función a `base`, si es pequeña, o llevarla a `src/android` y a su archivo gemelo de aquí.
 - Si cambia un shader, corre `python3 tools/metal_shaders.py` y sube el resultado. Las pruebas avisan si falta.
-- `bash tools/ios_tests.sh` corre todo en un simulador propio y deja las capturas en `shots-ios/`. Las pruebas del motor son las mismas que en Android (`app/src/pruebas`), y `tools/parity.py` compara las fotos que revela cada sistema.
+- `bash tools/ios_tests.sh` corre todo en su propio simulador, «Contraluz CI», donde desinstala la app en cada corrida, y deja las capturas en `shots-ios/`. Las pruebas del motor son las mismas que en Android (`app/src/pruebas`), y `tools/parity.py` compara las fotos que revela cada sistema.
 
 ## Lo que es distinto a propósito
 
